@@ -28,8 +28,8 @@ fn main() -> anyhow::Result<()> {
         "log_syscall",
         wasmi::Func::wrap(
             &mut store,
-            |caller: wasmi::Caller<wasmi_wasi::WasiCtx>, x8: i64, x0: i64, x1: i64| {
-                println!("[SYSCALL] nr={} arg0=0x{:x} arg1=0x{:x}", x8, x0, x1);
+            |_caller: wasmi::Caller<wasmi_wasi::WasiCtx>, x8: i64, x0: i64, x1: i64, x2: i64, x3: i64, x4: i64, x5: i64| {
+                println!("[SYSCALL] nr={} arg0=0x{:x} arg1=0x{:x} arg2=0x{:x} arg3=0x{:x} arg4=0x{:x} arg5=0x{:x}", x8, x0, x1, x2, x3, x4, x5);
             },
         ),
     )?;

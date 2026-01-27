@@ -88,7 +88,7 @@ fn main() -> Result<()> {
     // DEBUG: Import log function
     let log_type = module
         .types
-        .add(&[ValType::I64, ValType::I64, ValType::I64], &[]);
+        .add(&[ValType::I64, ValType::I64, ValType::I64, ValType::I64, ValType::I64, ValType::I64, ValType::I64], &[]);
     let (log_id, _) = module.add_import_func("env", "log_syscall", log_type);
 
     // Create locals for writev loop
@@ -130,6 +130,10 @@ fn main() -> Result<()> {
     b.global_get(get_reg(8)); // x8 (syscall)
     b.global_get(get_reg(0)); // x0 (arg1)
     b.global_get(get_reg(1)); // x1 (arg2)
+    b.global_get(get_reg(2)); // x2 (arg3)
+    b.global_get(get_reg(3)); // x3 (arg4)
+    b.global_get(get_reg(4)); // x4 (arg5)
+    b.global_get(get_reg(5)); // x5 (arg6)
     b.call(log_id);
 
     // Check for exit (93) or exit_group (94)
@@ -279,6 +283,20 @@ fn main() -> Result<()> {
             then.unop(walrus::ir::UnaryOp::I32WrapI64);
             then.call(free_id);
             then.i64_const(0); // success
+            then.global_set(get_reg(0));
+        },
+        |_| {},
+    );
+
+    // Check for prlimit64 (261)
+    b.global_get(get_reg(8));
+    b.i64_const(261);
+    b.binop(walrus::ir::BinaryOp::I64Eq);
+    b.if_else(
+        None,
+        |then| {
+            // Just return success (0)
+            then.i64_const(0);
             then.global_set(get_reg(0));
         },
         |_| {},
