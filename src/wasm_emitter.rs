@@ -360,8 +360,12 @@ impl<'a> WasmEmitter<'a> {
                 builder.global_get(Self::get_reg(reg_globals, 0));
                 builder.return_();
             }
-            Opcode::B => {}
-            _ => {}
+            Opcode::B => {
+                unreachable!("B should be handled in emit_simple after instruction emission");
+            }
+            _ => {
+                println!("Unimplemented instruction: {:?}", inst);
+            }
         }
     }
 
