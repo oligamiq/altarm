@@ -1,7 +1,7 @@
 [package]
 name = "altarm"
 version = "0.1.0"
-edition = "2021"
+edition = "2024"
 
 default-run = "altarm"
 
@@ -16,4 +16,5 @@ goblin = { version = "0.8", default-features = false, features = [
 yaxpeax-arm = { version = "0.2", default-features = false, features = ["std"] }
 yaxpeax-arch = { version = "0.2", default-features = false, features = ["std"] }
 anyhow = "1.0"
-tinywasm = { version = "0.8.0", default-features = false, features = ["log", "parser", "std"] }
+wasmi = "1.0.7"
+wasmi_wasi = "1.0.7"

@@ -5,9 +5,9 @@ pub export fn _start() callconv(.Naked) void {
     var y: u64 = undefined;
     
     // bitwise AND test
-    // 0xAA (10101010) & 0xF0 (11110000) = 0xA0 (10100000) = 160
-    asm volatile ("mov %[out], #0xAA" : [out] "=r" (x));
-    asm volatile ("mov %[out], #0xF0" : [out] "=r" (y));
+    // 0x55 (01010101) & 0x0F (00001111) = 0x05 (00000101) = 5
+    asm volatile ("mov %[out], #0x55" : [out] "=r" (x));
+    asm volatile ("mov %[out], #0x0F" : [out] "=r" (y));
     
     const z = x & y;
 

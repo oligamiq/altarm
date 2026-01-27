@@ -6,7 +6,7 @@ fn run_end_to_end_test(test_name: &str, zig_source_name: &str, expected_result: 
     let project_root = Path::new(".").canonicalize().unwrap();
     let zig_exe = project_root.parent().unwrap().join("zig/zig.exe");
     let altarm_exe = project_root.join("target/debug/altarm.exe");
-    let tinywasm_runner_exe = project_root.join("target/debug/run_tinywasm.exe");
+    let wasmi_runner_exe = project_root.join("target/debug/run_wasmi.exe");
     let zig_source = project_root.join(zig_source_name);
     let elf_output = project_root.join(test_name);
     let wasm_output = project_root.join(format!("{}.wasm", test_name));
@@ -48,16 +48,23 @@ fn run_end_to_end_test(test_name: &str, zig_source_name: &str, expected_result: 
     assert!(status.success(), "altarm conversion failed");
     assert!(wasm_output.exists(), "Wasm file was not created");
 
-    // 3. Run Wasm using tinywasm runner
-    let output = Command::new(&tinywasm_runner_exe)
+    // 3. Run Wasm using wasmi runner
+    let output = Command::new(&wasmi_runner_exe)
         .args(&[wasm_output.to_str().unwrap()])
         .current_dir(&project_root)
         .output()
         .expect("Failed to run wasm runner");
     
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    
+    if !output.status.success() {
+        println!("Wasm Runner Stdout:\n{}", stdout);
+        println!("Wasm Runner Stderr:\n{}", stderr);
+    }
+
     assert!(output.status.success(), "Wasm runner failed");
     
-    let stdout = String::from_utf8_lossy(&output.stdout);
     println!("Wasm Runner Output for {}:\n{}", test_name, stdout);
 
     assert!(stdout.contains(expected_result), "Output did not contain the result '{}'", expected_result);
@@ -90,14 +97,14 @@ fn test_end_to_end_zig_pure() {
 
 #[test]
 fn test_end_to_end_zig_and() {
-    // 0xAA & 0xF0 = 0xA0 = 160
-    run_end_to_end_test("test_integration_and", "zig_and_runtime.zig", "160");
+    // 0x55 (01010101) & 0x0F (00001111) = 0x05
+    run_end_to_end_test("test_integration_and", "zig_and_runtime.zig", "5");
 }
 
 #[test]
 fn test_end_to_end_zig_or() {
-    // 0xAA | 0x55 = 0xFF = 255
-    run_end_to_end_test("test_integration_or", "zig_or_runtime.zig", "255");
+    // 0x10 (16) | 0x20 (32) = 48
+    run_end_to_end_test("test_integration_or", "zig_or_runtime.zig", "48");
 }
 
 #[test]

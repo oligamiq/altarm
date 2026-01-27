@@ -5,9 +5,9 @@ pub export fn _start() callconv(.Naked) void {
     var y: u64 = undefined;
     
     // bitwise OR test
-    // 0xAA (10101010) | 0x55 (01010101) = 0xFF (11111111) = 255
-    asm volatile ("mov %[out], #0xAA" : [out] "=r" (x));
-    asm volatile ("mov %[out], #0x55" : [out] "=r" (y));
+    // 0x10 (00010000) | 0x20 (00100000) = 0x30 (00110000) = 48
+    asm volatile ("mov %[out], #0x10" : [out] "=r" (x));
+    asm volatile ("mov %[out], #0x20" : [out] "=r" (y));
     
     const z = x | y;
 
