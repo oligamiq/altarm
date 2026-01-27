@@ -1,3 +1,4 @@
+use altarm::memory::MemoryManager;
 use anyhow::{Context, Result};
 use goblin::elf::Elf;
 use std::env;
@@ -29,9 +30,9 @@ fn main() -> Result<()> {
     let config = ModuleConfig::new();
     let mut module = Module::with_config(config);
 
-    // Create Linear Memory (64MB)
-    let memory_id = module.memories.add_local(false, 1024, None);
-    module.exports.add("memory", memory_id);
+    // Create Linear Memory (64MB) using MemoryManager
+    let memory_manager = MemoryManager::new(&mut module);
+    let memory_id = memory_manager.id();
 
     // Create Globals for Registers (x0-x30, including x8, x29, x30)
     // SP is x31 usually in assembler notation but we need separate SP
@@ -159,28 +160,7 @@ fn main() -> Result<()> {
     let dispatch_id = dispatch_builder.finish(vec![], &mut module.funcs);
 
     // 4. Load Segments into Wasm Memory
-    // Iterate over Program Headers to find PT_LOAD segments
-    for ph in &elf.program_headers {
-        if ph.p_type == goblin::elf::program_header::PT_LOAD && ph.p_filesz > 0 {
-            let start = ph.p_offset as usize;
-            let end = start + ph.p_filesz as usize;
-
-            if start >= buffer.len() || end > buffer.len() {
-                continue;
-            }
-
-            let segment_data = &buffer[start..end];
-            let memory_offset = ph.p_vaddr as i32; // Assuming fits in i32 for now
-
-            module.data.add(
-                walrus::DataKind::Active(walrus::ActiveData {
-                    memory: memory_id,
-                    location: walrus::ActiveDataLocation::Absolute(memory_offset as u32),
-                }),
-                segment_data.to_vec(),
-            );
-        }
-    }
+    memory_manager.load_elf_segments(&mut module, &elf, &buffer)?;
 
     // 5. Lift Instructions
     let entry_addr = elf.entry;
