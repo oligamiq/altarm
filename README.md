@@ -69,9 +69,10 @@ cargo test
 ## Debug
 You use `wasm-tools print <wasm-file>` to inspect the generated Wasm module for debugging purposes.
 You can read https://github.com/bjorn3/browser_wasi_shim/blob/main/src/wasi.ts for learning implementation of WASIp1 ABI in TypeScript.
+You can read `https://arm64.syscall.sh/` for learning AArch64 Linux syscalls.
 You can read `manuals/*`.
-You can https://github.com/danbev/learning-wasi/ for learning WASIp1 ABI.
-You can read https://github.com/WebAssembly/WASI/blob/wasi-0.1/preview1/docs.md for learning WASIp1 ABI.
+You can read `https://github.com/danbev/learning-wasi/` for learning WASIp1 ABI.
+You can read `https://github.com/WebAssembly/WASI/blob/wasi-0.1/preview1/docs.md` for learning WASIp1 ABI.
 
 ## Architecture
 
