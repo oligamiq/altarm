@@ -31,7 +31,7 @@ fn main() -> Result<()> {
     let mut module = Module::with_config(config);
 
     // Create Linear Memory (64MB) using MemoryManager
-    let memory_manager = MemoryManager::new(&mut module);
+    let mut memory_manager = MemoryManager::new(&mut module);
     let memory_id = memory_manager.id();
 
     // Create Globals for Registers (x0-x30, including x8, x29, x30)
@@ -90,7 +90,35 @@ fn main() -> Result<()> {
     let _local_cnt = module.locals.add(ValType::I32);
     let _local_total = module.locals.add(ValType::I64);
 
+    // 4. Load Segments into Wasm Memory
+    memory_manager.load_elf_segments(&mut module, &elf, &buffer)?;
+    memory_manager.inject_allocator(&mut module);
+
+    // We need to look up malloc/free IDs *after* injection.
+    // However, inject_allocator creates them internally.
+    // We can find them by export name.
+    let malloc_id = module
+        .exports
+        .iter()
+        .find(|e| e.name == "malloc")
+        .map(|e| match e.item {
+            walrus::ExportItem::Function(id) => id,
+            _ => panic!("malloc is not a function"),
+        })
+        .expect("malloc should be exported");
+
+    let free_id = module
+        .exports
+        .iter()
+        .find(|e| e.name == "free")
+        .map(|e| match e.item {
+            walrus::ExportItem::Function(id) => id,
+            _ => panic!("free is not a function"),
+        })
+        .expect("free should be exported");
+
     // Create a syscall dispatch function in Wasm
+
     let mut dispatch_builder = FunctionBuilder::new(&mut module.types, &[], &[]);
     let mut b = dispatch_builder.func_body();
 
@@ -157,10 +185,49 @@ fn main() -> Result<()> {
         |_| {},
     );
 
+    // Check for mmap/brk (allocation) - VERY ROUGH APPROXIMATION
+    // Syscall 222 (mmap) or 214 (brk)
+    // For now, if x8 == 222 (mmap), we just call malloc(x1) -> x0
+    // Arg 1 is len (x1)
+    b.global_get(get_reg(8));
+    b.i64_const(222);
+    b.binop(walrus::ir::BinaryOp::I64Eq);
+    b.if_else(
+        None,
+        |then| {
+            then.global_get(get_reg(1)); // len
+            then.unop(walrus::ir::UnaryOp::I32WrapI64);
+            then.call(malloc_id);
+            then.unop(walrus::ir::UnaryOp::I64ExtendUI32);
+            then.global_set(get_reg(0)); // return ptr
+        },
+        |_| {},
+    );
+
+    // Check for munmap (deallocation)
+    // Syscall 215 (munmap)
+    // x0 = addr, x1 = len
+    b.global_get(get_reg(8));
+    b.i64_const(215);
+    b.binop(walrus::ir::BinaryOp::I64Eq);
+    b.if_else(
+        None,
+        |then| {
+            then.global_get(get_reg(0)); // addr
+            then.unop(walrus::ir::UnaryOp::I32WrapI64);
+            then.call(free_id);
+            then.i64_const(0); // success
+            then.global_set(get_reg(0));
+        },
+        |_| {},
+    );
+
     let dispatch_id = dispatch_builder.finish(vec![], &mut module.funcs);
 
     // 4. Load Segments into Wasm Memory
-    memory_manager.load_elf_segments(&mut module, &elf, &buffer)?;
+    // MOVED UP before dispatch creation so we can access malloc ID
+    // memory_manager.load_elf_segments(&mut module, &elf, &buffer)?;
+    // memory_manager.inject_allocator(&mut module);
 
     // 5. Lift Instructions
     let entry_addr = elf.entry;
