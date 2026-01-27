@@ -1,93 +1,72 @@
 # AGENTS.md
 
 ## Project Overview
-`altarm` is a Rust-based project that explores transpilation or binary translation, specifically focusing on converting AArch64 (ARMv8) ELF binaries into WebAssembly (Wasm). It includes tooling for disassembly (`disasm`), ELF generation (`gen_test_elf`), and the core conversion logic (`altarm`), along with a runtime environment for executing the generated Wasm (`run_wasmi`).
+`altarm` is a Rust-based binary translation project converting AArch64 (ARMv8) ELF binaries into WebAssembly (Wasm). It includes disassembly tools, ELF generators, and a Wasm runtime environment.
 
-## Development Environment
+## Build & Test
 
-### Build & Test Commands
+### Core Commands
+*   **Build:** `cargo build` (Use `cargo build --release` for optimized builds)
+*   **Test:** `cargo test`
+*   **Run Main Tool:** `cargo run --bin altarm -- <input_elf> <output_wasm>`
+*   **Lint:** `cargo clippy`
+*   **Format:** `cargo fmt`
 
-*   **Build Project:**
-    ```bash
-    cargo build
-    ```
-*   **Run All Tests:**
-    ```bash
-    cargo test
-    ```
-*   **Run Specific Test:**
-    To run a single test, use `cargo test` with the test name filter:
-    ```bash
-    cargo test test_end_to_end_zig_add
-    ```
-    (Replace `test_end_to_end_zig_add` with the specific function name from `tests/integration_test.rs`)
-*   **Run Binaries:**
-    The project defines several binaries. Use `cargo run --bin <name>` to execute them.
-    *   `altarm`: The main converter.
-        ```bash
-        cargo run --bin altarm -- <input_elf> <output_wasm>
-        ```
-    *   `disasm`: A disassembler for ELF files.
-        ```bash
-        cargo run --bin disasm -- <input_elf>
-        ```
-    *   `run_wasmi`: A Wasm runner using `wasmi`.
-        ```bash
-        cargo run --bin run_wasmi -- <input_wasm>
-        ```
-*   **Linting:**
-    ```bash
-    cargo clippy
-    ```
-*   **Formatting:**
-    ```bash
-    cargo fmt
-    ```
+### Running Single Tests
+To run a specific integration test (defined in `tests/integration_test.rs`), use the test function name as a filter:
+```bash
+cargo test test_end_to_end_zig_add
+```
+Available tests include:
+*   `test_end_to_end_zig_add`
+*   `test_end_to_end_zig_sub`
+*   `test_end_to_end_zig_pure`
+*   `test_end_to_end_zig_and`
+*   `test_end_to_end_zig_or`
+*   `test_end_to_end_zig_hello`
 
-### Dependencies & External Tools
-*   **Rust:** 2024 edition.
-*   **Zig:** The test suite (`tests/integration_test.rs`) relies on the `zig` compiler to generate input ELF binaries. Ensure `zig` is in your PATH.
-    *   Version detected in environment: 0.15.2.
-    *   The tests look for `zig` relative to the project root (`../zig/zig.exe`) or in the system PATH.
+### Test Environment
+*   **Zig Dependency:** Integration tests require the Zig compiler (version 0.15.2 detected).
+*   **Location:** Tests look for `zig` at `../zig/zig.exe` or in the system PATH.
+*   **Process:** Tests compile Zig source -> ELF (AArch64) -> Wasm (via `altarm`) -> Run Wasm (via `run_wasmi`) -> Verify Output.
 
 ## Code Style & Conventions
 
-### General Rust Style
-*   **Formatting:** Follow standard `rustfmt` guidelines. Run `cargo fmt` before committing.
-*   **Edition:** 2024.
-*   **Linting:** Adhere to `clippy` suggestions.
+### Rust Style
+*   **Formatting:** Strictly follow `rustfmt`. Run `cargo fmt` before all commits.
+*   **Edition:** 2024 edition.
+*   **Linting:** Fix all warnings from `cargo clippy` before claiming a task is complete.
 
 ### Imports
-*   Group imports by standard library (`std`), external crates, and then internal modules (`crate`, `super`).
-*   Use fully qualified paths for less common types to avoid namespace pollution, but import common structs (e.g., `use std::process::Command;`).
+*   **Ordering:** `std` first, then external crates, then internal modules (`crate`, `super`).
+*   **Qualification:** Import common types/traits (e.g., `use std::io::Write;`). Use fully qualified paths for ambiguous or rarely used types to maintain clarity.
 
-### Naming Conventions
-*   **Variables/Functions:** `snake_case`
-*   **Types/Traits:** `CamelCase`
-*   **Constants:** `SCREAMING_SNAKE_CASE`
-*   Test function names in `integration_test.rs` usually follow the pattern `test_end_to_end_<name>`.
+### Naming
+*   **Variables/Functions:** `snake_case` (e.g., `process_instruction`, `input_file`)
+*   **Types/Traits/Structs:** `CamelCase` (e.g., `CpuState`, `InstructionDecoder`)
+*   **Constants:** `SCREAMING_SNAKE_CASE` (e.g., `MAX_MEMORY_PAGES`)
+*   **Files:** `snake_case.rs` matches module names.
 
 ### Error Handling
-*   Use `anyhow::Result` for application-level error handling (as seen in `src/bin/disasm.rs`).
-*   Use `unwrap()` or `expect()` sparingly, primarily in test code (`tests/integration_test.rs`) or when prototyping, but prefer robust error propagation (`?` operator) in library and production code.
-*   In tests, use `expect()` with a descriptive message to clarify failure causes.
+*   **Application Logic (`src/bin`):** Use `anyhow::Result` for top-level error handling.
+*   **Library Logic (`src`):** Prefer specific error types (or `thiserror`) if implementing a library, but `anyhow` is acceptable for internal tools.
+*   **Tests:** Use `expect("Contextual error message")` or `unwrap()` to fail fast on unexpected states.
+*   **Propagation:** Use the `?` operator for cleaner error propagation. Avoid large `match` blocks just for error bubbling.
 
-### Project Structure
-*   `src/bin/`: Contains executable entry points (`disasm.rs`, `run_wasmi.rs`, etc.).
-*   `tests/`: Integration tests. `integration_test.rs` orchestrates the full pipeline: Zig compile -> `altarm` conversion -> Wasm execution.
-*   `*.zig`: Zig source files used as test inputs reside in the project root or `tests/hello/`.
+### Directory Structure
+*   `src/bin/*.rs`: Executable entry points (`altarm`, `disasm`, `run_wasmi`).
+*   `src/lib.rs`: Shared library code (if any).
+*   `tests/integration_test.rs`: Main E2E test suite.
+*   `*.zig`: Source files for test binaries (e.g., `zig_add.zig`, `zig_hello.zig`).
 
-### Testing Strategy
-*   **Integration Tests:** The core testing strategy involves end-to-end verification.
-    1.  Compile a Zig program to an AArch64 ELF binary.
-    2.  Run `altarm` to convert the ELF to Wasm.
-    3.  Execute the Wasm using `run_wasmi`.
-    4.  Verify the output matches expectations.
-*   When adding new features, add a corresponding Zig test case (e.g., `zig_new_feature.zig`) and an entry in `tests/integration_test.rs`.
+### Development Workflow
+1.  **Analyze:** specific files using `read`. Do not rely on assumptions.
+2.  **Verify:** Run the specific test case related to your changes.
+3.  **Refactor:** Ensure code is idiomatic Rust 2024.
+4.  **Format:** Always run `cargo fmt` before finishing.
 
-### Specific Libraries
-*   `goblin`: Used for parsing ELF files.
-*   `yaxpeax-arm` / `yaxpeax-arch`: Used for ARM disassembly and decoding.
-*   `wasmi`: Used for executing WebAssembly.
-*   `walrus`: Used for WebAssembly transformation/generation.
-
+## Agent Specific Instructions
+*   **Path Handling:** Always use absolute paths when using tools. Resolve relative paths against the project root (`D:\projects\altarm`).
+*   **Zig Tests:** When debugging integration tests, check the intermediate ELF and Wasm files if they persist (though tests typically clean them up).
+*   **Dependencies:** Do not add new crates to `Cargo.toml` without explicit user permission. Use existing dependencies (`goblin`, `yaxpeax-arm`, `walrus`, `wasmi`) whenever possible.
+*   **Binary Translation:** When working on `altarm`, remember the core loop: Decode (yaxpeax) -> Analyze -> Lift to Wasm (walrus).
