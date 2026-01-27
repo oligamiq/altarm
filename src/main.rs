@@ -1050,7 +1050,9 @@ fn main() -> Result<()> {
                             inst_builder.return_();
                             break;
                         }
-                        _ => {}
+                        _ => {
+                            eprintln!("Unsupported opcode: {:?}", inst.opcode);
+                        }
                     }
                     offset += len;
                 }
