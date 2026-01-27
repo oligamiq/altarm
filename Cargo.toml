@@ -1,0 +1,19 @@
+[package]
+name = "altarm"
+version = "0.1.0"
+edition = "2021"
+
+default-run = "altarm"
+
+[dependencies]
+walrus = "0.20"
+goblin = { version = "0.8", default-features = false, features = [
+    "std",
+    "elf64",
+    "elf32",
+    "endian_fd",
+] }
+yaxpeax-arm = { version = "0.2", default-features = false, features = ["std"] }
+yaxpeax-arch = { version = "0.2", default-features = false, features = ["std"] }
+anyhow = "1.0"
+tinywasm = { version = "0.8.0", default-features = false, features = ["log", "parser", "std"] }
