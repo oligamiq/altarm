@@ -105,3 +105,9 @@ fn test_end_to_end_zig_no_asm() {
     // 10 + 20 = 30
     run_end_to_end_test("test_integration_no_asm", "zig_no_asm.zig", "30");
 }
+
+#[test]
+fn test_end_to_end_zig_hello() {
+    // Should print "Hello, World!\n"
+    run_end_to_end_test("test_integration_hello", "zig_hello.zig", "Hello, World!");
+}

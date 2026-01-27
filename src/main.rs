@@ -54,7 +54,29 @@ fn main() -> Result<()> {
     );
     let (syscall_import_id, _) = module.add_import_func("env", "syscall", syscall_type);
 
-    // 4. Lift Instructions
+    // 4. Load Segments into Wasm Memory
+    // Iterate over Program Headers to find PT_LOAD segments
+    for ph in &elf.program_headers {
+        if ph.p_type == goblin::elf::program_header::PT_LOAD {
+            let start = ph.p_offset as usize;
+            let end = start + ph.p_filesz as usize;
+            
+            if start >= buffer.len() || end > buffer.len() { continue; }
+            
+            let segment_data = &buffer[start..end];
+            let memory_offset = ph.p_vaddr as i32; // Assuming fits in i32 for now
+            
+            module.data.add(
+                walrus::DataKind::Active(walrus::ActiveData {
+                    memory: memory_id,
+                    location: walrus::ActiveDataLocation::Absolute(memory_offset as u32),
+                }),
+                segment_data.to_vec(),
+            );
+        }
+    }
+
+    // 5. Lift Instructions
     let entry_addr = elf.entry;
     
     // Find the code to lift
@@ -144,13 +166,22 @@ fn main() -> Result<()> {
                         Opcode::SVC => {
                             // Arg0-Arg5 are used for arguments.
                             // x8 is syscall number.
-                            inst_builder.global_get(get_reg(8)); // Syscall Number
-                            inst_builder.global_get(get_reg(0)); // Arg0
-                            inst_builder.global_get(get_reg(1)); // Arg1
-                            inst_builder.global_get(get_reg(2)); // Arg2
-                            inst_builder.global_get(get_reg(3)); // Arg3
-                            inst_builder.global_get(get_reg(4)); // Arg4
+                            // Based on observation with TinyWasm/Walrus, the arguments need to be pushed
+                            // in reverse order so that args[0] corresponds to the last pushed value (top of stack).
+                            // We want args[0] = x8 (nr).
+                            // We want args[1] = x0.
+                            // ...
+                            // We want args[6] = x5.
+                            
+                            // So we push x5 first (bottom), ..., x8 last (top).
+                            
                             inst_builder.global_get(get_reg(5)); // Arg5
+                            inst_builder.global_get(get_reg(4)); // Arg4
+                            inst_builder.global_get(get_reg(3)); // Arg3
+                            inst_builder.global_get(get_reg(2)); // Arg2
+                            inst_builder.global_get(get_reg(1)); // Arg1
+                            inst_builder.global_get(get_reg(0)); // Arg0
+                            inst_builder.global_get(get_reg(8)); // Syscall Number
                             inst_builder.call(syscall_import_id);
                             
                             // Result in x0
@@ -238,6 +269,28 @@ fn main() -> Result<()> {
                                 inst_builder.global_set(get_reg(dest as usize));
                             } else {
                                 eprintln!("Unsupported MOVZ operands: {:?}", inst.operands);
+                            }
+                        },
+                        Opcode::ADR => {
+                            // ADR <Xd>, <label>
+                            // operands[0] = Register (dest)
+                            // operands[1] = PC-relative offset (label)
+                            
+                            let dest_reg = get_reg_idx(&inst.operands[0]);
+                            let offset_val = match &inst.operands[1] {
+                                Operand::PCOffset(imm) => Some(*imm as i64),
+                                _ => None,
+                            };
+                            
+                            if let (Some(dest), Some(rel_offset)) = (dest_reg, offset_val) {
+                                // PC = base_addr + offset of current instruction
+                                let current_pc = (base_addr as i64) + (offset as i64);
+                                let target_addr = current_pc + rel_offset;
+                                
+                                inst_builder.i64_const(target_addr);
+                                inst_builder.global_set(get_reg(dest));
+                            } else {
+                                eprintln!("Unsupported ADR operands: {:?}", inst.operands);
                             }
                         },
                         Opcode::RET => {

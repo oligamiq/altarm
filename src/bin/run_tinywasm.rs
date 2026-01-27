@@ -24,7 +24,7 @@ fn main() -> anyhow::Result<()> {
     };
 
     // Define syscall import
-    let syscall_func = move |mut _ctx: FuncContext<'_>, args: &[WasmValue]| -> Result<Vec<WasmValue>, tinywasm::Error> {
+    let syscall_func = move |mut ctx: FuncContext<'_>, args: &[WasmValue]| -> Result<Vec<WasmValue>, tinywasm::Error> {
         // Correctly mapped from Wasm call (syscall signature)
         // (nr, arg0, arg1, arg2, arg3, arg4, arg5)
         let nr = get_i64(&args[0]);
@@ -36,6 +36,33 @@ fn main() -> anyhow::Result<()> {
         let a5 = get_i64(&args[6]);
 
         println!("Syscall invoked: nr={}, args=[{}, {}, {}, {}, {}, {}]", nr, a0, a1, a2, a3, a4, a5);
+
+        if nr == 64 { // write (fd, buf, len)
+            let fd = a0;
+            let buf_ptr = a1;
+            let len = a2;
+            
+            // Read memory from Wasm Store
+            // We need access to memory. In tinywasm, FuncContext gives access?
+            // Yes, ctx.exported_memory("memory")? Or "memory" is imported? 
+            // In our case, memory is exported as "memory".
+            
+            // tinywasm 0.5.0 context API might be tricky.
+            // Let's check available methods on ctx.
+            
+            // Assuming we can get memory.
+            if let Ok(mem) = ctx.exported_memory("memory") {
+                 // mem.load returns Result<&[u8]>
+                 if let Ok(data) = mem.load(buf_ptr as usize, len as usize) {
+                     let s = String::from_utf8_lossy(data);
+                     print!("{}", s); // Print to stdout
+                 }
+            } else {
+                println!("Error: Could not access exported memory 'memory'");
+            }
+             
+            return Ok(vec![WasmValue::I64(len)]);
+        }
 
         if nr == 93 { // exit
             println!("Process exiting with code: {}", a0);
