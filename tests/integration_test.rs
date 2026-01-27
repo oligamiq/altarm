@@ -25,7 +25,7 @@ fn run_end_to_end_test(test_name: &str, zig_source_name: &str, expected_result: 
             "build-exe",
             zig_source.to_str().unwrap(),
             "-target",
-            "aarch64-linux-none",
+            "aarch64-linux-musl",
             "-O",
             "ReleaseSmall",
             "-fno-entry",

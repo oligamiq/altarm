@@ -1049,6 +1049,17 @@ fn main() -> Result<()> {
 
         let func_id = builder.finish(vec![], &mut module.funcs);
         module.exports.add("_start", func_id);
+
+        // 4. Set start function
+        // but wasm's start section allow only void -> void
+        let mut builder = FunctionBuilder::new(&mut module.types, &[], &[]);
+        {
+            let mut inst_builder = builder.func_body();
+            inst_builder.call(func_id);
+            inst_builder.drop();
+        }
+        let start_func = builder.finish(vec![], &mut module.funcs);
+        module.start = Some(start_func);
     } else {
         eprintln!(
             "Warning: No executable section or segment found containing entry point 0x{:x}",
