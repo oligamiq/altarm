@@ -1,3 +1,4 @@
 /target
 
 /zig_hello
+/test_integration_hello*
