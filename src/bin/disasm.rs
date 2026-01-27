@@ -1,8 +1,8 @@
 use goblin::elf::Elf;
 use std::env;
 use std::fs;
-use yaxpeax_arch::{Arch, Decoder, Reader};
-use yaxpeax_arm::armv8::a64::{ARMv8, Opcode};
+use yaxpeax_arch::{Arch, Decoder};
+use yaxpeax_arm::armv8::a64::ARMv8;
 
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = env::args().collect();

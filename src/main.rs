@@ -5,7 +5,7 @@ use std::fs;
 use walrus::ir::Value;
 use walrus::{FunctionBuilder, Module, ModuleConfig, ValType};
 use yaxpeax_arch::{Arch, Decoder};
-use yaxpeax_arm::armv8::a64::{ARMv8, Opcode, Operand, ShiftStyle};
+use yaxpeax_arm::armv8::a64::{ARMv8, Opcode, Operand};
 
 fn main() -> Result<()> {
     let args: Vec<String> = env::args().collect();
@@ -85,9 +85,9 @@ fn main() -> Result<()> {
         module.add_import_func("wasi_snapshot_preview1", "fd_write", fd_write_type);
 
     // Create locals for writev loop
-    let local_i = module.locals.add(ValType::I32);
-    let local_cnt = module.locals.add(ValType::I32);
-    let local_total = module.locals.add(ValType::I64);
+    let _local_i = module.locals.add(ValType::I32);
+    let _local_cnt = module.locals.add(ValType::I32);
+    let _local_total = module.locals.add(ValType::I64);
 
     // Create a syscall dispatch function in Wasm
     let mut dispatch_builder = FunctionBuilder::new(&mut module.types, &[], &[]);
@@ -317,66 +317,7 @@ fn main() -> Result<()> {
 
                                 // Check for LSL #12 shift (common for page addressing)
                                 if let Operand::ImmShift(_, shift) = &inst.operands[2] {
-                                    // Try to assume shift is u8 (based on log output "ImmShift(1, 12)")
-                                    // If this fails to compile, we know it's not u8.
-                                    // But wait, the log comes from Debug trait.
-                                    // If it's ShiftStyle, it prints the variant name?
-                                    // If it prints "12", maybe it's not ShiftStyle.
-
-                                    // Let's try to match it as a byte.
-                                    // Since I can't easily do a "type check" via edit, I'll rely on the error.
-                                    // But I suspect it might be u8.
-                                    // REASON: yaxpeax-arm 0.2 changed things? Or maybe I am misremembering.
-                                    // If I treat it as `val` directly...
-
-                                    /*
-                                      Compiler error said:
-                                      `found unit variant yaxpeax_arm::armv8::a64::ShiftStyle::LSL`
-                                      when I tried `ShiftStyle::LSL(amt)`.
-                                      This implies I WAS matching against ShiftStyle.
-                                      So the second argument IS ShiftStyle.
-
-                                      So why did the log say `ImmShift(1, 12)`?
-                                      Maybe `ShiftStyle` has a variant `LSL` which is unit?
-                                      Wait, `ImmShift(1, 12)` in log...
-                                      Maybe the log I saw earlier:
-                                      `Unsupported SUB operands: [RegisterOrSP(X, 31), RegisterOrSP(X, 31), ImmShift(1, 12), Nothing]`
-
-                                      If `ShiftStyle` is unit, then `ImmShift(val, LSL)` would print `ImmShift(1, LSL)`.
-                                      If it prints `12`, maybe the second param is NOT ShiftStyle?
-
-                                      BUT the compiler error "expected tuple struct ... found unit variant ShiftStyle::LSL" was triggered by my code:
-                                      `match shift { ShiftStyle::LSL(amt) => ... }`
-
-                                      This means `shift` expression was of type `ShiftStyle`.
-                                      So `ImmShift` second arg IS `ShiftStyle`.
-
-                                      So `ShiftStyle` is unit.
-                                      So where is the 12?
-
-                                      Maybe `Operand` has `ImmShift(Value, ShiftStyle)`
-                                      AND `ShiftStyle` is just the *type* of shift.
-                                      But for `ADD` immediate, the shift amount is constrained.
-                                      Maybe `yaxpeax` relies on us knowing that `ADD` immediate + `LSL` == `LSL #12`?
-                                      Or maybe `LSL` implies 0?
-
-                                      Let's check `yaxpeax-arm` source via `grep` for `LSL` in `main.rs`? No it's library.
-
-                                      Hypothesis: For `ADD` immediate, if `ShiftStyle` is `LSL`, it means "Shifted by 12".
-                                      If it is unshifted, it would be `Immediate` operand, not `ImmShift`.
-
-                                      Let's assume `ImmShift` implies `LSL 12` for `ADD/SUB`.
-                                      And `Immediate` implies `LSL 0`.
-
-                                      So I should check if it is `ImmShift`. If so, shift by 12.
-                                      I don't need to check `ShiftStyle` variant if `LSL` is the only valid one for `ADD` immediate that produces `ImmShift`.
-
-                                      Actually, `MSL` is for `MOVZ/MOVK`.
-
-                                      So, let's just check if it is `ImmShift`.
-                                    */
-
-                                    inst_builder.i64_const(12);
+                                    inst_builder.i64_const(*shift as i64);
                                     inst_builder.binop(walrus::ir::BinaryOp::I64Shl);
                                 }
 
@@ -412,8 +353,7 @@ fn main() -> Result<()> {
 
                                 // Check for LSL #12 shift
                                 if let Operand::ImmShift(_, shift) = &inst.operands[2] {
-                                    // Assume shift by 12 for SUB immediate with shift
-                                    inst_builder.i64_const(12);
+                                    inst_builder.i64_const(*shift as i64);
                                     inst_builder.binop(walrus::ir::BinaryOp::I64Shl);
                                 }
 
