@@ -1,6 +1,6 @@
-use std::fs;
-use std::env;
 use goblin::elf::Elf;
+use std::env;
+use std::fs;
 use yaxpeax_arch::{Arch, Decoder, Reader};
 use yaxpeax_arm::armv8::a64::{ARMv8, Opcode};
 
@@ -18,7 +18,7 @@ fn main() -> anyhow::Result<()> {
             let base_addr = section.sh_addr;
 
             println!("Disassembling section at 0x{:x}", base_addr);
-            
+
             let decoder = <ARMv8 as Arch>::Decoder::default();
             let mut offset = 0usize;
             while offset < code.len() {
@@ -28,7 +28,7 @@ fn main() -> anyhow::Result<()> {
                         println!("0x{:x}: {}", base_addr + offset as u64, inst);
                         println!("    Debug: {:?}", inst);
                         offset += 4;
-                    },
+                    }
                     Err(e) => {
                         println!("Error: {}", e);
                         offset += 4;

@@ -1,6 +1,6 @@
-use std::process::Command;
-use std::path::Path;
 use std::fs;
+use std::path::Path;
+use std::process::Command;
 
 fn run_end_to_end_test(test_name: &str, zig_source_name: &str, expected_result: &str) {
     let project_root = Path::new(".").canonicalize().unwrap();
@@ -24,24 +24,24 @@ fn run_end_to_end_test(test_name: &str, zig_source_name: &str, expected_result: 
         .args(&[
             "build-exe",
             zig_source.to_str().unwrap(),
-            "-target", "aarch64-linux-none",
-            "-O", "ReleaseSmall",
+            "-target",
+            "aarch64-linux-none",
+            "-O",
+            "ReleaseSmall",
             "-fno-entry",
-            "--name", test_name
+            "--name",
+            test_name,
         ])
         .current_dir(&project_root)
         .status()
         .expect("Failed to run zig compiler");
     assert!(status.success(), "Zig compilation failed");
-    
+
     assert!(elf_output.exists(), "ELF file was not created by Zig");
 
     // 2. Convert ELF to Wasm using altarm
     let status = Command::new(&altarm_exe)
-        .args(&[
-            elf_output.to_str().unwrap(),
-            wasm_output.to_str().unwrap()
-        ])
+        .args(&[elf_output.to_str().unwrap(), wasm_output.to_str().unwrap()])
         .current_dir(&project_root)
         .status()
         .expect("Failed to run altarm");
@@ -54,21 +54,25 @@ fn run_end_to_end_test(test_name: &str, zig_source_name: &str, expected_result: 
         .current_dir(&project_root)
         .output()
         .expect("Failed to run wasm runner");
-    
+
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
-    
+
     if !output.status.success() {
         println!("Wasm Runner Stdout:\n{}", stdout);
         println!("Wasm Runner Stderr:\n{}", stderr);
     }
 
     assert!(output.status.success(), "Wasm runner failed");
-    
+
     println!("Wasm Runner Output for {}:\n{}", test_name, stdout);
 
-    assert!(stdout.contains(expected_result), "Output did not contain the result '{}'", expected_result);
-    
+    assert!(
+        stdout.contains(expected_result),
+        "Output did not contain the result '{}'",
+        expected_result
+    );
+
     // Cleanup
     let _ = fs::remove_file(elf_output);
     let _ = fs::remove_file(&wasm_output);
@@ -89,7 +93,7 @@ fn test_end_to_end_zig_sub() {
 fn test_end_to_end_zig_pure() {
     // 10 + 20 = 30
     // This tests if optimization folds the constant.
-    // Based on disasm: 
+    // Based on disasm:
     // mov w0, #0x1e (30) -> This means compiler pre-calculated it.
     // So this tests altarm's ability to handle simple MOVs.
     run_end_to_end_test("test_integration_pure", "zig_pure.zig", "30");
