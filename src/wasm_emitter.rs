@@ -819,24 +819,67 @@ impl<'a> WasmEmitter<'a> {
             }
         };
 
-        if let (Some(dest), Some(src1), Some(src2)) = (
+        if let (Some(dest), Some(src1)) = (
             get_reg_idx(&inst.operands[0]),
             get_reg_idx(&inst.operands[1]),
-            get_reg_idx(&inst.operands[2]),
         ) {
-            builder.global_get(Self::get_reg(reg_globals, src1));
-            builder.global_get(Self::get_reg(reg_globals, src2));
-            builder.binop(walrus::ir::BinaryOp::I64Or);
-            builder.global_set(Self::get_reg(reg_globals, dest));
-        } else if let (Some(dest), Some(src1), Some(imm)) = (
-            get_reg_idx(&inst.operands[0]),
-            get_reg_idx(&inst.operands[1]),
-            get_imm_val(&inst.operands[2]),
-        ) {
-            builder.global_get(Self::get_reg(reg_globals, src1));
-            builder.i64_const(imm);
-            builder.binop(walrus::ir::BinaryOp::I64Or);
-            builder.global_set(Self::get_reg(reg_globals, dest));
+            match &inst.operands[2] {
+                Operand::Register(_, src2) => {
+                    builder.global_get(Self::get_reg(reg_globals, src1));
+                    builder.global_get(Self::get_reg(reg_globals, *src2 as usize));
+                    builder.binop(walrus::ir::BinaryOp::I64Or);
+                    builder.global_set(Self::get_reg(reg_globals, dest));
+                }
+                Operand::RegShift(style, shift_amt, _, src2) => {
+                    builder.global_get(Self::get_reg(reg_globals, src1));
+                    builder.global_get(Self::get_reg(reg_globals, *src2 as usize));
+
+                    if *shift_amt > 0 {
+                        builder.i64_const(*shift_amt as i64);
+                        match style {
+                            yaxpeax_arm::armv8::a64::ShiftStyle::LSL => {
+                                builder.binop(walrus::ir::BinaryOp::I64Shl);
+                            }
+                            yaxpeax_arm::armv8::a64::ShiftStyle::LSR => {
+                                builder.binop(walrus::ir::BinaryOp::I64ShrU);
+                            }
+                            yaxpeax_arm::armv8::a64::ShiftStyle::ASR => {
+                                builder.binop(walrus::ir::BinaryOp::I64ShrS);
+                            }
+                            yaxpeax_arm::armv8::a64::ShiftStyle::ROR => {
+                                builder.binop(walrus::ir::BinaryOp::I64Rotr);
+                            }
+                            _ => unimplemented!("Shift style {:?} not yet supported", style),
+                        }
+                    }
+
+                    builder.binop(walrus::ir::BinaryOp::I64Or);
+                    builder.global_set(Self::get_reg(reg_globals, dest));
+                }
+                Operand::ImmShift(val, shift) => {
+                    builder.global_get(Self::get_reg(reg_globals, src1));
+                    builder.i64_const(*val as i64);
+                    if *shift > 0 {
+                        builder.i64_const(*shift as i64);
+                        builder.binop(walrus::ir::BinaryOp::I64Shl);
+                    }
+                    builder.binop(walrus::ir::BinaryOp::I64Or);
+                    builder.global_set(Self::get_reg(reg_globals, dest));
+                }
+                Operand::Immediate(val) => {
+                    builder.global_get(Self::get_reg(reg_globals, src1));
+                    builder.i64_const(*val as i64);
+                    builder.binop(walrus::ir::BinaryOp::I64Or);
+                    builder.global_set(Self::get_reg(reg_globals, dest));
+                }
+                Operand::Imm64(val) => {
+                    builder.global_get(Self::get_reg(reg_globals, src1));
+                    builder.i64_const(*val as i64);
+                    builder.binop(walrus::ir::BinaryOp::I64Or);
+                    builder.global_set(Self::get_reg(reg_globals, dest));
+                }
+                _ => {}
+            }
         }
     }
 

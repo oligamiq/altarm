@@ -1,38 +1,59 @@
 // src/lifter.rs
 use crate::cfg::{BasicBlock, ControlFlowGraph};
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use yaxpeax_arch::{Arch, Decoder, Reader};
 use yaxpeax_arm::armv8::a64::{ARMv8, Opcode, Operand};
 
 pub struct Lifter;
 
+#[derive(Hash, PartialEq, Eq, Clone, Debug)]
+struct LifterState {
+    addr: u64,
+    // A simplified call stack: list of return addresses.
+    // We limit depth to avoid infinite loops in recursion.
+    call_stack: Vec<u64>,
+}
+
 impl Lifter {
     pub fn lift(code: &[u8], base_addr: u64, entry: u64) -> ControlFlowGraph {
         let mut cfg = ControlFlowGraph::new(entry);
+
+        // Map (State) -> Unique ID (u64)
+        // We use the address as ID if stack is empty, otherwise synthetic IDs starting from max_addr + 1
+        let mut state_to_id: HashMap<LifterState, u64> = HashMap::new();
+        let mut id_counter = base_addr + code.len() as u64 + 0x1000;
+
+        let initial_state = LifterState {
+            addr: entry,
+            call_stack: Vec::new(),
+        };
+        state_to_id.insert(initial_state.clone(), entry);
+
         let mut visited = HashSet::new();
         let mut queue = VecDeque::new();
 
-        queue.push_back(entry);
+        queue.push_back(initial_state);
 
-        while let Some(addr) = queue.pop_front() {
-            if visited.contains(&addr) {
+        while let Some(state) = queue.pop_front() {
+            if visited.contains(&state) {
                 continue;
             }
-            visited.insert(addr);
+            visited.insert(state.clone());
+
+            let addr = state.addr;
+            let current_id = *state_to_id.get(&state).unwrap();
 
             // Calculate offset in code buffer
-            // We need to be careful with signed/unsigned arithmetic if addr < base_addr,
-            // but usually addr >= base_addr for valid code.
             if addr < base_addr {
-                continue; // Out of bounds (before start)
+                continue;
             }
             let offset = (addr - base_addr) as usize;
             if offset >= code.len() {
-                continue; // Out of bounds (after end)
+                continue;
             }
 
             let mut current_block = BasicBlock {
-                id: addr,
+                id: current_id,
                 instructions: Vec::new(),
                 terminator: None,
                 targets: Vec::new(),
@@ -51,9 +72,8 @@ impl Lifter {
 
                 match decoder.decode(&mut reader) {
                     Ok(inst) => {
-                        let len = 4; // AArch64 is always 4 bytes
+                        let len = 4;
 
-                        // Check for terminator
                         let is_terminator = matches!(
                             inst.opcode,
                             Opcode::B
@@ -71,123 +91,111 @@ impl Lifter {
                         if is_terminator {
                             current_block.terminator = Some(inst.clone());
 
-                            // Analyze targets
+                            // Helper to enqueue a target state
+                            let mut add_target = |target_addr: u64, stack: Vec<u64>| {
+                                let new_state = LifterState {
+                                    addr: target_addr,
+                                    call_stack: stack,
+                                };
+                                let is_empty_stack = new_state.call_stack.is_empty();
+
+                                let target_id =
+                                    *state_to_id.entry(new_state.clone()).or_insert_with(|| {
+                                        if is_empty_stack {
+                                            target_addr
+                                        } else {
+                                            id_counter += 1;
+                                            id_counter
+                                        }
+                                    });
+
+                                current_block.targets.push(target_id);
+                                queue.push_back(new_state);
+                            };
+
                             match inst.opcode {
                                 Opcode::B => {
-                                    // B <offset>
                                     if let Some(offset) = Self::get_pc_offset(&inst.operands[0]) {
                                         let target = start_inst_addr.wrapping_add(offset as u64);
-                                        current_block.targets.push(target);
-                                        queue.push_back(target);
+                                        add_target(target, state.call_stack.clone());
                                     }
                                 }
                                 Opcode::BL => {
-                                    // BL <offset> (Call)
-                                    // Target is function entry
-                                    if let Some(offset) = Self::get_pc_offset(&inst.operands[0]) {
-                                        let target = start_inst_addr.wrapping_add(offset as u64);
-                                        current_block.targets.push(target);
-                                        queue.push_back(target);
-                                    }
-                                    // Also falls through (returns)
+                                    // BL <offset>
+                                    // Push return address (fallthrough) to stack
                                     let fallthrough = start_inst_addr + len as u64;
-                                    current_block.targets.push(fallthrough);
-                                    queue.push_back(fallthrough);
+                                    let mut new_stack = state.call_stack.clone();
+
+                                    // Arbitrary depth limit to prevent infinite expansion
+                                    if new_stack.len() < 256 {
+                                        new_stack.push(fallthrough);
+                                        if let Some(offset) = Self::get_pc_offset(&inst.operands[0])
+                                        {
+                                            let target =
+                                                start_inst_addr.wrapping_add(offset as u64);
+                                            add_target(target, new_stack);
+                                        }
+                                    } else {
+                                        // Stack overflow in lifter - treating as a dead end for now
+                                        // or maybe fallthrough?
+                                        println!(
+                                            "Warning: BL recursion depth exceeded at {:x}",
+                                            start_inst_addr
+                                        );
+                                    }
+                                }
+                                Opcode::RET => {
+                                    // Pop return address
+                                    let mut new_stack = state.call_stack.clone();
+                                    if let Some(ret_addr) = new_stack.pop() {
+                                        add_target(ret_addr, new_stack);
+                                    } else {
+                                        // Empty stack RET means function return (exit Wasm function)
+                                        // No successors, so relooper ends execution here.
+                                    }
                                 }
                                 Opcode::CBZ | Opcode::CBNZ => {
-                                    // CBZ <Xt>, <label>
-                                    // Target (conditional branch)
                                     if let Some(offset) = Self::get_pc_offset(&inst.operands[1]) {
                                         let target = start_inst_addr.wrapping_add(offset as u64);
-                                        current_block.targets.push(target);
-                                        queue.push_back(target);
+                                        add_target(target, state.call_stack.clone());
                                     }
-                                    // Fallthrough
                                     let fallthrough = start_inst_addr + len as u64;
-                                    current_block.targets.push(fallthrough);
-                                    queue.push_back(fallthrough);
+                                    add_target(fallthrough, state.call_stack.clone());
                                 }
                                 Opcode::TBZ | Opcode::TBNZ => {
-                                    // TBZ <Rt>, #<imm>, <label>
-                                    // Target (conditional branch)
                                     if let Some(offset) = Self::get_pc_offset(&inst.operands[2]) {
                                         let target = start_inst_addr.wrapping_add(offset as u64);
-                                        current_block.targets.push(target);
-                                        queue.push_back(target);
+                                        add_target(target, state.call_stack.clone());
                                     }
-                                    // Fallthrough
                                     let fallthrough = start_inst_addr + len as u64;
-                                    current_block.targets.push(fallthrough);
-                                    queue.push_back(fallthrough);
+                                    add_target(fallthrough, state.call_stack.clone());
                                 }
                                 Opcode::Bcc(_) => {
-                                    // B.cond <cond>, <label>
-                                    // Target (conditional branch)
-                                    // Note: yaxpeax-arm represents B.cond as Bcc(cond_code)
-                                    // Operand 0 is often the condition, but let's check operands.
-                                    // Usually for B.eq offset, operands are [offset]. The cond is in opcode.
-                                    // Let's verify operand count or just check the first operand.
-                                    // For `b.eq $+0x4`, it prints `b.eq $+0x4`.
-                                    // If we look at `check_opcode` output, let's assume operand 0 is offset.
-
-                                    // Let's be safe and find the PC-relative operand.
-                                    // Usually it is the only operand.
                                     let mut found_target = false;
                                     for op in &inst.operands {
                                         if let Some(offset) = Self::get_pc_offset(op) {
                                             let target =
                                                 start_inst_addr.wrapping_add(offset as u64);
-                                            current_block.targets.push(target);
-                                            queue.push_back(target);
+                                            add_target(target, state.call_stack.clone());
                                             found_target = true;
                                             break;
                                         }
                                     }
-
-                                    if !found_target {
-                                        // Fallback if we couldn't find offset (shouldn't happen for valid Bcc)
-                                        // treat as fallthrough only? Or error?
-                                        // Just continue.
-                                    }
-
-                                    // Fallthrough
                                     let fallthrough = start_inst_addr + len as u64;
-                                    current_block.targets.push(fallthrough);
-                                    queue.push_back(fallthrough);
+                                    add_target(fallthrough, state.call_stack.clone());
                                 }
-                                Opcode::RET => {
-                                    // No static successors
-                                }
-                                Opcode::BR | Opcode::BLR => {
-                                    // Indirect branch.
-                                    // We can't know the target statically.
-                                    // Stop block, no known successors.
-                                }
-                                _ => {
-                                    // For any other terminator (like B_COND if it matches here)
-                                    // We need to know if it's conditional.
-                                    // If I missed Opcode::B_COND in the match, it falls to "else { push instruction }".
-                                    // I need to add B_COND to `is_terminator`.
-                                    // I'll assume `Opcode::B_COND` exists.
-                                }
+                                _ => {}
                             }
-
                             break;
                         } else {
-                            // Check for Bcc specifically if it wasn't in the list above (it is now)
                             current_block.instructions.push(inst);
                         }
-
                         curr_offset += len;
                     }
-                    Err(_) => {
-                        // Decode error, stop block
-                        break;
-                    }
+                    Err(_) => break,
                 }
             }
-
-            cfg.blocks.insert(addr, current_block);
+            cfg.blocks.insert(current_id, current_block);
         }
 
         cfg
