@@ -85,6 +85,12 @@ fn main() -> Result<()> {
     let (fd_write_id, _) =
         module.add_import_func("wasi_snapshot_preview1", "fd_write", fd_write_type);
 
+    // DEBUG: Import log function
+    let log_type = module
+        .types
+        .add(&[ValType::I64, ValType::I64, ValType::I64], &[]);
+    let (log_id, _) = module.add_import_func("env", "log_syscall", log_type);
+
     // Create locals for writev loop
     let _local_i = module.locals.add(ValType::I32);
     let _local_cnt = module.locals.add(ValType::I32);
@@ -94,9 +100,7 @@ fn main() -> Result<()> {
     memory_manager.load_elf_segments(&mut module, &elf, &buffer)?;
     memory_manager.inject_allocator(&mut module);
 
-    // We need to look up malloc/free IDs *after* injection.
-    // However, inject_allocator creates them internally.
-    // We can find them by export name.
+    // ... (malloc/free lookups) ...
     let malloc_id = module
         .exports
         .iter()
@@ -122,10 +126,20 @@ fn main() -> Result<()> {
     let mut dispatch_builder = FunctionBuilder::new(&mut module.types, &[], &[]);
     let mut b = dispatch_builder.func_body();
 
-    // Check for exit (93)
+    // DEBUG: Log every syscall
+    b.global_get(get_reg(8)); // x8 (syscall)
+    b.global_get(get_reg(0)); // x0 (arg1)
+    b.global_get(get_reg(1)); // x1 (arg2)
+    b.call(log_id);
+
+    // Check for exit (93) or exit_group (94)
     b.global_get(get_reg(8)); // x8
     b.i64_const(93);
     b.binop(walrus::ir::BinaryOp::I64Eq);
+    b.global_get(get_reg(8));
+    b.i64_const(94);
+    b.binop(walrus::ir::BinaryOp::I64Eq);
+    b.binop(walrus::ir::BinaryOp::I32Or); // (x8 == 93) || (x8 == 94)
     b.if_else(
         None,
         |then| {
@@ -144,9 +158,24 @@ fn main() -> Result<()> {
     b.if_else(
         None,
         |then| {
-            // Store iov.ptr (x1) at address 0
-            then.i32_const(0);
-            then.global_get(get_reg(1));
+            // Use stack (SP) for iovec allocation
+            // We need 16 bytes: 8 for iovec {ptr, len}, 4 for nwritten, 4 padding/alignment
+
+            // 1. Decrement SP by 16
+            then.global_get(get_reg(31)); // SP
+            then.i64_const(16);
+            then.binop(walrus::ir::BinaryOp::I64Sub);
+            then.global_set(get_reg(31));
+
+            // 2. Capture SP as i32 for local use
+            then.global_get(get_reg(31));
+            then.unop(walrus::ir::UnaryOp::I32WrapI64);
+            then.local_tee(_local_i); // _local_i = SP
+
+            // 3. Store iov.ptr (x1) at SP+0
+            // then.local_get(_local_i) is already on stack from tee? No, tee leaves value.
+            // Stack: [SP_i32]
+            then.global_get(get_reg(1)); // x1
             then.unop(walrus::ir::UnaryOp::I32WrapI64);
             then.store(
                 memory_id,
@@ -157,30 +186,63 @@ fn main() -> Result<()> {
                 },
             );
 
-            // Store iov.len (x2) at address 4
-            then.i32_const(4);
-            then.global_get(get_reg(2));
+            // 4. Store iov.len (x2) at SP+4
+            then.local_get(_local_i);
+            then.global_get(get_reg(2)); // x2
             then.unop(walrus::ir::UnaryOp::I32WrapI64);
             then.store(
                 memory_id,
                 walrus::ir::StoreKind::I32 { atomic: false },
                 walrus::ir::MemArg {
                     align: 4,
-                    offset: 0,
+                    offset: 4,
                 },
             );
 
-            // Call fd_write(x0, 0, 1, 8)
+            // 5. Call fd_write(x0, SP, 1, SP+8)
             then.global_get(get_reg(0)); // fd
             then.unop(walrus::ir::UnaryOp::I32WrapI64);
-            then.i32_const(0); // iovs_ptr
+            then.local_get(_local_i); // iovs_ptr
             then.i32_const(1); // iovs_len
-            then.i32_const(8); // nwritten_ptr (scratch)
+            then.local_get(_local_i); // nwritten_ptr base
+            then.i32_const(8); // offset
+            then.binop(walrus::ir::BinaryOp::I32Add);
             then.call(fd_write_id);
 
-            // Store result (errno) in x0
-            then.unop(walrus::ir::UnaryOp::I64ExtendUI32);
-            then.global_set(get_reg(0));
+            // 6. Handle return value
+            then.local_set(_local_cnt); // Save errno
+
+            then.local_get(_local_cnt);
+            then.if_else(
+                Some(ValType::I64),
+                |res| {
+                    // errno != 0: Return -errno
+                    res.local_get(_local_cnt);
+                    res.unop(walrus::ir::UnaryOp::I64ExtendUI32);
+                    res.i64_const(-1);
+                    res.binop(walrus::ir::BinaryOp::I64Mul);
+                },
+                |res| {
+                    // errno == 0: Return *nwritten
+                    res.local_get(_local_i);
+                    res.load(
+                        memory_id,
+                        walrus::ir::LoadKind::I32 { atomic: false },
+                        walrus::ir::MemArg {
+                            align: 4,
+                            offset: 8,
+                        },
+                    );
+                    res.unop(walrus::ir::UnaryOp::I64ExtendUI32);
+                },
+            );
+            then.global_set(get_reg(0)); // Set return val
+
+            // 7. Restore SP (Add 16)
+            then.global_get(get_reg(31));
+            then.i64_const(16);
+            then.binop(walrus::ir::BinaryOp::I64Add);
+            then.global_set(get_reg(31));
         },
         |_| {},
     );

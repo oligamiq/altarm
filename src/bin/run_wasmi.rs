@@ -22,6 +22,18 @@ fn main() -> anyhow::Result<()> {
 
     let mut store = Store::new(&engine, wasi);
 
+    // Define "env" module
+    linker.define(
+        "env",
+        "log_syscall",
+        wasmi::Func::wrap(
+            &mut store,
+            |caller: wasmi::Caller<wasmi_wasi::WasiCtx>, x8: i64, x0: i64, x1: i64| {
+                println!("[SYSCALL] nr={} arg0=0x{:x} arg1=0x{:x}", x8, x0, x1);
+            },
+        ),
+    )?;
+
     // Read file bytes
     let mut file = File::open(wasm_path)?;
     let mut wasm_bytes = Vec::new();
