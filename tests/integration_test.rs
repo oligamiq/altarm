@@ -119,6 +119,12 @@ fn test_end_to_end_zig_no_asm() {
 
 #[test]
 fn test_end_to_end_zig_hello() {
-    // Should print "Hello, World!\n"
     run_end_to_end_test("test_integration_hello", "zig_hello.zig", "Hello, World!");
+}
+
+#[test]
+fn test_end_to_end_zig_b() {
+    // B命令のテスト
+    // asm volatile ("b 1f ...") でジャンプが成功すれば "Jumped!" が出力される
+    run_end_to_end_test("test_integration_b", "zig_b_test.zig", "Jumped!");
 }
