@@ -505,6 +505,300 @@ impl<'a> WasmEmitter<'a> {
         builder.global_set(flag_globals[3]);
     }
 
+    fn get_condition(builder: &mut InstrSeqBuilder, cond: u8, flag_globals: &[GlobalId]) {
+        // cond is 4-bit field from instruction.
+        // 0000 EQ (Z=1)
+        // 0001 NE (Z=0)
+        // 0010 CS/HS (C=1)
+        // 0011 CC/LO (C=0)
+        // 0100 MI (N=1)
+        // 0101 PL (N=0)
+        // 0110 VS (V=1)
+        // 0111 VC (V=0)
+        // 1000 HI (C=1 and Z=0)
+        // 1001 LS (C=0 or Z=1)
+        // 1010 GE (N=V)
+        // 1011 LT (N!=V)
+        // 1100 GT (Z=0 and N=V)
+        // 1101 LE (Z=1 or N!=V)
+        // 1110 AL
+        // 1111 NV (AL)
+
+        match cond {
+            0x0 => {
+                // EQ: Z == 1
+                builder.global_get(flag_globals[1]);
+                builder.i32_const(1);
+                builder.binop(walrus::ir::BinaryOp::I32Eq);
+            }
+            0x1 => {
+                // NE: Z == 0
+                builder.global_get(flag_globals[1]);
+                builder.i32_const(0);
+                builder.binop(walrus::ir::BinaryOp::I32Eq);
+            }
+            0x2 => {
+                // CS/HS: C == 1
+                builder.global_get(flag_globals[2]);
+                builder.i32_const(1);
+                builder.binop(walrus::ir::BinaryOp::I32Eq);
+            }
+            0x3 => {
+                // CC/LO: C == 0
+                builder.global_get(flag_globals[2]);
+                builder.i32_const(0);
+                builder.binop(walrus::ir::BinaryOp::I32Eq);
+            }
+            0x4 => {
+                // MI: N == 1
+                builder.global_get(flag_globals[0]);
+                builder.i32_const(1);
+                builder.binop(walrus::ir::BinaryOp::I32Eq);
+            }
+            0x5 => {
+                // PL: N == 0
+                builder.global_get(flag_globals[0]);
+                builder.i32_const(0);
+                builder.binop(walrus::ir::BinaryOp::I32Eq);
+            }
+            0x6 => {
+                // VS: V == 1
+                builder.global_get(flag_globals[3]);
+                builder.i32_const(1);
+                builder.binop(walrus::ir::BinaryOp::I32Eq);
+            }
+            0x7 => {
+                // VC: V == 0
+                builder.global_get(flag_globals[3]);
+                builder.i32_const(0);
+                builder.binop(walrus::ir::BinaryOp::I32Eq);
+            }
+            0x8 => {
+                // HI: C==1 && Z==0
+                builder.global_get(flag_globals[2]);
+                builder.i32_const(1);
+                builder.binop(walrus::ir::BinaryOp::I32Eq);
+                builder.global_get(flag_globals[1]);
+                builder.i32_const(0);
+                builder.binop(walrus::ir::BinaryOp::I32Eq);
+                builder.binop(walrus::ir::BinaryOp::I32And);
+            }
+            0x9 => {
+                // LS: C==0 || Z==1
+                builder.global_get(flag_globals[2]);
+                builder.i32_const(0);
+                builder.binop(walrus::ir::BinaryOp::I32Eq);
+                builder.global_get(flag_globals[1]);
+                builder.i32_const(1);
+                builder.binop(walrus::ir::BinaryOp::I32Eq);
+                builder.binop(walrus::ir::BinaryOp::I32Or);
+            }
+            0xA => {
+                // GE: N == V
+                builder.global_get(flag_globals[0]);
+                builder.global_get(flag_globals[3]);
+                builder.binop(walrus::ir::BinaryOp::I32Eq);
+            }
+            0xB => {
+                // LT: N != V
+                builder.global_get(flag_globals[0]);
+                builder.global_get(flag_globals[3]);
+                builder.binop(walrus::ir::BinaryOp::I32Ne);
+            }
+            0xC => {
+                // GT: Z==0 && N==V
+                builder.global_get(flag_globals[1]);
+                builder.i32_const(0);
+                builder.binop(walrus::ir::BinaryOp::I32Eq);
+                builder.global_get(flag_globals[0]);
+                builder.global_get(flag_globals[3]);
+                builder.binop(walrus::ir::BinaryOp::I32Eq);
+                builder.binop(walrus::ir::BinaryOp::I32And);
+            }
+            0xD => {
+                // LE: Z==1 || N!=V
+                builder.global_get(flag_globals[1]);
+                builder.i32_const(1);
+                builder.binop(walrus::ir::BinaryOp::I32Eq);
+                builder.global_get(flag_globals[0]);
+                builder.global_get(flag_globals[3]);
+                builder.binop(walrus::ir::BinaryOp::I32Ne);
+                builder.binop(walrus::ir::BinaryOp::I32Or);
+            }
+            0xE | 0xF => {
+                // AL
+                builder.i32_const(1);
+            }
+            _ => {
+                builder.i32_const(0); // Should not happen
+            }
+        }
+    }
+
+    fn emit_csel(
+        builder: &mut InstrSeqBuilder,
+        inst: &yaxpeax_arm::armv8::a64::Instruction,
+        reg_globals: &[GlobalId],
+        flag_globals: &[GlobalId],
+    ) {
+        let get_reg_idx = |op: &Operand| -> Option<usize> {
+            match op {
+                Operand::Register(_, idx) => Some(*idx as usize),
+                Operand::RegisterOrSP(_, idx) => Some(*idx as usize),
+                _ => None,
+            }
+        };
+
+        if let (Some(dest), Some(src1), Some(src2)) = (
+            get_reg_idx(&inst.operands[0]),
+            get_reg_idx(&inst.operands[1]),
+            get_reg_idx(&inst.operands[2]),
+        ) {
+            let cond_code = match &inst.operands[3] {
+                Operand::ConditionCode(c) => *c as u8,
+                _ => 0xE, // Default AL
+            };
+
+            builder.global_get(Self::get_reg(reg_globals, src1));
+            builder.global_get(Self::get_reg(reg_globals, src2));
+            Self::get_condition(builder, cond_code, flag_globals);
+            builder.select(Some(walrus::ValType::I64));
+            builder.global_set(Self::get_reg(reg_globals, dest));
+        }
+    }
+
+    fn emit_csneg(
+        builder: &mut InstrSeqBuilder,
+        inst: &yaxpeax_arm::armv8::a64::Instruction,
+        reg_globals: &[GlobalId],
+        flag_globals: &[GlobalId],
+    ) {
+        let get_reg_idx = |op: &Operand| -> Option<usize> {
+            match op {
+                Operand::Register(_, idx) => Some(*idx as usize),
+                Operand::RegisterOrSP(_, idx) => Some(*idx as usize),
+                _ => None,
+            }
+        };
+
+        if let (Some(dest), Some(src1), Some(src2)) = (
+            get_reg_idx(&inst.operands[0]),
+            get_reg_idx(&inst.operands[1]),
+            get_reg_idx(&inst.operands[2]),
+        ) {
+            let cond_code = match &inst.operands[3] {
+                Operand::ConditionCode(c) => *c as u8,
+                _ => 0xE, // Default AL
+            };
+
+            // Format: CSNEG <Xd>, <Xn>, <Xm>, <cond>
+            // if cond then Xn else NEG(Xm)
+
+            builder.global_get(Self::get_reg(reg_globals, src1)); // If true
+
+            // Else: NEG(Xm) = 0 - Xm
+            builder.i64_const(0);
+            builder.global_get(Self::get_reg(reg_globals, src2));
+            builder.binop(walrus::ir::BinaryOp::I64Sub);
+
+            Self::get_condition(builder, cond_code, flag_globals);
+            builder.select(Some(walrus::ValType::I64));
+            builder.global_set(Self::get_reg(reg_globals, dest));
+        }
+    }
+
+    fn emit_ccmp(
+        builder: &mut InstrSeqBuilder,
+        inst: &yaxpeax_arm::armv8::a64::Instruction,
+        reg_globals: &[GlobalId],
+        flag_globals: &[GlobalId],
+        scratch_i64: &[walrus::LocalId],
+    ) {
+        let get_reg_idx = |op: &Operand| -> Option<usize> {
+            match op {
+                Operand::Register(_, idx) => Some(*idx as usize),
+                Operand::RegisterOrSP(_, idx) => Some(*idx as usize),
+                _ => None,
+            }
+        };
+
+        if let Some(src1) = get_reg_idx(&inst.operands[0]) {
+            let cond_code = match &inst.operands[3] {
+                Operand::ConditionCode(c) => *c as u8,
+                _ => 0xE, // Default AL
+            };
+
+            let flags_imm = match &inst.operands[2] {
+                Operand::Immediate(v) => *v as i32,
+                Operand::Imm64(v) => *v as i32,
+                _ => 0,
+            };
+
+            // Logic:
+            // if cond:
+            //    flags = compare(src1, src2)
+            // else:
+            //    flags = flags_imm
+
+            Self::get_condition(builder, cond_code, flag_globals);
+            builder.if_else(
+                None,
+                |then| {
+                    // Do Compare (SUB src1, src2) and set flags
+                    then.global_get(Self::get_reg(reg_globals, src1));
+                    then.local_tee(scratch_i64[0]); // op1
+
+                    match &inst.operands[1] {
+                        Operand::Register(_, src2) | Operand::RegisterOrSP(_, src2) => {
+                            then.global_get(Self::get_reg(reg_globals, *src2 as usize));
+                        }
+                        Operand::Immediate(val) => {
+                            then.i64_const(*val as i64);
+                        }
+                        Operand::Imm64(val) => {
+                            then.i64_const(*val as i64);
+                        }
+                        _ => {
+                            then.i64_const(0);
+                        }
+                    }
+                    then.local_tee(scratch_i64[1]); // op2
+
+                    then.binop(walrus::ir::BinaryOp::I64Sub);
+                    then.local_tee(scratch_i64[2]); // result
+                    then.drop(); // Discard result
+
+                    Self::set_nzcv(
+                        then,
+                        flag_globals,
+                        scratch_i64[2],
+                        scratch_i64[0],
+                        scratch_i64[1],
+                        true, // is_sub
+                    );
+                },
+                |else_| {
+                    // Set flags from immediate (bits 3:0 -> NZCV)
+                    // N (bit 3)
+                    else_.i32_const((flags_imm >> 3) & 1);
+                    else_.global_set(flag_globals[0]);
+
+                    // Z (bit 2)
+                    else_.i32_const((flags_imm >> 2) & 1);
+                    else_.global_set(flag_globals[1]);
+
+                    // C (bit 1)
+                    else_.i32_const((flags_imm >> 1) & 1);
+                    else_.global_set(flag_globals[2]);
+
+                    // V (bit 0)
+                    else_.i32_const(flags_imm & 1);
+                    else_.global_set(flag_globals[3]);
+                },
+            );
+        }
+    }
+
     fn emit_instruction(
         builder: &mut InstrSeqBuilder,
         inst: &yaxpeax_arm::armv8::a64::Instruction,
@@ -537,6 +831,9 @@ impl<'a> WasmEmitter<'a> {
             Opcode::LDRB => Self::emit_ldrb(builder, inst, reg_globals, memory_id),
             Opcode::STP => Self::emit_stp(builder, inst, reg_globals, memory_id),
             Opcode::LDP => Self::emit_ldp(builder, inst, reg_globals, memory_id),
+            Opcode::CSEL => Self::emit_csel(builder, inst, reg_globals, flag_globals),
+            Opcode::CSNEG => Self::emit_csneg(builder, inst, reg_globals, flag_globals),
+            Opcode::CCMP => Self::emit_ccmp(builder, inst, reg_globals, flag_globals, scratch_i64),
             Opcode::RET => {
                 builder.global_get(Self::get_reg(reg_globals, 0));
                 builder.return_();

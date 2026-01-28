@@ -76,7 +76,9 @@ fn main() -> Result<()> {
     }
 
     // Create Globals for Vector Registers (v0-v31)
-    let mut vreg_globals = Vec::new();
+    // Disabled until SIMD support is added to runner
+    let vreg_globals = Vec::new();
+    /*
     for _ in 0..32 {
         let g =
             module
@@ -84,6 +86,7 @@ fn main() -> Result<()> {
                 .add_local(ValType::V128, true, walrus::InitExpr::Value(Value::V128(0)));
         vreg_globals.push(g);
     }
+    */
 
     // Helper to get global ID for a register
     // Reg 31 = SP.
