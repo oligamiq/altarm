@@ -347,9 +347,65 @@ impl<'a> WasmEmitter<'a> {
                             );
                         }
                     }
+                    Opcode::BL => {
+                        let offset_val = match &term.operands[0] {
+                            Operand::PCOffset(v) => Some(*v as i64),
+                            _ => None,
+                        };
+
+                        if let Some(offset) = offset_val {
+                            // BL <offset>
+                            // 1. Set X30 (LR) = PC + 4
+                            let term_pc = start_pc + (bb.instructions.len() as u64 * 4);
+                            let return_addr = term_pc + 4;
+                            builder.i64_const(return_addr as i64);
+                            builder.global_set(Self::get_reg(reg_globals, 30));
+
+                            // 2. Branch (handled by CFG/Relooper)
+                            let target_addr = (term_pc as i64 + offset) as u64;
+
+                            if let Some(mode) = block.branches.get(&target_addr) {
+                                Self::emit_branch_mode(builder, mode, loop_map);
+                            }
+                        }
+                    }
+                    Opcode::BR => {
+                        // BR <Xn>
+                        // Indirect branch. The Lifter should have resolved possible targets and added edges.
+                        // We rely on Relooper to handle the control flow transition if it's static.
+                        // If it's truly dynamic and unresolved, this will fail (fall off block).
+                        // For now, we assume Lifter did its job.
+                    }
+                    Opcode::BLR => {
+                        // BLR <Xn>
+                        // 1. Set X30 (LR) = PC + 4
+                        let term_pc = start_pc + (bb.instructions.len() as u64 * 4);
+                        let return_addr = term_pc + 4;
+                        builder.i64_const(return_addr as i64);
+                        builder.global_set(Self::get_reg(reg_globals, 30));
+
+                        // 2. Branch (Indirect, handled by CFG/Relooper)
+                    }
                     Opcode::RET => {
-                        builder.global_get(Self::get_reg(reg_globals, 0));
-                        builder.return_();
+                        // RET [Xn] (default X30)
+                        // If this block has no successors in Relooper, it's a function return.
+                        // If it has successors, it's an internal return (CFG edge).
+
+                        // How do we check successors?
+                        // `block.next` is Option<ShapedBlock>.
+                        // `block.branches` is map of targets.
+                        // If both are empty/None, it's a terminal block.
+
+                        let is_terminal = block.next.is_none() && block.branches.is_empty();
+
+                        if is_terminal {
+                            builder.global_get(Self::get_reg(reg_globals, 0));
+                            builder.return_();
+                        } else {
+                            // Internal return.
+                            // Relooper should have generated the branch logic to the return site.
+                            // We just fall through to it.
+                        }
                     }
                     _ => {
                         // Fallback for other terminators if necessary
@@ -1050,7 +1106,7 @@ impl<'a> WasmEmitter<'a> {
             Opcode::STRB => Self::emit_strb(builder, inst, reg_globals, memory_id),
             Opcode::LDRB => Self::emit_ldrb(builder, inst, reg_globals, memory_id),
             Opcode::STP => Self::emit_stp(builder, inst, reg_globals, memory_id),
-            Opcode::LDP => Self::emit_ldp(builder, inst, reg_globals, memory_id),
+            Opcode::LDP => Self::emit_ldp(builder, inst, reg_globals, memory_id, scratch_i64),
             Opcode::MOVN => Self::emit_movn(builder, inst, reg_globals),
             Opcode::LDUR => Self::emit_ldur(builder, inst, reg_globals, memory_id),
             Opcode::STURB => Self::emit_sturb(builder, inst, reg_globals, memory_id),
@@ -2572,6 +2628,7 @@ impl<'a> WasmEmitter<'a> {
         inst: &yaxpeax_arm::armv8::a64::Instruction,
         reg_globals: &[GlobalId],
         memory_id: walrus::MemoryId,
+        scratch_i64: &[walrus::LocalId],
     ) {
         let get_reg_idx = |op: &Operand| -> Option<usize> {
             match op {
@@ -2600,12 +2657,20 @@ impl<'a> WasmEmitter<'a> {
         };
 
         if let (Some(t1), Some(t2), Some(base)) = (rt1, rt2, base_reg) {
-            // Load t1 from addr
+            // Calculate effective address and store in scratch[0]
             builder.global_get(Self::get_reg(reg_globals, base));
+
+            // For Pre-Index and Normal Offset, add offset now.
+            // For Post-Index, use base as is (add offset later for writeback).
             if !is_post && offset != 0 {
                 builder.i64_const(offset);
                 builder.binop(walrus::ir::BinaryOp::I64Add);
             }
+
+            builder.local_tee(scratch_i64[0]); // Address for loads
+
+            // Load t1 from addr
+            builder.local_get(scratch_i64[0]);
             builder.unop(walrus::ir::UnaryOp::I32WrapI64);
             builder.load(
                 memory_id,
@@ -2618,11 +2683,7 @@ impl<'a> WasmEmitter<'a> {
             builder.global_set(Self::get_reg(reg_globals, t1));
 
             // Load t2 from addr + 8
-            builder.global_get(Self::get_reg(reg_globals, base));
-            if !is_post && offset != 0 {
-                builder.i64_const(offset);
-                builder.binop(walrus::ir::BinaryOp::I64Add);
-            }
+            builder.local_get(scratch_i64[0]);
             builder.unop(walrus::ir::UnaryOp::I32WrapI64);
             builder.load(
                 memory_id,
@@ -2635,9 +2696,15 @@ impl<'a> WasmEmitter<'a> {
             builder.global_set(Self::get_reg(reg_globals, t2));
 
             if writeback {
-                builder.global_get(Self::get_reg(reg_globals, base));
-                builder.i64_const(offset);
-                builder.binop(walrus::ir::BinaryOp::I64Add);
+                // Calculate new base value
+                // If PreIndex: NewBase = Addr (scratch[0])
+                // If PostIndex: NewBase = Addr + Offset (scratch[0] + offset)
+
+                builder.local_get(scratch_i64[0]);
+                if is_post {
+                    builder.i64_const(offset);
+                    builder.binop(walrus::ir::BinaryOp::I64Add);
+                }
                 builder.global_set(Self::get_reg(reg_globals, base));
             }
         }
