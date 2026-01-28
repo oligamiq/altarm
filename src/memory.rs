@@ -1,6 +1,6 @@
 use anyhow::Result;
 use goblin::elf::Elf;
-use walrus::{ir::Value, FunctionBuilder, Module, ValType};
+use walrus::{FunctionBuilder, Module, ValType, ir::Value};
 
 pub struct MemoryManager {
     memory_id: walrus::MemoryId,

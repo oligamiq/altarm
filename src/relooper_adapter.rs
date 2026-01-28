@@ -1,5 +1,5 @@
 use crate::cfg::ControlFlowGraph;
-use relooper::{reloop, ShapedBlock};
+use relooper::{ShapedBlock, reloop};
 
 pub fn run_relooper(cfg: &ControlFlowGraph) -> Box<ShapedBlock<u64>> {
     let mut blocks = Vec::new();
