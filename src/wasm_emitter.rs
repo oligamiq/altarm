@@ -173,15 +173,178 @@ impl<'a> WasmEmitter<'a> {
                         };
 
                         if let Some(offset) = offset_val {
-                            // Wait, B offset is relative to the B instruction itself.
-                            // Term address = start_pc + instructions.len() * 4.
-
                             let term_pc = start_pc + (bb.instructions.len() as u64 * 4);
                             let target_addr = (term_pc as i64 + offset) as u64;
 
                             if let Some(mode) = block.branches.get(&target_addr) {
                                 Self::emit_branch_mode(builder, mode, loop_map);
                             }
+                        }
+                    }
+                    Opcode::Bcc(cond) => {
+                        let offset_val = match &term.operands[0] {
+                            Operand::PCOffset(v) => Some(*v as i64),
+                            _ => None,
+                        };
+                        if let Some(offset) = offset_val {
+                            let term_pc = start_pc + (bb.instructions.len() as u64 * 4);
+                            let taken_addr = (term_pc as i64 + offset) as u64;
+                            let fallthrough_addr = term_pc + 4; // Instruction is 4 bytes
+
+                            Self::emit_conditional_terminator(
+                                builder,
+                                block,
+                                loop_map,
+                                taken_addr,
+                                fallthrough_addr,
+                                |b| Self::get_condition(b, cond, flag_globals),
+                            );
+                        }
+                    }
+                    Opcode::CBZ => {
+                        let get_reg_idx = |op: &Operand| -> Option<usize> {
+                            match op {
+                                Operand::Register(_, idx) => Some(*idx as usize),
+                                _ => None,
+                            }
+                        };
+                        let offset_val = match &term.operands[1] {
+                            Operand::PCOffset(v) => Some(*v as i64),
+                            _ => None,
+                        };
+
+                        if let (Some(reg), Some(offset)) =
+                            (get_reg_idx(&term.operands[0]), offset_val)
+                        {
+                            let term_pc = start_pc + (bb.instructions.len() as u64 * 4);
+                            let taken_addr = (term_pc as i64 + offset) as u64;
+                            let fallthrough_addr = term_pc + 4;
+
+                            Self::emit_conditional_terminator(
+                                builder,
+                                block,
+                                loop_map,
+                                taken_addr,
+                                fallthrough_addr,
+                                |b| {
+                                    b.global_get(Self::get_reg(reg_globals, reg));
+                                    b.i64_const(0);
+                                    b.binop(walrus::ir::BinaryOp::I64Eq); // Result is i32 (1 if zero)
+                                },
+                            );
+                        }
+                    }
+                    Opcode::CBNZ => {
+                        let get_reg_idx = |op: &Operand| -> Option<usize> {
+                            match op {
+                                Operand::Register(_, idx) => Some(*idx as usize),
+                                _ => None,
+                            }
+                        };
+                        let offset_val = match &term.operands[1] {
+                            Operand::PCOffset(v) => Some(*v as i64),
+                            _ => None,
+                        };
+
+                        if let (Some(reg), Some(offset)) =
+                            (get_reg_idx(&term.operands[0]), offset_val)
+                        {
+                            let term_pc = start_pc + (bb.instructions.len() as u64 * 4);
+                            let taken_addr = (term_pc as i64 + offset) as u64;
+                            let fallthrough_addr = term_pc + 4;
+
+                            Self::emit_conditional_terminator(
+                                builder,
+                                block,
+                                loop_map,
+                                taken_addr,
+                                fallthrough_addr,
+                                |b| {
+                                    b.global_get(Self::get_reg(reg_globals, reg));
+                                    b.i64_const(0);
+                                    b.binop(walrus::ir::BinaryOp::I64Ne); // Result is i32 (1 if not zero)
+                                },
+                            );
+                        }
+                    }
+                    Opcode::TBZ => {
+                        let get_reg_idx = |op: &Operand| -> Option<usize> {
+                            match op {
+                                Operand::Register(_, idx) => Some(*idx as usize),
+                                _ => None,
+                            }
+                        };
+                        let bit_val = match &term.operands[1] {
+                            Operand::Imm16(v) => Some(*v as u32), // Bit index
+                            Operand::Immediate(v) => Some(*v as u32),
+                            _ => None,
+                        };
+                        let offset_val = match &term.operands[2] {
+                            Operand::PCOffset(v) => Some(*v as i64),
+                            _ => None,
+                        };
+
+                        if let (Some(reg), Some(bit), Some(offset)) =
+                            (get_reg_idx(&term.operands[0]), bit_val, offset_val)
+                        {
+                            let term_pc = start_pc + (bb.instructions.len() as u64 * 4);
+                            let taken_addr = (term_pc as i64 + offset) as u64;
+                            let fallthrough_addr = term_pc + 4;
+
+                            Self::emit_conditional_terminator(
+                                builder,
+                                block,
+                                loop_map,
+                                taken_addr,
+                                fallthrough_addr,
+                                |b| {
+                                    b.global_get(Self::get_reg(reg_globals, reg));
+                                    b.i64_const(1 << bit);
+                                    b.binop(walrus::ir::BinaryOp::I64And);
+                                    b.i64_const(0);
+                                    b.binop(walrus::ir::BinaryOp::I64Eq); // 1 if bit is Zero
+                                },
+                            );
+                        }
+                    }
+                    Opcode::TBNZ => {
+                        let get_reg_idx = |op: &Operand| -> Option<usize> {
+                            match op {
+                                Operand::Register(_, idx) => Some(*idx as usize),
+                                _ => None,
+                            }
+                        };
+                        let bit_val = match &term.operands[1] {
+                            Operand::Imm16(v) => Some(*v as u32),
+                            Operand::Immediate(v) => Some(*v as u32),
+                            _ => None,
+                        };
+                        let offset_val = match &term.operands[2] {
+                            Operand::PCOffset(v) => Some(*v as i64),
+                            _ => None,
+                        };
+
+                        if let (Some(reg), Some(bit), Some(offset)) =
+                            (get_reg_idx(&term.operands[0]), bit_val, offset_val)
+                        {
+                            let term_pc = start_pc + (bb.instructions.len() as u64 * 4);
+                            let taken_addr = (term_pc as i64 + offset) as u64;
+                            let fallthrough_addr = term_pc + 4;
+
+                            Self::emit_conditional_terminator(
+                                builder,
+                                block,
+                                loop_map,
+                                taken_addr,
+                                fallthrough_addr,
+                                |b| {
+                                    b.global_get(Self::get_reg(reg_globals, reg));
+                                    b.i64_const(1 << bit);
+                                    b.binop(walrus::ir::BinaryOp::I64And);
+                                    b.i64_const(0);
+                                    b.binop(walrus::ir::BinaryOp::I64Ne); // 1 if bit is Not Zero
+                                },
+                            );
                         }
                     }
                     Opcode::RET => {
@@ -340,6 +503,63 @@ impl<'a> WasmEmitter<'a> {
                 scratch_i64,
             );
         }
+    }
+
+    fn emit_conditional_terminator<F>(
+        builder: &mut InstrSeqBuilder,
+        block: &SimpleBlock<u64>,
+        loop_map: &HashMap<u16, InstrSeqId>,
+        taken_addr: u64,
+        fallthrough_addr: u64,
+        cond_emitter: F,
+    ) where
+        F: FnOnce(&mut InstrSeqBuilder),
+    {
+        // Generates:
+        // if cond {
+        //    branch(taken)
+        // } else {
+        //    branch(fallthrough)
+        // }
+        //
+        // NOTE: In Relooper, branches are handled by 'BranchMode'.
+        // If the 'taken' target matches a branch mode in `block.branches`, we emit it.
+        // If not, it means the flow naturally continues (e.g., to 'next').
+        // Since we are inside `emit_simple`, if we don't branch, we just fall off the end of this block,
+        // which goes to `block.next`.
+        //
+        // So we need to know: Is 'taken' handled by an explicit branch? Is 'fallthrough' handled?
+        //
+        // Case 1: taken_mode exists, fallthrough_mode exists.
+        //   if cond { emit(taken) } else { emit(fallthrough) }
+        // Case 2: taken_mode exists, fallthrough implies natural flow (no mode).
+        //   if cond { emit(taken) }
+        //   (natural flow to next)
+        // Case 3: taken implies natural flow, fallthrough exists.
+        //   if !cond { emit(fallthrough) }
+        // Case 4: neither has explicit mode (both go to same next?? or handled by structure).
+        //
+        // We can just emit:
+        // cond_emitter()
+        // if_else(
+        //   |then| if let Some(m) = block.branches.get(&taken_addr) { emit_branch(m) },
+        //   |else| if let Some(m) = block.branches.get(&fallthrough_addr) { emit_branch(m) }
+        // )
+
+        cond_emitter(builder);
+        builder.if_else(
+            None,
+            |then_builder| {
+                if let Some(mode) = block.branches.get(&taken_addr) {
+                    Self::emit_branch_mode(then_builder, mode, loop_map);
+                }
+            },
+            |else_builder| {
+                if let Some(mode) = block.branches.get(&fallthrough_addr) {
+                    Self::emit_branch_mode(else_builder, mode, loop_map);
+                }
+            },
+        );
     }
 
     fn emit_branch_mode(
@@ -835,6 +1055,10 @@ impl<'a> WasmEmitter<'a> {
             Opcode::LDUR => Self::emit_ldur(builder, inst, reg_globals, memory_id),
             Opcode::STURB => Self::emit_sturb(builder, inst, reg_globals, memory_id),
             Opcode::UBFM => Self::emit_ubfm(builder, inst, reg_globals),
+            Opcode::EOR => Self::emit_eor(builder, inst, reg_globals),
+            Opcode::BIC => Self::emit_bic(builder, inst, reg_globals),
+            Opcode::ORN => Self::emit_orn(builder, inst, reg_globals),
+            Opcode::EON => Self::emit_eon(builder, inst, reg_globals),
             Opcode::CSEL => Self::emit_csel(builder, inst, reg_globals, flag_globals),
             Opcode::CSNEG => Self::emit_csneg(builder, inst, reg_globals, flag_globals),
             Opcode::CCMP => Self::emit_ccmp(builder, inst, reg_globals, flag_globals, scratch_i64),
@@ -1709,24 +1933,67 @@ impl<'a> WasmEmitter<'a> {
             }
         };
 
-        if let (Some(dest), Some(src1), Some(src2)) = (
+        if let (Some(dest), Some(src1)) = (
             get_reg_idx(&inst.operands[0]),
             get_reg_idx(&inst.operands[1]),
-            get_reg_idx(&inst.operands[2]),
         ) {
-            builder.global_get(Self::get_reg(reg_globals, src1));
-            builder.global_get(Self::get_reg(reg_globals, src2));
-            builder.binop(walrus::ir::BinaryOp::I64And);
-            builder.global_set(Self::get_reg(reg_globals, dest));
-        } else if let (Some(dest), Some(src1), Some(imm)) = (
-            get_reg_idx(&inst.operands[0]),
-            get_reg_idx(&inst.operands[1]),
-            get_imm_val(&inst.operands[2]),
-        ) {
-            builder.global_get(Self::get_reg(reg_globals, src1));
-            builder.i64_const(imm);
-            builder.binop(walrus::ir::BinaryOp::I64And);
-            builder.global_set(Self::get_reg(reg_globals, dest));
+            match &inst.operands[2] {
+                Operand::Register(_, src2) => {
+                    builder.global_get(Self::get_reg(reg_globals, src1));
+                    builder.global_get(Self::get_reg(reg_globals, *src2 as usize));
+                    builder.binop(walrus::ir::BinaryOp::I64And);
+                    builder.global_set(Self::get_reg(reg_globals, dest));
+                }
+                Operand::RegShift(style, shift_amt, _, src2) => {
+                    builder.global_get(Self::get_reg(reg_globals, src1));
+                    builder.global_get(Self::get_reg(reg_globals, *src2 as usize));
+
+                    if *shift_amt > 0 {
+                        builder.i64_const(*shift_amt as i64);
+                        match style {
+                            yaxpeax_arm::armv8::a64::ShiftStyle::LSL => {
+                                builder.binop(walrus::ir::BinaryOp::I64Shl);
+                            }
+                            yaxpeax_arm::armv8::a64::ShiftStyle::LSR => {
+                                builder.binop(walrus::ir::BinaryOp::I64ShrU);
+                            }
+                            yaxpeax_arm::armv8::a64::ShiftStyle::ASR => {
+                                builder.binop(walrus::ir::BinaryOp::I64ShrS);
+                            }
+                            yaxpeax_arm::armv8::a64::ShiftStyle::ROR => {
+                                builder.binop(walrus::ir::BinaryOp::I64Rotr);
+                            }
+                            _ => unimplemented!("Shift style {:?} not yet supported", style),
+                        }
+                    }
+
+                    builder.binop(walrus::ir::BinaryOp::I64And);
+                    builder.global_set(Self::get_reg(reg_globals, dest));
+                }
+                Operand::ImmShift(val, shift) => {
+                    builder.global_get(Self::get_reg(reg_globals, src1));
+                    builder.i64_const(*val as i64);
+                    if *shift > 0 {
+                        builder.i64_const(*shift as i64);
+                        builder.binop(walrus::ir::BinaryOp::I64Shl);
+                    }
+                    builder.binop(walrus::ir::BinaryOp::I64And);
+                    builder.global_set(Self::get_reg(reg_globals, dest));
+                }
+                Operand::Immediate(val) => {
+                    builder.global_get(Self::get_reg(reg_globals, src1));
+                    builder.i64_const(*val as i64);
+                    builder.binop(walrus::ir::BinaryOp::I64And);
+                    builder.global_set(Self::get_reg(reg_globals, dest));
+                }
+                Operand::Imm64(val) => {
+                    builder.global_get(Self::get_reg(reg_globals, src1));
+                    builder.i64_const(*val as i64);
+                    builder.binop(walrus::ir::BinaryOp::I64And);
+                    builder.global_set(Self::get_reg(reg_globals, dest));
+                }
+                _ => {}
+            }
         }
     }
 
@@ -1807,6 +2074,292 @@ impl<'a> WasmEmitter<'a> {
                     builder.global_get(Self::get_reg(reg_globals, src1));
                     builder.i64_const(*val as i64);
                     builder.binop(walrus::ir::BinaryOp::I64Or);
+                    builder.global_set(Self::get_reg(reg_globals, dest));
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn emit_eor(
+        builder: &mut InstrSeqBuilder,
+        inst: &yaxpeax_arm::armv8::a64::Instruction,
+        reg_globals: &[GlobalId],
+    ) {
+        let get_reg_idx = |op: &Operand| -> Option<usize> {
+            match op {
+                Operand::Register(_, idx) => Some(*idx as usize),
+                _ => None,
+            }
+        };
+        let _get_imm_val = |op: &Operand| -> Option<i64> {
+            match op {
+                Operand::ImmShift(val, _) => Some(*val as i64),
+                Operand::Immediate(val) => Some(*val as i64),
+                Operand::Imm64(val) => Some(*val as i64),
+                _ => None,
+            }
+        };
+
+        if let (Some(dest), Some(src1)) = (
+            get_reg_idx(&inst.operands[0]),
+            get_reg_idx(&inst.operands[1]),
+        ) {
+            match &inst.operands[2] {
+                Operand::Register(_, src2) => {
+                    builder.global_get(Self::get_reg(reg_globals, src1));
+                    builder.global_get(Self::get_reg(reg_globals, *src2 as usize));
+                    builder.binop(walrus::ir::BinaryOp::I64Xor);
+                    builder.global_set(Self::get_reg(reg_globals, dest));
+                }
+                Operand::RegShift(style, shift_amt, _, src2) => {
+                    builder.global_get(Self::get_reg(reg_globals, src1));
+                    builder.global_get(Self::get_reg(reg_globals, *src2 as usize));
+
+                    if *shift_amt > 0 {
+                        builder.i64_const(*shift_amt as i64);
+                        match style {
+                            yaxpeax_arm::armv8::a64::ShiftStyle::LSL => {
+                                builder.binop(walrus::ir::BinaryOp::I64Shl);
+                            }
+                            yaxpeax_arm::armv8::a64::ShiftStyle::LSR => {
+                                builder.binop(walrus::ir::BinaryOp::I64ShrU);
+                            }
+                            yaxpeax_arm::armv8::a64::ShiftStyle::ASR => {
+                                builder.binop(walrus::ir::BinaryOp::I64ShrS);
+                            }
+                            yaxpeax_arm::armv8::a64::ShiftStyle::ROR => {
+                                builder.binop(walrus::ir::BinaryOp::I64Rotr);
+                            }
+                            _ => unimplemented!("Shift style {:?} not yet supported", style),
+                        }
+                    }
+
+                    builder.binop(walrus::ir::BinaryOp::I64Xor);
+                    builder.global_set(Self::get_reg(reg_globals, dest));
+                }
+                Operand::ImmShift(val, shift) => {
+                    builder.global_get(Self::get_reg(reg_globals, src1));
+                    builder.i64_const(*val as i64);
+                    if *shift > 0 {
+                        builder.i64_const(*shift as i64);
+                        builder.binop(walrus::ir::BinaryOp::I64Shl);
+                    }
+                    builder.binop(walrus::ir::BinaryOp::I64Xor);
+                    builder.global_set(Self::get_reg(reg_globals, dest));
+                }
+                Operand::Immediate(val) => {
+                    builder.global_get(Self::get_reg(reg_globals, src1));
+                    builder.i64_const(*val as i64);
+                    builder.binop(walrus::ir::BinaryOp::I64Xor);
+                    builder.global_set(Self::get_reg(reg_globals, dest));
+                }
+                Operand::Imm64(val) => {
+                    builder.global_get(Self::get_reg(reg_globals, src1));
+                    builder.i64_const(*val as i64);
+                    builder.binop(walrus::ir::BinaryOp::I64Xor);
+                    builder.global_set(Self::get_reg(reg_globals, dest));
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn emit_bic(
+        builder: &mut InstrSeqBuilder,
+        inst: &yaxpeax_arm::armv8::a64::Instruction,
+        reg_globals: &[GlobalId],
+    ) {
+        // BIC: Bit Clear (dest = src1 & ~src2)
+        let get_reg_idx = |op: &Operand| -> Option<usize> {
+            match op {
+                Operand::Register(_, idx) => Some(*idx as usize),
+                _ => None,
+            }
+        };
+
+        if let (Some(dest), Some(src1)) = (
+            get_reg_idx(&inst.operands[0]),
+            get_reg_idx(&inst.operands[1]),
+        ) {
+            match &inst.operands[2] {
+                Operand::Register(_, src2) => {
+                    builder.global_get(Self::get_reg(reg_globals, src1));
+
+                    // src2
+                    builder.global_get(Self::get_reg(reg_globals, *src2 as usize));
+                    // NOT src2
+                    builder.i64_const(-1);
+                    builder.binop(walrus::ir::BinaryOp::I64Xor);
+
+                    builder.binop(walrus::ir::BinaryOp::I64And);
+                    builder.global_set(Self::get_reg(reg_globals, dest));
+                }
+                Operand::RegShift(style, shift_amt, _, src2) => {
+                    builder.global_get(Self::get_reg(reg_globals, src1));
+
+                    // Shift src2
+                    builder.global_get(Self::get_reg(reg_globals, *src2 as usize));
+
+                    if *shift_amt > 0 {
+                        builder.i64_const(*shift_amt as i64);
+                        match style {
+                            yaxpeax_arm::armv8::a64::ShiftStyle::LSL => {
+                                builder.binop(walrus::ir::BinaryOp::I64Shl);
+                            }
+                            yaxpeax_arm::armv8::a64::ShiftStyle::LSR => {
+                                builder.binop(walrus::ir::BinaryOp::I64ShrU);
+                            }
+                            yaxpeax_arm::armv8::a64::ShiftStyle::ASR => {
+                                builder.binop(walrus::ir::BinaryOp::I64ShrS);
+                            }
+                            yaxpeax_arm::armv8::a64::ShiftStyle::ROR => {
+                                builder.binop(walrus::ir::BinaryOp::I64Rotr);
+                            }
+                            _ => unimplemented!("Shift style {:?} not yet supported", style),
+                        }
+                    }
+
+                    // NOT src2 (shifted)
+                    builder.i64_const(-1);
+                    builder.binop(walrus::ir::BinaryOp::I64Xor);
+
+                    builder.binop(walrus::ir::BinaryOp::I64And);
+                    builder.global_set(Self::get_reg(reg_globals, dest));
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn emit_orn(
+        builder: &mut InstrSeqBuilder,
+        inst: &yaxpeax_arm::armv8::a64::Instruction,
+        reg_globals: &[GlobalId],
+    ) {
+        // ORN: OR Not (dest = src1 | ~src2)
+        let get_reg_idx = |op: &Operand| -> Option<usize> {
+            match op {
+                Operand::Register(_, idx) => Some(*idx as usize),
+                _ => None,
+            }
+        };
+
+        if let (Some(dest), Some(src1)) = (
+            get_reg_idx(&inst.operands[0]),
+            get_reg_idx(&inst.operands[1]),
+        ) {
+            match &inst.operands[2] {
+                Operand::Register(_, src2) => {
+                    builder.global_get(Self::get_reg(reg_globals, src1));
+
+                    // src2
+                    builder.global_get(Self::get_reg(reg_globals, *src2 as usize));
+                    // NOT src2
+                    builder.i64_const(-1);
+                    builder.binop(walrus::ir::BinaryOp::I64Xor);
+
+                    builder.binop(walrus::ir::BinaryOp::I64Or);
+                    builder.global_set(Self::get_reg(reg_globals, dest));
+                }
+                Operand::RegShift(style, shift_amt, _, src2) => {
+                    builder.global_get(Self::get_reg(reg_globals, src1));
+
+                    // Shift src2
+                    builder.global_get(Self::get_reg(reg_globals, *src2 as usize));
+
+                    if *shift_amt > 0 {
+                        builder.i64_const(*shift_amt as i64);
+                        match style {
+                            yaxpeax_arm::armv8::a64::ShiftStyle::LSL => {
+                                builder.binop(walrus::ir::BinaryOp::I64Shl);
+                            }
+                            yaxpeax_arm::armv8::a64::ShiftStyle::LSR => {
+                                builder.binop(walrus::ir::BinaryOp::I64ShrU);
+                            }
+                            yaxpeax_arm::armv8::a64::ShiftStyle::ASR => {
+                                builder.binop(walrus::ir::BinaryOp::I64ShrS);
+                            }
+                            yaxpeax_arm::armv8::a64::ShiftStyle::ROR => {
+                                builder.binop(walrus::ir::BinaryOp::I64Rotr);
+                            }
+                            _ => unimplemented!("Shift style {:?} not yet supported", style),
+                        }
+                    }
+
+                    // NOT src2 (shifted)
+                    builder.i64_const(-1);
+                    builder.binop(walrus::ir::BinaryOp::I64Xor);
+
+                    builder.binop(walrus::ir::BinaryOp::I64Or);
+                    builder.global_set(Self::get_reg(reg_globals, dest));
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn emit_eon(
+        builder: &mut InstrSeqBuilder,
+        inst: &yaxpeax_arm::armv8::a64::Instruction,
+        reg_globals: &[GlobalId],
+    ) {
+        // EON: EOR Not (dest = src1 ^ ~src2)
+        // Note: src1 ^ ~src2 == ~(src1 ^ src2)  (XNOR)
+        let get_reg_idx = |op: &Operand| -> Option<usize> {
+            match op {
+                Operand::Register(_, idx) => Some(*idx as usize),
+                _ => None,
+            }
+        };
+
+        if let (Some(dest), Some(src1)) = (
+            get_reg_idx(&inst.operands[0]),
+            get_reg_idx(&inst.operands[1]),
+        ) {
+            match &inst.operands[2] {
+                Operand::Register(_, src2) => {
+                    builder.global_get(Self::get_reg(reg_globals, src1));
+                    builder.global_get(Self::get_reg(reg_globals, *src2 as usize));
+                    builder.binop(walrus::ir::BinaryOp::I64Xor);
+
+                    // NOT result
+                    builder.i64_const(-1);
+                    builder.binop(walrus::ir::BinaryOp::I64Xor);
+
+                    builder.global_set(Self::get_reg(reg_globals, dest));
+                }
+                Operand::RegShift(style, shift_amt, _, src2) => {
+                    builder.global_get(Self::get_reg(reg_globals, src1));
+
+                    // Shift src2
+                    builder.global_get(Self::get_reg(reg_globals, *src2 as usize));
+
+                    if *shift_amt > 0 {
+                        builder.i64_const(*shift_amt as i64);
+                        match style {
+                            yaxpeax_arm::armv8::a64::ShiftStyle::LSL => {
+                                builder.binop(walrus::ir::BinaryOp::I64Shl);
+                            }
+                            yaxpeax_arm::armv8::a64::ShiftStyle::LSR => {
+                                builder.binop(walrus::ir::BinaryOp::I64ShrU);
+                            }
+                            yaxpeax_arm::armv8::a64::ShiftStyle::ASR => {
+                                builder.binop(walrus::ir::BinaryOp::I64ShrS);
+                            }
+                            yaxpeax_arm::armv8::a64::ShiftStyle::ROR => {
+                                builder.binop(walrus::ir::BinaryOp::I64Rotr);
+                            }
+                            _ => unimplemented!("Shift style {:?} not yet supported", style),
+                        }
+                    }
+
+                    builder.binop(walrus::ir::BinaryOp::I64Xor);
+
+                    // NOT result
+                    builder.i64_const(-1);
+                    builder.binop(walrus::ir::BinaryOp::I64Xor);
+
                     builder.global_set(Self::get_reg(reg_globals, dest));
                 }
                 _ => {}
