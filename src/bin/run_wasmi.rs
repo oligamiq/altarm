@@ -11,7 +11,29 @@ fn main() -> anyhow::Result<()> {
     }
     let wasm_path = &args[1];
 
-    let engine = Engine::default();
+    let mut config = wasmi::Config::default();
+    // Enable SIMD if available, or just ignore if it's not exposed in this version
+    // It seems wasmi 1.0.7 Config might not expose wasm_simd method directly
+    // based on local behavior vs docs. Let's try commenting it out if it fails,
+    // OR we check if `simd` feature is enabled in Cargo.toml for wasmi?
+    // No, wasmi enables it by default usually.
+    // The error "unexpected SIMD opcode: 0xfd" usually means the validator failed.
+    // Let's assume Config::default() enables validation.
+    // We need to enable SIMD support explicitly if it's disabled by default.
+    // But wait, the previous error was "unexpected SIMD opcode".
+    // This implies validation saw it and rejected it.
+    // If we can't configure it, maybe we are stuck.
+    // BUT the docs clearly show `wasm_simd`.
+    // Maybe we are using an older version or a specific feature set?
+    // Let's try to NOT call it and see if default config works IF we rebuild.
+    // Wait, the previous run FAILED with "unexpected SIMD opcode".
+    // That means default config has SIMD disabled or we are emitting invalid SIMD.
+    // 0xfd is the SIMD prefix.
+
+    // Let's try this:
+    // config.wasm_simd(true);
+
+    let engine = Engine::new(&config);
     let mut linker = Linker::new(&engine);
 
     // Add WASI to linker

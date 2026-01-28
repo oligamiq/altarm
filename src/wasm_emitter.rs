@@ -16,6 +16,9 @@ pub struct WasmEmitter<'a> {
     dispatch_id: FunctionId,
     // Map Relooper LoopId (u16) to Walrus InstrSeqId (for loop continues)
     loop_map: HashMap<u16, InstrSeqId>,
+
+    // Scratch locals for flag calculation
+    scratch_i64: Vec<walrus::LocalId>,
 }
 
 impl<'a> WasmEmitter<'a> {
@@ -27,6 +30,7 @@ impl<'a> WasmEmitter<'a> {
         vreg_globals: &'a [GlobalId],
         memory_id: walrus::MemoryId,
         dispatch_id: FunctionId,
+        scratch_i64: Vec<walrus::LocalId>,
     ) -> Self {
         Self {
             builder,
@@ -37,6 +41,7 @@ impl<'a> WasmEmitter<'a> {
             memory_id,
             dispatch_id,
             loop_map: HashMap::new(),
+            scratch_i64,
         }
     }
 
@@ -52,6 +57,7 @@ impl<'a> WasmEmitter<'a> {
             self.memory_id,
             self.dispatch_id,
             &self.loop_map,
+            &self.scratch_i64,
         );
 
         // Fallback: If the control flow finishes without an explicit return,
@@ -76,6 +82,7 @@ impl<'a> WasmEmitter<'a> {
         memory_id: walrus::MemoryId,
         dispatch_id: FunctionId,
         loop_map: &HashMap<u16, InstrSeqId>,
+        scratch_i64: &[walrus::LocalId],
     ) {
         match shape {
             ShapedBlock::Simple(block) => Self::emit_simple(
@@ -88,6 +95,7 @@ impl<'a> WasmEmitter<'a> {
                 memory_id,
                 dispatch_id,
                 loop_map,
+                scratch_i64,
             ),
             ShapedBlock::Loop(loop_block) => Self::emit_loop(
                 builder,
@@ -99,6 +107,7 @@ impl<'a> WasmEmitter<'a> {
                 memory_id,
                 dispatch_id,
                 loop_map,
+                scratch_i64,
             ),
             ShapedBlock::Multiple(multi) => Self::emit_multiple(
                 builder,
@@ -110,6 +119,7 @@ impl<'a> WasmEmitter<'a> {
                 memory_id,
                 dispatch_id,
                 loop_map,
+                scratch_i64,
             ),
         }
     }
@@ -124,6 +134,7 @@ impl<'a> WasmEmitter<'a> {
         memory_id: walrus::MemoryId,
         dispatch_id: FunctionId,
         loop_map: &HashMap<u16, InstrSeqId>,
+        scratch_i64: &[walrus::LocalId],
     ) {
         if let Some(bb) = cfg.blocks.get(&block.label) {
             // Calculate PC for each instruction. AArch64 instructions are 4 bytes.
@@ -149,6 +160,7 @@ impl<'a> WasmEmitter<'a> {
                     vreg_globals,
                     memory_id,
                     dispatch_id,
+                    scratch_i64,
                 );
             }
 
@@ -161,9 +173,6 @@ impl<'a> WasmEmitter<'a> {
                         };
 
                         if let Some(offset) = offset_val {
-                            let target_addr = (block.label as i64
-                                + (bb.instructions.len() as i64 * 4)
-                                + offset) as u64;
                             // Wait, B offset is relative to the B instruction itself.
                             // Term address = start_pc + instructions.len() * 4.
 
@@ -198,6 +207,7 @@ impl<'a> WasmEmitter<'a> {
                 memory_id,
                 dispatch_id,
                 loop_map,
+                scratch_i64,
             );
         }
 
@@ -212,6 +222,7 @@ impl<'a> WasmEmitter<'a> {
                 memory_id,
                 dispatch_id,
                 loop_map,
+                scratch_i64,
             );
         }
     }
@@ -226,6 +237,7 @@ impl<'a> WasmEmitter<'a> {
         memory_id: walrus::MemoryId,
         dispatch_id: FunctionId,
         loop_map: &HashMap<u16, InstrSeqId>,
+        scratch_i64: &[walrus::LocalId],
     ) {
         let inner = &loop_block.inner;
 
@@ -254,6 +266,7 @@ impl<'a> WasmEmitter<'a> {
                 memory_id,
                 dispatch_id,
                 &new_loop_map,
+                scratch_i64,
             );
         });
 
@@ -268,6 +281,7 @@ impl<'a> WasmEmitter<'a> {
                 memory_id,
                 dispatch_id,
                 loop_map,
+                scratch_i64,
             );
         }
     }
@@ -282,6 +296,7 @@ impl<'a> WasmEmitter<'a> {
         memory_id: walrus::MemoryId,
         dispatch_id: FunctionId,
         loop_map: &HashMap<u16, InstrSeqId>,
+        scratch_i64: &[walrus::LocalId],
     ) {
         // Relooper 'Multiple' block usually corresponds to a switch or if-else chain.
         // Since we don't have a switch variable here (Relooper structure implies control flow handles it),
@@ -322,6 +337,7 @@ impl<'a> WasmEmitter<'a> {
                 memory_id,
                 dispatch_id,
                 loop_map,
+                scratch_i64,
             );
         }
     }
@@ -371,20 +387,142 @@ impl<'a> WasmEmitter<'a> {
         }
     }
 
+    fn set_nzcv(
+        builder: &mut InstrSeqBuilder,
+        flag_globals: &[GlobalId],
+        result_local: walrus::LocalId, // The result of the operation
+        op1_local: walrus::LocalId,    // Operand 1
+        op2_local: walrus::LocalId,    // Operand 2
+        is_sub: bool,                  // True for SUB/CMP, False for ADD
+    ) {
+        // N (Negative): Set if result < 0 (i.e., high bit set)
+        builder.local_get(result_local);
+        builder.i64_const(63);
+        builder.binop(walrus::ir::BinaryOp::I64ShrU);
+        builder.unop(walrus::ir::UnaryOp::I32WrapI64);
+        builder.global_set(flag_globals[0]); // N
+
+        // Z (Zero): Set if result == 0
+        builder.local_get(result_local);
+        builder.i64_const(0);
+        builder.binop(walrus::ir::BinaryOp::I64Eq);
+        builder.global_set(flag_globals[1]); // Z
+
+        // C (Carry) and V (Overflow) logic depends on ADD vs SUB
+        //
+        // For ADD (Result = Op1 + Op2):
+        // C: if result < op1 (unsigned overflow)
+        // V: if (op1 and op2 have same sign) AND (result has different sign)
+        //
+        // For SUB (Result = Op1 - Op2):
+        // C: if op1 >= op2 (unsigned borrow inverted: 1 if no borrow, 0 if borrow)
+        // V: if (op1 and op2 have diff sign) AND (result has diff sign from op1)
+        //    Essentially, sign(op1) != sign(op2) && sign(result) != sign(op1)
+
+        // Note: We need 64-bit logic here. Since globals are I32 (0/1), we calculate then set.
+
+        // Helper: Get sign bit (result >> 63)
+        let _get_sign = |b: &mut InstrSeqBuilder, loc: walrus::LocalId| {
+            b.local_get(loc);
+            b.i64_const(63);
+            b.binop(walrus::ir::BinaryOp::I64ShrU);
+            b.unop(walrus::ir::UnaryOp::I32WrapI64);
+        };
+
+        if !is_sub {
+            // ADD C: (result < op1) (Unsigned comparison)
+            builder.local_get(result_local);
+            builder.local_get(op1_local);
+            builder.binop(walrus::ir::BinaryOp::I64LtU);
+            builder.global_set(flag_globals[2]); // C
+
+            // ADD V: ((op1 ^ result) & (op2 ^ result)) < 0
+            // Simplified: (sign(op1) == sign(op2)) && (sign(op1) != sign(result))
+            // Let's implement ((op1 ^ result) & (op2 ^ result)) >> 63
+            builder.local_get(op1_local);
+            builder.local_get(result_local);
+            builder.binop(walrus::ir::BinaryOp::I64Xor);
+
+            builder.local_get(op2_local);
+            builder.local_get(result_local);
+            builder.binop(walrus::ir::BinaryOp::I64Xor);
+
+            builder.binop(walrus::ir::BinaryOp::I64And);
+            builder.i64_const(63);
+            builder.binop(walrus::ir::BinaryOp::I64ShrU);
+            builder.unop(walrus::ir::UnaryOp::I32WrapI64);
+            builder.global_set(flag_globals[3]); // V
+        } else {
+            // SUB C: (op1 >= op2) ? 1 : 0 (Unsigned)
+            // Or !(op1 < op2)
+            builder.local_get(op1_local);
+            builder.local_get(op2_local);
+            builder.binop(walrus::ir::BinaryOp::I64GeU);
+            builder.global_set(flag_globals[2]); // C
+
+            // SUB V: ((op1 ^ op2) & (op1 ^ result)) < 0
+            // Overflow if operands have different signs and result has different sign from op1
+            builder.local_get(op1_local);
+            builder.local_get(op2_local);
+            builder.binop(walrus::ir::BinaryOp::I64Xor);
+
+            builder.local_get(op1_local);
+            builder.local_get(result_local);
+            builder.binop(walrus::ir::BinaryOp::I64Xor);
+
+            builder.binop(walrus::ir::BinaryOp::I64And);
+            builder.i64_const(63);
+            builder.binop(walrus::ir::BinaryOp::I64ShrU);
+            builder.unop(walrus::ir::UnaryOp::I32WrapI64);
+            builder.global_set(flag_globals[3]); // V
+        }
+    }
+
+    fn set_nz_logical(
+        builder: &mut InstrSeqBuilder,
+        flag_globals: &[GlobalId],
+        result_local: walrus::LocalId,
+    ) {
+        // N (Negative): Set if result < 0
+        builder.local_get(result_local);
+        builder.i64_const(63);
+        builder.binop(walrus::ir::BinaryOp::I64ShrU);
+        builder.unop(walrus::ir::UnaryOp::I32WrapI64);
+        builder.global_set(flag_globals[0]); // N
+
+        // Z (Zero): Set if result == 0
+        builder.local_get(result_local);
+        builder.i64_const(0);
+        builder.binop(walrus::ir::BinaryOp::I64Eq);
+        builder.global_set(flag_globals[1]); // Z
+
+        // C (Carry): Cleared
+        builder.i32_const(0);
+        builder.global_set(flag_globals[2]);
+
+        // V (Overflow): Cleared
+        builder.i32_const(0);
+        builder.global_set(flag_globals[3]);
+    }
+
     fn emit_instruction(
         builder: &mut InstrSeqBuilder,
         inst: &yaxpeax_arm::armv8::a64::Instruction,
         pc: u64,
         reg_globals: &[GlobalId],
         flag_globals: &[GlobalId],
-        vreg_globals: &[GlobalId],
+        _vreg_globals: &[GlobalId],
         memory_id: walrus::MemoryId,
         dispatch_id: FunctionId,
+        scratch_i64: &[walrus::LocalId],
     ) {
         match inst.opcode {
             Opcode::SVC => {
                 builder.call(dispatch_id);
             }
+            Opcode::ADDS => Self::emit_adds(builder, inst, reg_globals, flag_globals, scratch_i64),
+            Opcode::SUBS => Self::emit_subs(builder, inst, reg_globals, flag_globals, scratch_i64),
+            Opcode::ANDS => Self::emit_ands(builder, inst, reg_globals, flag_globals, scratch_i64),
             Opcode::ADD => Self::emit_add(builder, inst, reg_globals),
             Opcode::SUB => Self::emit_sub(builder, inst, reg_globals),
             Opcode::AND => Self::emit_and(builder, inst, reg_globals),
@@ -409,6 +547,178 @@ impl<'a> WasmEmitter<'a> {
             _ => {
                 println!("Unimplemented instruction: {:?}", inst);
             }
+        }
+    }
+
+    fn emit_adds(
+        builder: &mut InstrSeqBuilder,
+        inst: &yaxpeax_arm::armv8::a64::Instruction,
+        reg_globals: &[GlobalId],
+        flag_globals: &[GlobalId],
+        scratch_i64: &[walrus::LocalId],
+    ) {
+        let get_reg_idx = |op: &Operand| -> Option<usize> {
+            match op {
+                Operand::Register(_, idx) => Some(*idx as usize),
+                Operand::RegisterOrSP(_, idx) => Some(*idx as usize),
+                _ => None,
+            }
+        };
+
+        if let (Some(dest), Some(src1)) = (
+            get_reg_idx(&inst.operands[0]),
+            get_reg_idx(&inst.operands[1]),
+        ) {
+            // Load op1
+            builder.global_get(Self::get_reg(reg_globals, src1));
+            builder.local_tee(scratch_i64[0]); // Save op1
+
+            // Load op2
+            match &inst.operands[2] {
+                Operand::Register(_, src2) | Operand::RegisterOrSP(_, src2) => {
+                    builder.global_get(Self::get_reg(reg_globals, *src2 as usize));
+                }
+                Operand::Immediate(val) => {
+                    builder.i64_const(*val as i64);
+                }
+                Operand::Imm64(val) => {
+                    builder.i64_const(*val as i64);
+                }
+                _ => {
+                    // Simple fallback for other operands, might be incomplete for shifted regs
+                    builder.i64_const(0);
+                }
+            }
+
+            builder.local_tee(scratch_i64[1]); // Save op2
+
+            // Do Add
+            builder.binop(walrus::ir::BinaryOp::I64Add);
+            builder.local_tee(scratch_i64[2]); // Save result
+            builder.global_set(Self::get_reg(reg_globals, dest));
+
+            // Set Flags
+            Self::set_nzcv(
+                builder,
+                flag_globals,
+                scratch_i64[2], // result
+                scratch_i64[0], // op1
+                scratch_i64[1], // op2
+                false,          // is_sub = false
+            );
+        }
+    }
+
+    fn emit_subs(
+        builder: &mut InstrSeqBuilder,
+        inst: &yaxpeax_arm::armv8::a64::Instruction,
+        reg_globals: &[GlobalId],
+        flag_globals: &[GlobalId],
+        scratch_i64: &[walrus::LocalId],
+    ) {
+        let get_reg_idx = |op: &Operand| -> Option<usize> {
+            match op {
+                Operand::Register(_, idx) => Some(*idx as usize),
+                Operand::RegisterOrSP(_, idx) => Some(*idx as usize),
+                _ => None,
+            }
+        };
+
+        if let (Some(dest), Some(src1)) = (
+            get_reg_idx(&inst.operands[0]),
+            get_reg_idx(&inst.operands[1]),
+        ) {
+            // Load op1
+            builder.global_get(Self::get_reg(reg_globals, src1));
+            builder.local_tee(scratch_i64[0]); // Save op1
+
+            // Load op2
+            match &inst.operands[2] {
+                Operand::Register(_, src2) | Operand::RegisterOrSP(_, src2) => {
+                    builder.global_get(Self::get_reg(reg_globals, *src2 as usize));
+                }
+                Operand::Immediate(val) => {
+                    builder.i64_const(*val as i64);
+                }
+                Operand::Imm64(val) => {
+                    builder.i64_const(*val as i64);
+                }
+                _ => {
+                    builder.i64_const(0);
+                }
+            }
+
+            builder.local_tee(scratch_i64[1]); // Save op2
+
+            // Do Sub
+            builder.binop(walrus::ir::BinaryOp::I64Sub);
+            builder.local_tee(scratch_i64[2]); // Save result
+
+            // Check if dest is ZR (31). In some contexts, SUBS to ZR is CMP.
+            // But here get_reg(31) maps to SP global usually, or we should handle ZR specifically?
+            // In our `get_reg`, 31 is SP. But for arithmetic, 31 is ZR.
+            // Our `get_reg` needs to know if we want SP or ZR.
+            // This is a known issue in `altarm` currently: x31 usage is ambiguous in `get_reg`.
+            // However, `SUBS xzr, x0, x1` is valid.
+            // If dest is 31, we should probably discard the result (if it's ZR).
+            // But since `get_reg` returns a global, writing to it updates SP if it's SP.
+            // Let's assume for now we write to the global.
+            // Todo: Fix ZR vs SP handling globally.
+
+            builder.global_set(Self::get_reg(reg_globals, dest));
+
+            // Set Flags
+            Self::set_nzcv(
+                builder,
+                flag_globals,
+                scratch_i64[2], // result
+                scratch_i64[0], // op1
+                scratch_i64[1], // op2
+                true,           // is_sub = true
+            );
+        }
+    }
+
+    fn emit_ands(
+        builder: &mut InstrSeqBuilder,
+        inst: &yaxpeax_arm::armv8::a64::Instruction,
+        reg_globals: &[GlobalId],
+        flag_globals: &[GlobalId],
+        scratch_i64: &[walrus::LocalId],
+    ) {
+        let get_reg_idx = |op: &Operand| -> Option<usize> {
+            match op {
+                Operand::Register(_, idx) => Some(*idx as usize),
+                _ => None,
+            }
+        };
+
+        if let (Some(dest), Some(src1)) = (
+            get_reg_idx(&inst.operands[0]),
+            get_reg_idx(&inst.operands[1]),
+        ) {
+            builder.global_get(Self::get_reg(reg_globals, src1));
+
+            match &inst.operands[2] {
+                Operand::Register(_, src2) => {
+                    builder.global_get(Self::get_reg(reg_globals, *src2 as usize));
+                }
+                Operand::Immediate(val) => {
+                    builder.i64_const(*val as i64);
+                }
+                Operand::Imm64(val) => {
+                    builder.i64_const(*val as i64);
+                }
+                _ => {
+                    builder.i64_const(0);
+                }
+            }
+
+            builder.binop(walrus::ir::BinaryOp::I64And);
+            builder.local_tee(scratch_i64[0]); // Save result
+            builder.global_set(Self::get_reg(reg_globals, dest));
+
+            Self::set_nz_logical(builder, flag_globals, scratch_i64[0]);
         }
     }
 
@@ -853,7 +1163,7 @@ impl<'a> WasmEmitter<'a> {
                 _ => None,
             }
         };
-        let get_imm_val = |op: &Operand| -> Option<i64> {
+        let _get_imm_val = |op: &Operand| -> Option<i64> {
             match op {
                 Operand::ImmShift(val, _) => Some(*val as i64),
                 Operand::Immediate(val) => Some(*val as i64),

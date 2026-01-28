@@ -401,6 +401,11 @@ fn main() -> Result<()> {
 
         // 3. Emit Wasm
         let mut builder = FunctionBuilder::new(&mut module.types, &[], &[ValType::I64]);
+        let mut scratch_locals = Vec::new();
+        for _ in 0..4 {
+            scratch_locals.push(module.locals.add(ValType::I64));
+        }
+
         {
             let mut emitter = WasmEmitter::new(
                 &mut builder,
@@ -410,6 +415,7 @@ fn main() -> Result<()> {
                 &vreg_globals,
                 memory_id,
                 dispatch_id,
+                scratch_locals,
             );
             emitter.emit(&shape);
         }
