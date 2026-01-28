@@ -10,6 +10,5 @@ pub export fn _start() callconv(.Naked) void {
         :
         : [number] "{x8}" (93),
           [code] "{x0}" (c),
-        : .{ .memory = true, .cc = true }
-    );
+        : .{ .memory = true, .cc = true });
 }
