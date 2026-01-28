@@ -1,6 +1,6 @@
 const std = @import("std");
 
-pub export fn _start() callconv(.Naked) void {
+pub export fn _start() void {
     asm volatile (
         \\ mov x0, #123
         \\ mov x8, #93

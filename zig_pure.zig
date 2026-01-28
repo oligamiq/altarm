@@ -1,6 +1,6 @@
 const std = @import("std");
 
-pub export fn _start() callconv(.Naked) void {
+pub export fn _start() void {
     const a: usize = 10;
     const b: usize = 20;
 
@@ -19,6 +19,5 @@ pub export fn _start() callconv(.Naked) void {
         :
         : [number] "{x8}" (93),
           [code] "{x0}" (c),
-        : .{ .memory = true, .cc = true }
-    );
+        : .{ .memory = true });
 }
