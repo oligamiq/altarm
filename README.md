@@ -37,7 +37,7 @@ pub fn main() !void {
 Compile it:
 
 ```bash
-zig build-exe zig_hello.zig -target aarch64-linux-none -O ReleaseSmall
+zig build-exe zig_hello.zig -target aarch64-linux-musl -O ReleaseSmall
 ```
 
 This produces an ELF binary named `zig_hello`.
