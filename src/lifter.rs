@@ -104,7 +104,8 @@ impl Lifter {
                                     cut_points.insert(fallthrough); // Fallthrough is a cut point
 
                                     let mut new_stack = state.call_stack.clone();
-                                    if new_stack.len() < 256 {
+                                    // Limit recursion depth to avoid state explosion
+                                    if new_stack.len() < 16 {
                                         new_stack.push(fallthrough);
                                         if let Some(offset) = Self::get_pc_offset(&inst.operands[0])
                                         {
@@ -115,6 +116,19 @@ impl Lifter {
                                                 call_stack: new_stack,
                                             });
                                         }
+                                    } else {
+                                        // Depth limit reached.
+                                        // To preserve coverage, we must visit the target and the fallthrough,
+                                        // but we "forget" the context (empty stack) for the target to merge states,
+                                        // and we continue the fallthrough as if the call returned.
+                                        // NOTE: This breaks the static CFG edge from Target RET -> Fallthrough.
+                                        // This requires dynamic return handling (LR-based dispatch) which we lack.
+                                        // However, for now, let's just stop inlining and see if we can get partial execution.
+                                        // Better yet, just log it.
+                                        println!(
+                                            "Warning: Recursion depth limit reached at {:x}",
+                                            curr_addr
+                                        );
                                     }
                                 }
                                 Opcode::RET => {

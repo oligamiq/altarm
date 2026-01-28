@@ -70,3 +70,6 @@ Available tests include:
 *   **Zig Tests:** When debugging integration tests, check the intermediate ELF and Wasm files if they persist (though tests typically clean them up).
 *   **Dependencies:** Do not add new crates to `Cargo.toml` without explicit user permission. Use existing dependencies (`goblin`, `yaxpeax-arm`, `walrus`, `wasmi`) whenever possible.
 *   **Binary Translation:** When working on `altarm`, remember the core loop: Decode (yaxpeax) -> Analyze -> Lift to Wasm (walrus).
+
+## Known Issues
+*   **MRS/MSR Operands:** `yaxpeax-arm` v0.2.x handling of system registers (like `TPIDR_EL0`) via `Operand::SystemRegister` is inconsistent or requires specific feature flags/versions. Currently using a workaround in `wasm_emitter.rs` that assumes unknown register operands in `MRS`/`MSR` context refer to `TPIDR_EL0` for Zig binaries.

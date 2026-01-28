@@ -16,6 +16,6 @@ goblin = { version = "0.8", default-features = false, features = [
 yaxpeax-arm = { version = "0.2", default-features = false, features = ["std"] }
 yaxpeax-arch = { version = "0.2", default-features = false, features = ["std"] }
 anyhow = "1.0"
-wasmi = "1.0.7"
+wasmi = { version = "1.0.7", features = ["simd"] }
 wasmi_wasi = "1.0.7"
 relooper = "0.1.0"

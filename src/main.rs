@@ -75,10 +75,15 @@ fn main() -> Result<()> {
         flag_globals.push(g);
     }
 
+    // Create Global for TPIDR_EL0 (Thread Pointer)
+    // Zig uses this for Thread Local Storage (errno, etc.)
+    let tpidr_el0_global =
+        module
+            .globals
+            .add_local(ValType::I64, true, walrus::InitExpr::Value(Value::I64(0)));
+
     // Create Globals for Vector Registers (v0-v31)
-    // Disabled until SIMD support is added to runner
-    let vreg_globals = Vec::new();
-    /*
+    let mut vreg_globals = Vec::new();
     for _ in 0..32 {
         let g =
             module
@@ -86,7 +91,6 @@ fn main() -> Result<()> {
                 .add_local(ValType::V128, true, walrus::InitExpr::Value(Value::V128(0)));
         vreg_globals.push(g);
     }
-    */
 
     // Helper to get global ID for a register
     // Reg 31 = SP.
@@ -337,6 +341,55 @@ fn main() -> Result<()> {
         |_| {},
     );
 
+    // Check for set_tid_address (96)
+    b.global_get(get_reg(8));
+    b.i64_const(96);
+    b.binop(walrus::ir::BinaryOp::I64Eq);
+    b.if_else(
+        None,
+        |then| {
+            // Returns TID (which is PID in Linux)
+            then.i64_const(1);
+            then.global_set(get_reg(0));
+        },
+        |_| {},
+    );
+
+    // Check for rseq (293)
+    b.global_get(get_reg(8));
+    b.i64_const(293);
+    b.binop(walrus::ir::BinaryOp::I64Eq);
+    b.if_else(
+        None,
+        |then| {
+            // Not supported, return -ENOSYS (-38) or similar
+            // But if libc expects it, maybe just 0 (success) if we don't do anything?
+            // Zig probably handles ENOSYS gracefully.
+            // Let's try ENOSYS (-38).
+            then.i64_const(-38);
+            then.global_set(get_reg(0));
+        },
+        |_| {},
+    );
+
+    // Check for getrandom (278)
+    b.global_get(get_reg(8));
+    b.i64_const(278);
+    b.binop(walrus::ir::BinaryOp::I64Eq);
+    b.if_else(
+        None,
+        |then| {
+            // Stub: fill with zeros and return success (byte count)
+            // Arg 0: buf, Arg 1: len, Arg 2: flags
+            // Return: count
+
+            // Just return len (x1) assuming success
+            then.global_get(get_reg(1));
+            then.global_set(get_reg(0));
+        },
+        |_| {},
+    );
+
     let dispatch_id = dispatch_builder.finish(vec![], &mut module.funcs);
 
     // 5. Lift Instructions
@@ -415,6 +468,7 @@ fn main() -> Result<()> {
                 &cfg,
                 &reg_globals,
                 &flag_globals,
+                tpidr_el0_global,
                 &vreg_globals,
                 memory_id,
                 dispatch_id,
