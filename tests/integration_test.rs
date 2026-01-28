@@ -4,7 +4,7 @@ use std::process::Command;
 
 fn run_end_to_end_test(test_name: &str, zig_source_name: &str, expected_result: &str) {
     let project_root = Path::new(".").canonicalize().unwrap();
-    let zig_exe = project_root.parent().unwrap().join("zig/zig.exe");
+    let zig_exe = "zig";
     let altarm_exe = project_root.join("target/debug/altarm.exe");
     let wasmi_runner_exe = project_root.join("target/debug/run_wasmi.exe");
     let zig_source = project_root.join(zig_source_name);
@@ -128,4 +128,10 @@ fn test_end_to_end_zig_b() {
     // B命令のテスト
     // asm volatile ("b 1f ...") でジャンプが成功すれば "Jumped!" が出力される
     run_end_to_end_test("test_integration_b", "zig_b_test.zig", "Jumped!");
+}
+
+#[test]
+fn test_end_to_end_zig_simd() {
+    // 11 + 22 + 33 + 44 = 110
+    run_end_to_end_test("test_integration_simd", "zig_simd_test.zig", "110");
 }
