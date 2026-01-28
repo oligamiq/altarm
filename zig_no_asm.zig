@@ -1,4 +1,4 @@
-pub export fn _start() callconv(.C) u64 {
+pub export fn _start() u64 {
     const a: u64 = 10;
     const b: u64 = 20;
     // The optimizer might fold this, but without asm volatile we rely on
