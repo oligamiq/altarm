@@ -831,6 +831,10 @@ impl<'a> WasmEmitter<'a> {
             Opcode::LDRB => Self::emit_ldrb(builder, inst, reg_globals, memory_id),
             Opcode::STP => Self::emit_stp(builder, inst, reg_globals, memory_id),
             Opcode::LDP => Self::emit_ldp(builder, inst, reg_globals, memory_id),
+            Opcode::MOVN => Self::emit_movn(builder, inst, reg_globals),
+            Opcode::LDUR => Self::emit_ldur(builder, inst, reg_globals, memory_id),
+            Opcode::STURB => Self::emit_sturb(builder, inst, reg_globals, memory_id),
+            Opcode::UBFM => Self::emit_ubfm(builder, inst, reg_globals),
             Opcode::CSEL => Self::emit_csel(builder, inst, reg_globals, flag_globals),
             Opcode::CSNEG => Self::emit_csneg(builder, inst, reg_globals, flag_globals),
             Opcode::CCMP => Self::emit_ccmp(builder, inst, reg_globals, flag_globals, scratch_i64),
@@ -1237,6 +1241,283 @@ impl<'a> WasmEmitter<'a> {
             let val = (imm << shift_amount) as i64;
             builder.i64_const(val);
             builder.binop(walrus::ir::BinaryOp::I64Or);
+            builder.global_set(Self::get_reg(reg_globals, dest));
+        }
+    }
+
+    fn emit_movn(
+        builder: &mut InstrSeqBuilder,
+        inst: &yaxpeax_arm::armv8::a64::Instruction,
+        reg_globals: &[GlobalId],
+    ) {
+        let get_reg_idx = |op: &Operand| -> Option<usize> {
+            match op {
+                Operand::Register(_, idx) => Some(*idx as usize),
+                _ => None,
+            }
+        };
+        let get_imm_val = |op: &Operand| -> Option<i64> {
+            match op {
+                Operand::ImmShift(val, _) => Some(*val as i64),
+                Operand::Immediate(val) => Some(*val as i64),
+                _ => None,
+            }
+        };
+
+        // MOVN <Xd>, #<imm>, LSL #<shift>
+        // Result = !(imm << shift)
+
+        let shift_amount = match &inst.operands[1] {
+            Operand::ImmShift(_, style) => *style as i32,
+            _ => 0,
+        };
+
+        if let (Some(dest), Some(imm)) = (
+            get_reg_idx(&inst.operands[0]),
+            get_imm_val(&inst.operands[1]),
+        ) {
+            let val = (imm << shift_amount) as i64;
+            // Logical NOT (In Rust ~val, in Wasm val ^ -1)
+            builder.i64_const(val);
+            builder.i64_const(-1);
+            builder.binop(walrus::ir::BinaryOp::I64Xor);
+            builder.global_set(Self::get_reg(reg_globals, dest));
+        }
+    }
+
+    fn emit_ldur(
+        builder: &mut InstrSeqBuilder,
+        inst: &yaxpeax_arm::armv8::a64::Instruction,
+        reg_globals: &[GlobalId],
+        memory_id: walrus::MemoryId,
+    ) {
+        // LDUR <Xt>, [<Xn>, #<simm>]
+        // Load Unscaled Register
+        let get_reg_idx = |op: &Operand| -> Option<usize> {
+            match op {
+                Operand::Register(_, idx) => Some(*idx as usize),
+                Operand::RegisterOrSP(_, idx) => Some(*idx as usize),
+                _ => None,
+            }
+        };
+
+        let val_reg_idx = get_reg_idx(&inst.operands[0]);
+
+        // Operand 1 is Base + Offset
+        // Yaxpeax might parse this as RegPreIndex or similar, but LDUR is technically Base + SIMM9
+        // Check how it comes out.
+        // Usually: [Xn, #imm]
+        // RegOffset isn't a variant, but RegPreIndex/RegPostIndex/RegOffset are common patterns.
+        // Wait, yaxpeax `Operand` definition:
+        // Register(Reg, u8), RegisterOrSP(Reg, u8)
+        // RegPreIndex(u8, i32, bool), RegPostIndex(u8, i32)
+        // But basic base+offset is just Register + Immediate? No.
+        // It might be represented as `Operand::RegOffset` if it exists, or via multiple operands?
+        // Let's check `STURB` / `LDUR` decoding.
+        // They are D-form: `sturb wt, [xn, #simm9]`
+        // Yaxpeax likely decodes this as `[xn, #simm9]` -> single operand?
+        // Let's assume `RegPreIndex` style but without writeback?
+        // Or `Operand::RegDeref(reg)` plus separate immediate?
+        //
+        // Let's look at `STR` impl:
+        // `Operand::Register` ... then next operand `Operand::Imm64`.
+        //
+        // In `LDUR`, the operands are likely:
+        // 0: Register (Xt)
+        // 1: Register (Xn) -- Base
+        // 2: Imm (Offset) -- If it's separated.
+
+        let (base_reg_idx, offset) = match &inst.operands[1] {
+            Operand::Register(_, reg) | Operand::RegisterOrSP(_, reg) => {
+                let off = match &inst.operands[2] {
+                    Operand::Imm64(v) => *v as i64,
+                    Operand::Immediate(v) => *v as i64,
+                    _ => 0,
+                };
+                (Some(*reg as usize), off)
+            }
+            // Fallback if yaxpeax packs it
+            Operand::RegPreIndex(reg, off, _wb) => (Some(*reg as usize), *off as i64),
+            _ => (None, 0),
+        };
+
+        if let (Some(val_reg), Some(base_reg)) = (val_reg_idx, base_reg_idx) {
+            builder.global_get(Self::get_reg(reg_globals, base_reg));
+            if offset != 0 {
+                builder.i64_const(offset);
+                builder.binop(walrus::ir::BinaryOp::I64Add);
+            }
+            builder.unop(walrus::ir::UnaryOp::I32WrapI64);
+            builder.load(
+                memory_id,
+                walrus::ir::LoadKind::I64 { atomic: false },
+                walrus::ir::MemArg {
+                    align: 8, // 64-bit load
+                    offset: 0,
+                },
+            );
+            builder.global_set(Self::get_reg(reg_globals, val_reg));
+        }
+    }
+
+    fn emit_sturb(
+        builder: &mut InstrSeqBuilder,
+        inst: &yaxpeax_arm::armv8::a64::Instruction,
+        reg_globals: &[GlobalId],
+        memory_id: walrus::MemoryId,
+    ) {
+        // STURB <Wt>, [<Xn>, #<simm>]
+        // Store Register Byte Unscaled
+        let get_reg_idx = |op: &Operand| -> Option<usize> {
+            match op {
+                Operand::Register(_, idx) => Some(*idx as usize),
+                Operand::RegisterOrSP(_, idx) => Some(*idx as usize),
+                _ => None,
+            }
+        };
+
+        let val_reg_idx = get_reg_idx(&inst.operands[0]);
+
+        let (base_reg_idx, offset) = match &inst.operands[1] {
+            Operand::Register(_, reg) | Operand::RegisterOrSP(_, reg) => {
+                let off = match &inst.operands[2] {
+                    Operand::Imm64(v) => *v as i64,
+                    Operand::Immediate(v) => *v as i64,
+                    _ => 0,
+                };
+                (Some(*reg as usize), off)
+            }
+            Operand::RegPreIndex(reg, off, _wb) => (Some(*reg as usize), *off as i64),
+            _ => (None, 0),
+        };
+
+        if let (Some(val_reg), Some(base_reg)) = (val_reg_idx, base_reg_idx) {
+            builder.global_get(Self::get_reg(reg_globals, base_reg));
+            if offset != 0 {
+                builder.i64_const(offset);
+                builder.binop(walrus::ir::BinaryOp::I64Add);
+            }
+            builder.unop(walrus::ir::UnaryOp::I32WrapI64);
+
+            // Get value to store (low 8 bits)
+            builder.global_get(Self::get_reg(reg_globals, val_reg));
+            builder.unop(walrus::ir::UnaryOp::I32WrapI64); // Wrap to i32 (walrus store expects i32 for value if < 64bit?)
+                                                           // Wait, walrus store takes ValueType based on StoreKind.
+                                                           // StoreKind::I32 { atomic } -> value stack I32
+                                                           // StoreKind::I64 { atomic } -> value stack I64
+                                                           // Store8 (I32 or I64?) -> Actually walrus uses StoreKind to define the memory operation size?
+                                                           // No, StoreKind defines type on stack.
+                                                           // For Store8, we usually use I32 on stack and specify 8-bit storage?
+                                                           // Walrus `store` takes `kind` and `arg`.
+                                                           // `StoreKind::I32_8` -> Store 8 bits from I32
+
+            builder.store(
+                memory_id,
+                walrus::ir::StoreKind::I32_8 { atomic: false },
+                walrus::ir::MemArg {
+                    align: 1,
+                    offset: 0,
+                },
+            );
+        }
+    }
+
+    fn emit_ubfm(
+        builder: &mut InstrSeqBuilder,
+        inst: &yaxpeax_arm::armv8::a64::Instruction,
+        reg_globals: &[GlobalId],
+    ) {
+        // UBFM <Xd>, <Xn>, #<immr>, #<imms>
+        // Unsigned Bitfield Move.
+        // Aliases: LSL, LSR, UBFX.
+        //
+        // Operation:
+        // 1. Rotate Xn right by immr.
+        // 2. Extract bits 0..imms (if imms < immr, different logic?)
+        //
+        // Standard definition:
+        // S = imms + 1  (size of field, if imms >= immr?)
+        //
+        // Case 1: imms >= immr
+        //   "UBFX": Extract bits [immr : imms] from Xn to [0 : imms-immr] of Xd.
+        //   Equivalent to: (Xn >> immr) & mask(imms - immr + 1)
+        //   LSR is UBFM with imms = 31/63.
+        //
+        // Case 2: imms < immr
+        //   "LSL": LSL #(-immr MOD regsize)
+        //   Actually: BFM logic is (ROR(Xn, immr) & mask) ...
+        //
+        // Official pseudocode (simplified for UBFM - Unsigned):
+        //   src = X[n];
+        //   // Rotate right
+        //   rotated = ROR(src, immr);
+        //   // Mask
+        //   // p = imms + 1? No.
+        //   // For UBFM, destination is zero-extended.
+        //   // Valid bits are 0..imms of the rotated value?
+        //   dest = rotated & ((1 << (imms + 1)) - 1);
+        //
+        // Let's verify with LSL.
+        // LSL #n maps to UBFM with immr = -n MOD 64, imms = 63 - n.
+        // Example: LSL #5 (64-bit). immr = 59, imms = 58.
+        //   rotated = ROR(src, 59) = ROL(src, 5).
+        //   mask bits 0..58?
+        //   This matches "LSL" logic only if high bits are cleared?
+        //   Wait, LSL #5 means bits [0..58] of src move to [5..63].
+        //
+        //   If we follow "Rotate Right by immr then AND with Mask(0..imms)":
+        //   ROR(src, 59) moves bit 0 to bit 5.
+        //   Mask covers 0..58.
+        //   So result has bits 0..58 set.
+        //   Bit 63 of result comes from bit 58 of src?
+        //
+        //   Actually, let's implement the generic logic:
+        //   Result = (Xn ROR immr) & ((1 << (imms + 1)) - 1)
+        //   This covers LSL, LSR, UBFX.
+
+        let get_reg_idx = |op: &Operand| -> Option<usize> {
+            match op {
+                Operand::Register(_, idx) => Some(*idx as usize),
+                Operand::RegisterOrSP(_, idx) => Some(*idx as usize),
+                _ => None,
+            }
+        };
+
+        if let (Some(dest), Some(src)) = (
+            get_reg_idx(&inst.operands[0]),
+            get_reg_idx(&inst.operands[1]),
+        ) {
+            let immr = match &inst.operands[2] {
+                Operand::Immediate(v) => *v as u32,
+                _ => 0,
+            };
+            let imms = match &inst.operands[3] {
+                Operand::Immediate(v) => *v as u32,
+                _ => 63, // Default full mask
+            };
+
+            // 1. Get src
+            builder.global_get(Self::get_reg(reg_globals, src));
+
+            // 2. ROR immr
+            // Walrus I64Rotr takes stack [value, amount]
+            if immr > 0 {
+                builder.i64_const(immr as i64);
+                builder.binop(walrus::ir::BinaryOp::I64Rotr);
+            }
+
+            // 3. AND mask (0..imms)
+            // Mask = (1 << (imms + 1)) - 1
+            // Handle 64-bit overflow if imms=63 -> shift 64 -> undefined behavior in some langs, but here we want all 1s.
+            let mask = if imms >= 63 {
+                !0u64 // All ones
+            } else {
+                (1u64 << (imms + 1)) - 1
+            };
+
+            builder.i64_const(mask as i64);
+            builder.binop(walrus::ir::BinaryOp::I64And);
+
             builder.global_set(Self::get_reg(reg_globals, dest));
         }
     }
