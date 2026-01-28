@@ -65,6 +65,26 @@ fn main() -> Result<()> {
     ); // Init SP to 64k?
     reg_globals.push(sp_global);
 
+    // Create Globals for NZCV flags (N, Z, C, V)
+    let mut flag_globals = Vec::new();
+    for _ in 0..4 {
+        let g =
+            module
+                .globals
+                .add_local(ValType::I32, true, walrus::InitExpr::Value(Value::I32(0)));
+        flag_globals.push(g);
+    }
+
+    // Create Globals for Vector Registers (v0-v31)
+    let mut vreg_globals = Vec::new();
+    for _ in 0..32 {
+        let g =
+            module
+                .globals
+                .add_local(ValType::V128, true, walrus::InitExpr::Value(Value::V128(0)));
+        vreg_globals.push(g);
+    }
+
     // Helper to get global ID for a register
     // Reg 31 = SP.
     let get_reg = |idx: usize| {
@@ -382,8 +402,15 @@ fn main() -> Result<()> {
         // 3. Emit Wasm
         let mut builder = FunctionBuilder::new(&mut module.types, &[], &[ValType::I64]);
         {
-            let mut emitter =
-                WasmEmitter::new(&mut builder, &cfg, &reg_globals, memory_id, dispatch_id);
+            let mut emitter = WasmEmitter::new(
+                &mut builder,
+                &cfg,
+                &reg_globals,
+                &flag_globals,
+                &vreg_globals,
+                memory_id,
+                dispatch_id,
+            );
             emitter.emit(&shape);
         }
 
