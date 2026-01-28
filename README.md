@@ -73,6 +73,7 @@ You can read `https://arm64.syscall.sh/` for learning AArch64 Linux syscalls.
 You can read `manuals/*`.
 You can read `https://github.com/danbev/learning-wasi/` for learning WASIp1 ABI.
 You can read `https://github.com/WebAssembly/WASI/blob/wasi-0.1/preview1/docs.md` for learning WASIp1 ABI.
+You can read `https://github.com/emscripten-core/emscripten/blob/main/docs/paper.pdf` for learning how to relooper algorithm works.
 
 ## Architecture
 
