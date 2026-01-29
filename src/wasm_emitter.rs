@@ -1219,7 +1219,7 @@ impl<'a> WasmEmitter<'a> {
                 unreachable!("B should be handled in emit_simple after instruction emission");
             }
             #[allow(unused_doc_comments)]
-            /// walrus apis
+            /// walrus simd apis
             /// ```rust
             /// builder.load_simd(memory, kind, arg)
             /// builder.load_simd_at(position, memory, kind, arg)
