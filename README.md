@@ -6,6 +6,13 @@ A binary translator from AArch64 (ARM64) ELF binaries to WebAssembly.
 
 `altarm` is a tool that translates statically linked AArch64 Linux ELF binaries into WebAssembly modules. It operates by lifting AArch64 machine code and re-compiling it to Wasm, allowing you to run ARM64 programs in Wasm environments.
 
+## Goal
+The main goal of `altarm` is to enable running AArch64 Linux applications in WebAssembly runtimes, such as browsers or standalone Wasm engines, by translating system calls and CPU instructions.
+
+## Non Goals
+- Thread support (Not worth the complexity for now)
+- Dynamic linking
+
 ## Prerequisites
 
 - [Rust](https://www.rust-lang.org/) (latest stable)
