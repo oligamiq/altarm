@@ -27,7 +27,6 @@ Available tests include:
 
 ### Test Environment
 *   **Zig Dependency:** Integration tests require the Zig compiler (version 0.15.2 detected).
-*   **Location:** Tests look for `zig` at `../zig/zig.exe` or in the system PATH.
 *   **Process:** Tests compile Zig source -> ELF (AArch64) -> Wasm (via `altarm`) -> Run Wasm (via `run_wasmi`) -> Verify Output.
 
 ## Code Style & Conventions
