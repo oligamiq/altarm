@@ -418,8 +418,8 @@ impl<'a> WasmEmitter<'a> {
                         }
                     }
                     _ => {
-                        // Fallback for other terminators if necessary
-                        // e.g. B.cond, CBZ
+                        // NOT ERASE!!!
+                        panic!("Unhandled terminator opcode: {:?}", term.opcode);
                     }
                 }
             }
@@ -664,7 +664,11 @@ impl<'a> WasmEmitter<'a> {
                     builder.br(*walrus_block_id);
                 }
             }
-            _ => {}
+            _ => {
+                // Other branch modes (e.g., Direct) are handled by Relooper structure.
+                // We don't need to emit anything here.
+                unreachable!("Unhandled BranchMode in emit_branch_mode: {mode:?}");
+            }
         }
     }
 
@@ -1214,8 +1218,32 @@ impl<'a> WasmEmitter<'a> {
             Opcode::B => {
                 unreachable!("B should be handled in emit_simple after instruction emission");
             }
+            #[allow(unused_doc_comments)]
+            /// walrus apis
+            /// ```rust
+            /// builder.load_simd(memory, kind, arg)
+            /// builder.load_simd_at(position, memory, kind, arg)
+            /// builder.v128_bitselect()
+            /// builder.v128_bitselect_at(position)
+            /// builder.i8x16_shuffle(indices)
+            /// builder.i8x16_shuffle_at(position, indices)
+            /// builder.i8x16_swizzle()
+            /// builder.i8x16_swizzle_at(position)
+            /// walrus::ir::BinaryOp::I8x16Eq
+            /// walrus::ir::BinaryOp::I16x8Ne
+            /// walrus::ir::BinaryOp::I32x4Add
+            /// walrus::ir::BinaryOp::I64x2Shl
+            /// walrus::ir::Value::V128
+            /// walrus::ir::LoadKind::V128
+            /// walrus::ir::StoreKind::V128
+            /// and so on.
+            /// ```
+            // Opcode::MOVI => {
+            //     MOVI implementation above
+            // }
             _ => {
-                println!("Unimplemented instruction: {:?}", inst);
+                // NOT ERASE!!!
+                panic!("Unimplemented instruction: {:?}", inst);
             }
         }
     }
@@ -1475,7 +1503,10 @@ impl<'a> WasmEmitter<'a> {
                     builder.binop(walrus::ir::BinaryOp::I64Add);
                     builder.global_set(Self::get_reg(reg_globals, dest));
                 }
-                _ => {}
+                _ => {
+                    // NOT ERASE
+                    panic!("Unsupported operand for ADD instruction: {:?}", inst.operands[2]);
+                }
             }
         }
     }
@@ -1552,7 +1583,10 @@ impl<'a> WasmEmitter<'a> {
                     builder.binop(walrus::ir::BinaryOp::I64Sub);
                     builder.global_set(Self::get_reg(reg_globals, dest));
                 }
-                _ => {}
+                _ => {
+                    // NOT ERASE
+                    panic!("Unsupported operand for SUB instruction: {:?}", inst.operands[2]);
+                }
             }
         }
     }
@@ -1780,14 +1814,14 @@ impl<'a> WasmEmitter<'a> {
             // Get value to store (low 8 bits)
             builder.global_get(Self::get_reg(reg_globals, val_reg));
             builder.unop(walrus::ir::UnaryOp::I32WrapI64); // Wrap to i32 (walrus store expects i32 for value if < 64bit?)
-            // Wait, walrus store takes ValueType based on StoreKind.
-            // StoreKind::I32 { atomic } -> value stack I32
-            // StoreKind::I64 { atomic } -> value stack I64
-            // Store8 (I32 or I64?) -> Actually walrus uses StoreKind to define the memory operation size?
-            // No, StoreKind defines type on stack.
-            // For Store8, we usually use I32 on stack and specify 8-bit storage?
-            // Walrus `store` takes `kind` and `arg`.
-            // `StoreKind::I32_8` -> Store 8 bits from I32
+                                                           // Wait, walrus store takes ValueType based on StoreKind.
+                                                           // StoreKind::I32 { atomic } -> value stack I32
+                                                           // StoreKind::I64 { atomic } -> value stack I64
+                                                           // Store8 (I32 or I64?) -> Actually walrus uses StoreKind to define the memory operation size?
+                                                           // No, StoreKind defines type on stack.
+                                                           // For Store8, we usually use I32 on stack and specify 8-bit storage?
+                                                           // Walrus `store` takes `kind` and `arg`.
+                                                           // `StoreKind::I32_8` -> Store 8 bits from I32
 
             builder.store(
                 memory_id,
@@ -2146,7 +2180,10 @@ impl<'a> WasmEmitter<'a> {
                     builder.binop(walrus::ir::BinaryOp::I64And);
                     builder.global_set(Self::get_reg(reg_globals, dest));
                 }
-                _ => {}
+                _ => {
+                    // NOT ERASE
+                    panic!("Unsupported operand for AND instruction: {:?}", inst.operands[2]);
+                }
             }
         }
     }
@@ -2314,7 +2351,10 @@ impl<'a> WasmEmitter<'a> {
                     builder.binop(walrus::ir::BinaryOp::I64Xor);
                     builder.global_set(Self::get_reg(reg_globals, dest));
                 }
-                _ => {}
+                _ => {
+                    // NOT ERASE
+                    panic!("Unsupported operand for EOR instruction: {:?}", inst.operands[2]);
+                }
             }
         }
     }
@@ -2381,7 +2421,10 @@ impl<'a> WasmEmitter<'a> {
                     builder.binop(walrus::ir::BinaryOp::I64And);
                     builder.global_set(Self::get_reg(reg_globals, dest));
                 }
-                _ => {}
+                _ => {
+                    // NOT ERASE
+                    panic!("Unsupported operand for BIC instruction: {:?}", inst.operands[2]);
+                }
             }
         }
     }
@@ -2448,7 +2491,10 @@ impl<'a> WasmEmitter<'a> {
                     builder.binop(walrus::ir::BinaryOp::I64Or);
                     builder.global_set(Self::get_reg(reg_globals, dest));
                 }
-                _ => {}
+                _ => {
+                    // NOT ERASE
+                    panic!("Unsupported operand for ORN instruction: {:?}", inst.operands[2]);
+                }
             }
         }
     }
@@ -2516,7 +2562,10 @@ impl<'a> WasmEmitter<'a> {
 
                     builder.global_set(Self::get_reg(reg_globals, dest));
                 }
-                _ => {}
+                _ => {
+                    // NOT ERASE
+                    panic!("Unsupported operand for EON instruction: {:?}", inst.operands[2]);
+                }
             }
         }
     }
