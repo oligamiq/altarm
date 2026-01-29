@@ -9,6 +9,14 @@ use crate::ControlFlowGraph;
 use super::super::WasmEmitter;
 
 impl<'a> WasmEmitter<'a> {
+    /// Emits Wasm code for the AArch64 `ANDS` (logical AND with flags) instruction.
+    ///
+    /// Updates destination register and sets NZ flags (Zero/Negative) using result.
+    /// # Arguments
+    /// * `builder` - Wasm instruction builder.
+    /// * `inst` - ARM instruction.
+    /// * `reg_globals`, `flag_globals` - Register and flag globals.
+    /// * `scratch_i64` - Scratch locals for result.
     pub fn emit_ands(
         builder: &mut InstrSeqBuilder,
         inst: &yaxpeax_arm::armv8::a64::Instruction,

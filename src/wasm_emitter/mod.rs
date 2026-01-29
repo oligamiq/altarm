@@ -29,6 +29,18 @@ pub struct WasmEmitter<'a> {
 }
 
 impl<'a> WasmEmitter<'a> {
+    /// Constructs a new `WasmEmitter` instance for translating AArch64 control flow into WebAssembly.
+    ///
+    /// # Arguments
+    /// * `builder` - The Walrus `FunctionBuilder` to append instructions to.
+    /// * `cfg` - The control flow graph constructed for the source ARM code.
+    /// * `reg_globals` - Mapping of AArch64 general-purpose registers to Wasm globals.
+    /// * `flag_globals` - Mapping of NZCV flags to Wasm globals (in order: N, Z, C, V).
+    /// * `tpidr_el0_global` - Wasm global for Thread-ID register emulation.
+    /// * `vreg_globals` - Mapping of SIMD/vector registers (v0..v31) to globals.
+    /// * `memory_id` - Linear memory ID for load/store instructions.
+    /// * `dispatch_id` - Function ID for dispatcher (used in function calls/returns).
+    /// * `scratch_i64` - Scratch local variables for intermediate 64-bit computations.
     pub fn new(
         builder: &'a mut FunctionBuilder,
         cfg: &'a ControlFlowGraph,
@@ -54,6 +66,13 @@ impl<'a> WasmEmitter<'a> {
         }
     }
 
+    /// Emits Wasm code corresponding to the given structured control flow graph shape.
+    ///
+    /// This is the main entry point for lifting a relooper-shaped ARM block into the
+    /// Wasm function body. Handles top-level result logic (pushing x0 or 0).
+    ///
+    /// # Arguments
+    /// * `shape` - Root `ShapedBlock` (from relooper) representing the function's structured control flow.
     pub fn emit(&mut self, shape: &ShapedBlock<u64>) {
         let mut body = self.builder.func_body();
         Self::emit_recursive(
@@ -82,6 +101,23 @@ impl<'a> WasmEmitter<'a> {
     }
 
     // Static helper function that doesn't capture `self`
+    /// Recursively emits Wasm for all blocks in the relooper structured CFG.
+    ///
+    /// This static function is used internally to perform a depth-first traversal
+    /// converting each branch shape (Simple, Loop, Multiple) into Wasm constructs.
+    ///
+    /// # Arguments
+    /// * `builder` - The current Walrus instruction sequence builder.
+    /// * `shape` - Current structured block (Simple, Loop, Multiple).
+    /// * `cfg` - ControlFlowGraph structure for address/block lookups.
+    /// * `reg_globals` - ARM general-purpose register globals.
+    /// * `flag_globals` - NZCV flag globals.
+    /// * `tpidr_el0_global` - Global for Thread-ID register emulation.
+    /// * `vreg_globals` - SIMD/vector registers.
+    /// * `memory_id` - Wasm memory region.
+    /// * `dispatch_id` - Dispatcher function.
+    /// * `loop_map` - Mapping from Relooper loop IDs to Wasm block IDs for breaks/continues.
+    /// * `scratch_i64` - Scratch locals for intermediate computation.
     fn emit_recursive(
         builder: &mut InstrSeqBuilder,
         shape: &ShapedBlock<u64>,
@@ -480,6 +516,9 @@ impl<'a> WasmEmitter<'a> {
         }
     }
 
+    /// Emits Wasm code for the AArch64 `CSEL` (Conditional Select) instruction.
+    ///
+    /// Selects between two registers based on condition flags and updates the destination register.
     fn emit_csel(
         builder: &mut InstrSeqBuilder,
         inst: &yaxpeax_arm::armv8::a64::Instruction,
@@ -552,6 +591,9 @@ impl<'a> WasmEmitter<'a> {
         }
     }
 
+    /// Emits Wasm code for the AArch64 `CCMP` instruction (Conditional Compare).
+    ///
+    /// Performs a comparison or loads immediate flags depending on the evaluated condition.
     fn emit_ccmp(
         builder: &mut InstrSeqBuilder,
         inst: &yaxpeax_arm::armv8::a64::Instruction,
@@ -653,6 +695,12 @@ impl<'a> WasmEmitter<'a> {
         }
     }
 
+    /// Emits Wasm code for the AArch64 `ADDS` instruction,
+    /// performing addition and computing NZCV flags.
+    ///
+    /// # Notes
+    /// - Handles both register and immediate variants.
+    /// - Updates `dest` register and flag globals according to the result.
     fn emit_adds(
         builder: &mut InstrSeqBuilder,
         inst: &yaxpeax_arm::armv8::a64::Instruction,
@@ -935,14 +983,14 @@ impl<'a> WasmEmitter<'a> {
             // Get value to store (low 8 bits)
             builder.global_get(Self::get_reg(reg_globals, val_reg));
             builder.unop(walrus::ir::UnaryOp::I32WrapI64); // Wrap to i32 (walrus store expects i32 for value if < 64bit?)
-            // Wait, walrus store takes ValueType based on StoreKind.
-            // StoreKind::I32 { atomic } -> value stack I32
-            // StoreKind::I64 { atomic } -> value stack I64
-            // Store8 (I32 or I64?) -> Actually walrus uses StoreKind to define the memory operation size?
-            // No, StoreKind defines type on stack.
-            // For Store8, we usually use I32 on stack and specify 8-bit storage?
-            // Walrus `store` takes `kind` and `arg`.
-            // `StoreKind::I32_8` -> Store 8 bits from I32
+                                                           // Wait, walrus store takes ValueType based on StoreKind.
+                                                           // StoreKind::I32 { atomic } -> value stack I32
+                                                           // StoreKind::I64 { atomic } -> value stack I64
+                                                           // Store8 (I32 or I64?) -> Actually walrus uses StoreKind to define the memory operation size?
+                                                           // No, StoreKind defines type on stack.
+                                                           // For Store8, we usually use I32 on stack and specify 8-bit storage?
+                                                           // Walrus `store` takes `kind` and `arg`.
+                                                           // `StoreKind::I32_8` -> Store 8 bits from I32
 
             builder.store(
                 memory_id,
@@ -1108,6 +1156,11 @@ impl<'a> WasmEmitter<'a> {
         }
     }
 
+    /// Emits Wasm code for the AArch64 `STR` (Store Register) instruction.
+    ///
+    /// # Notes
+    /// - Handles various ARM64 store addressing modes (base+offset, pre/post-indexed).
+    /// - Emits stores from the register global to Wasm linear memory.
     fn emit_str(
         builder: &mut InstrSeqBuilder,
         inst: &yaxpeax_arm::armv8::a64::Instruction,
@@ -1165,6 +1218,11 @@ impl<'a> WasmEmitter<'a> {
         }
     }
 
+    /// Emits Wasm code for the AArch64 `LDR` (Load Register) instruction.
+    ///
+    /// # Notes
+    /// - Handles base+offset addressing and pre/post-indexed addressing forms.
+    /// - Emits loads from Wasm linear memory into the appropriate register global.
     fn emit_ldr(
         builder: &mut InstrSeqBuilder,
         inst: &yaxpeax_arm::armv8::a64::Instruction,
@@ -1222,6 +1280,11 @@ impl<'a> WasmEmitter<'a> {
         }
     }
 
+    /// Emits Wasm code for the AArch64 `AND` logical instruction (register or immediate forms).
+    ///
+    /// # Notes
+    /// - Handles various operand encodings (shifted register, immediate, etc.).
+    /// - May panic if the operand is not supported.
     fn emit_and(
         builder: &mut InstrSeqBuilder,
         inst: &yaxpeax_arm::armv8::a64::Instruction,
@@ -1312,6 +1375,10 @@ impl<'a> WasmEmitter<'a> {
         }
     }
 
+    /// Emits Wasm code for the AArch64 `ORR` logical instruction (bitwise OR operation).
+    ///
+    /// # Notes
+    /// - Handles register, shifted register, and immediate OR encodings.
     fn emit_orr(
         builder: &mut InstrSeqBuilder,
         inst: &yaxpeax_arm::armv8::a64::Instruction,

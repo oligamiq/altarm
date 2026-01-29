@@ -8,6 +8,13 @@ use crate::ControlFlowGraph;
 use super::WasmEmitter;
 
 impl<'a> WasmEmitter<'a> {
+    /// Emits Wasm instructions for a Relooper `MultipleBlock` (switch-like or multi-path).
+    ///
+    /// Translates each handled block by recursively emitting its content. `MultipleBlock`
+    /// is used for multiway branching and switch-case constructs in the structure CFG.
+    /// For most linear ARM code, this is rare; appears mainly for indirect/shared targets.
+    ///
+    /// # Arguments: (see `emit_simple` for meaning)
     pub fn emit_multiple(
         builder: &mut InstrSeqBuilder,
         multi: &MultipleBlock<u64>,

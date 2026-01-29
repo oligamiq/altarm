@@ -7,6 +7,30 @@ pub mod normal;
 pub mod simd;
 
 impl<'a> WasmEmitter<'a> {
+    /// Emits the Wasm instruction sequence corresponding to a given ARM AArch64 instruction.
+    ///
+    /// This is the top-level dispatcher for individually translating each ARM instruction (from yaxpeax's parsed form)
+    /// into one or more Wasm operations using the provided [`InstrSeqBuilder`]. Handles core instruction set, system
+    /// instructions, loads/stores, and SIMD/block operations for a single instruction. All register and global state
+    /// is passed as explicitly indexed globals or parameters.
+    ///
+    /// # Arguments
+    /// * `builder` - The Wasm instruction sequence builder to emit into
+    /// * `inst` - The parsed ARM instruction to translate
+    /// * `pc` - The program counter of the instruction (used e.g. for ADR/ADRP)
+    /// * `reg_globals` - All ARM general-purpose registers as Wasm globals (X0-X30, X31=ZR/SP)
+    /// * `flag_globals` - Processor flags (N, Z, C, V) as Wasm globals
+    /// * `tpidr_el0_global` - Special global for thread pointer register (TPIDR_EL0)
+    /// * `vreg_globals` - SIMD vector registers (if relevant for the instruction)
+    /// * `memory_id` - Wasm memory backing for all memory accesses
+    /// * `dispatch_id` - Wasm function to call for SVC/syscalls or fallback cases
+    /// * `scratch_i64` - List of scratch Wasm locals for use in building temporary values
+    ///
+    /// # Technical Details
+    /// - Dispatches by matching the instruction's `Opcode`.
+    /// - Some instructions (e.g. B, RET) are expected to be handled at the basic block/terminator level and not directly here.
+    /// - ARM-to-Wasm semantic mismatches (e.g. memory or system register behavior) should be documented in comments/handlers above.
+    /// - Unimplemented or unexpected instructions currently panic, and should be extended for full coverage.
     pub fn emit_instruction(
         builder: &mut InstrSeqBuilder,
         inst: &yaxpeax_arm::armv8::a64::Instruction,

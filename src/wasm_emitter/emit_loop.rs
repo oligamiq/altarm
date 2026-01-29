@@ -8,6 +8,14 @@ use crate::ControlFlowGraph;
 use super::WasmEmitter;
 
 impl<'a> WasmEmitter<'a> {
+    /// Emits Wasm code for a structured ARM loop block provided by relooper.
+    ///
+    /// - Registers this loop's relooper ID with a corresponding Wasm loop block,
+    ///   so that "continue" and "break" targeting within the loop is correct.
+    /// - Emits all inner control flow recursively within the loop body.
+    /// - Emits any chained ("next") blocks after the loop if present.
+    ///
+    /// # Arguments: (see `emit_simple` for meaning)
     pub fn emit_loop(
         builder: &mut InstrSeqBuilder,
         loop_block: &LoopBlock<u64>,

@@ -9,6 +9,20 @@ use crate::ControlFlowGraph;
 use super::WasmEmitter;
 
 impl<'a> WasmEmitter<'a> {
+    /// Emits Wasm instructions for a single "simple" relooper block.
+    ///
+    /// Iterates over all ARM instructions in the basic block, emitting corresponding Wasm.
+    /// Handles ARM terminator (branches, conditional branches, calls, returns) with direct or conditional translation.
+    ///
+    /// # Arguments
+    /// * `builder` - The Wasm instruction builder for this sequence.
+    /// * `block` - The structured simple block to translate.
+    /// * `cfg` - ARM control flow graph.
+    /// * `reg_globals`, `flag_globals`, `tpidr_el0_global`, `vreg_globals` - Register state globals for all ARM GPR/SIMD/flag/tpidr.
+    /// * `memory_id` - Wasm memory target.
+    /// * `dispatch_id` - Wasm dispatcher func ID.
+    /// * `loop_map` - For tracking structured loop continues/breaks.
+    /// * `scratch_i64` - Scratch locals for temporary values.
     pub fn emit_simple(
         builder: &mut InstrSeqBuilder,
         block: &SimpleBlock<u64>,

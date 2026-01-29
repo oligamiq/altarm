@@ -9,6 +9,13 @@ use crate::ControlFlowGraph;
 use super::super::WasmEmitter;
 
 impl<'a> WasmEmitter<'a> {
+    /// Emits Wasm code for the AArch64 `ADD` instruction.
+    ///
+    /// Performs register/immediate addition without setting status flags (no NZCV logic).
+    /// # Arguments
+    /// * `builder` - Wasm instruction builder.
+    /// * `inst` - ARM instruction.
+    /// * `reg_globals` - Register globals array.
     pub fn emit_add(builder: &mut InstrSeqBuilder, inst: &Instruction, reg_globals: &[GlobalId]) {
         let get_reg_idx = |op: &Operand| -> Option<usize> {
             match op {
@@ -90,6 +97,14 @@ impl<'a> WasmEmitter<'a> {
         }
     }
 
+    /// Emits Wasm code for the AArch64 `SUBS` instruction, subtracting values and computing NZCV flags.
+    ///
+    /// Sets results in dest register and NZCV flag globals.
+    /// # Arguments
+    /// * `builder` - Wasm instruction builder.
+    /// * `inst` - ARM instruction.
+    /// * `reg_globals`, `flag_globals` - Register and flag global arrays.
+    /// * `scratch_i64` - Scratch locals for (result, op1, op2).
     pub fn emit_subs(
         builder: &mut InstrSeqBuilder,
         inst: &yaxpeax_arm::armv8::a64::Instruction,
@@ -160,6 +175,13 @@ impl<'a> WasmEmitter<'a> {
         }
     }
 
+    /// Emits Wasm code for the AArch64 `SUB` instruction (no flags).
+    ///
+    /// Result is written to the destination register; does not alter NZCV flags.
+    /// # Arguments
+    /// * `builder` - Wasm instruction builder.
+    /// * `inst` - ARM instruction.
+    /// * `reg_globals` - Register globals array.
     pub fn emit_sub(
         builder: &mut InstrSeqBuilder,
         inst: &yaxpeax_arm::armv8::a64::Instruction,
