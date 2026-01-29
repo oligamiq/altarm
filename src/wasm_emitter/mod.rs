@@ -1,10 +1,16 @@
-use relooper::{BranchMode, LoopBlock, MultipleBlock, ShapedBlock, SimpleBlock};
+use relooper::{BranchMode, ShapedBlock, SimpleBlock};
 use std::collections::HashMap;
 use walrus::{FunctionBuilder, FunctionId, GlobalId, InstrSeqBuilder};
-use yaxpeax_arm::armv8::a64::{Opcode, Operand};
+use yaxpeax_arm::armv8::a64::Operand;
 
 use crate::ControlFlowGraph;
 use walrus::ir::InstrSeqId;
+
+pub mod emit_loop;
+pub mod emit_multiple;
+pub mod emit_simple;
+pub mod instrs;
+pub mod utils;
 
 pub struct WasmEmitter<'a> {
     builder: &'a mut FunctionBuilder,
@@ -132,452 +138,6 @@ impl<'a> WasmEmitter<'a> {
         }
     }
 
-    fn emit_simple(
-        builder: &mut InstrSeqBuilder,
-        block: &SimpleBlock<u64>,
-        cfg: &ControlFlowGraph,
-        reg_globals: &[GlobalId],
-        flag_globals: &[GlobalId],
-        tpidr_el0_global: GlobalId,
-        vreg_globals: &[GlobalId],
-        memory_id: walrus::MemoryId,
-        dispatch_id: FunctionId,
-        loop_map: &HashMap<u16, InstrSeqId>,
-        scratch_i64: &[walrus::LocalId],
-    ) {
-        if let Some(bb) = cfg.blocks.get(&block.label) {
-            // Calculate PC for each instruction. AArch64 instructions are 4 bytes.
-            let start_pc = block.label;
-
-            for (i, inst) in bb.instructions.iter().enumerate() {
-                let pc = start_pc + (i as u64 * 4);
-
-                // Special handling for B and RET to allow `emit_instruction` to handle them?
-                // `emit_instruction` currently handles RET but does nothing for B.
-                // We handle branching logic *after* the instruction loop based on `term`.
-                // However, `term` IS the last instruction in `bb.instructions` usually?
-                // Let's check `BasicBlock` construction in `Lifter`.
-                // Ah, `bb.terminator` is separate from `bb.instructions`.
-                // `bb.instructions` contains body, `bb.terminator` contains the branch/ret.
-
-                Self::emit_instruction(
-                    builder,
-                    inst,
-                    pc,
-                    reg_globals,
-                    flag_globals,
-                    tpidr_el0_global,
-                    vreg_globals,
-                    memory_id,
-                    dispatch_id,
-                    scratch_i64,
-                );
-            }
-
-            if let Some(term) = &bb.terminator {
-                match term.opcode {
-                    Opcode::B => {
-                        let offset_val = match &term.operands[0] {
-                            Operand::PCOffset(v) => Some(*v as i64),
-                            _ => None,
-                        };
-
-                        if let Some(offset) = offset_val {
-                            let term_pc = start_pc + (bb.instructions.len() as u64 * 4);
-                            let target_addr = (term_pc as i64 + offset) as u64;
-
-                            if let Some(mode) = block.branches.get(&target_addr) {
-                                Self::emit_branch_mode(builder, mode, loop_map);
-                            }
-                        }
-                    }
-                    Opcode::Bcc(cond) => {
-                        let offset_val = match &term.operands[0] {
-                            Operand::PCOffset(v) => Some(*v as i64),
-                            _ => None,
-                        };
-                        if let Some(offset) = offset_val {
-                            let term_pc = start_pc + (bb.instructions.len() as u64 * 4);
-                            let taken_addr = (term_pc as i64 + offset) as u64;
-                            let fallthrough_addr = term_pc + 4; // Instruction is 4 bytes
-
-                            Self::emit_conditional_terminator(
-                                builder,
-                                block,
-                                loop_map,
-                                taken_addr,
-                                fallthrough_addr,
-                                |b| Self::get_condition(b, cond, flag_globals),
-                            );
-                        }
-                    }
-                    Opcode::CBZ => {
-                        let get_reg_idx = |op: &Operand| -> Option<usize> {
-                            match op {
-                                Operand::Register(_, idx) => Some(*idx as usize),
-                                _ => None,
-                            }
-                        };
-                        let offset_val = match &term.operands[1] {
-                            Operand::PCOffset(v) => Some(*v as i64),
-                            _ => None,
-                        };
-
-                        if let (Some(reg), Some(offset)) =
-                            (get_reg_idx(&term.operands[0]), offset_val)
-                        {
-                            let term_pc = start_pc + (bb.instructions.len() as u64 * 4);
-                            let taken_addr = (term_pc as i64 + offset) as u64;
-                            let fallthrough_addr = term_pc + 4;
-
-                            Self::emit_conditional_terminator(
-                                builder,
-                                block,
-                                loop_map,
-                                taken_addr,
-                                fallthrough_addr,
-                                |b| {
-                                    b.global_get(Self::get_reg(reg_globals, reg));
-                                    b.i64_const(0);
-                                    b.binop(walrus::ir::BinaryOp::I64Eq); // Result is i32 (1 if zero)
-                                },
-                            );
-                        }
-                    }
-                    Opcode::CBNZ => {
-                        let get_reg_idx = |op: &Operand| -> Option<usize> {
-                            match op {
-                                Operand::Register(_, idx) => Some(*idx as usize),
-                                _ => None,
-                            }
-                        };
-                        let offset_val = match &term.operands[1] {
-                            Operand::PCOffset(v) => Some(*v as i64),
-                            _ => None,
-                        };
-
-                        if let (Some(reg), Some(offset)) =
-                            (get_reg_idx(&term.operands[0]), offset_val)
-                        {
-                            let term_pc = start_pc + (bb.instructions.len() as u64 * 4);
-                            let taken_addr = (term_pc as i64 + offset) as u64;
-                            let fallthrough_addr = term_pc + 4;
-
-                            Self::emit_conditional_terminator(
-                                builder,
-                                block,
-                                loop_map,
-                                taken_addr,
-                                fallthrough_addr,
-                                |b| {
-                                    b.global_get(Self::get_reg(reg_globals, reg));
-                                    b.i64_const(0);
-                                    b.binop(walrus::ir::BinaryOp::I64Ne); // Result is i32 (1 if not zero)
-                                },
-                            );
-                        }
-                    }
-                    Opcode::TBZ => {
-                        let get_reg_idx = |op: &Operand| -> Option<usize> {
-                            match op {
-                                Operand::Register(_, idx) => Some(*idx as usize),
-                                _ => None,
-                            }
-                        };
-                        let bit_val = match &term.operands[1] {
-                            Operand::Imm16(v) => Some(*v as u32), // Bit index
-                            Operand::Immediate(v) => Some(*v as u32),
-                            _ => None,
-                        };
-                        let offset_val = match &term.operands[2] {
-                            Operand::PCOffset(v) => Some(*v as i64),
-                            _ => None,
-                        };
-
-                        if let (Some(reg), Some(bit), Some(offset)) =
-                            (get_reg_idx(&term.operands[0]), bit_val, offset_val)
-                        {
-                            let term_pc = start_pc + (bb.instructions.len() as u64 * 4);
-                            let taken_addr = (term_pc as i64 + offset) as u64;
-                            let fallthrough_addr = term_pc + 4;
-
-                            Self::emit_conditional_terminator(
-                                builder,
-                                block,
-                                loop_map,
-                                taken_addr,
-                                fallthrough_addr,
-                                |b| {
-                                    b.global_get(Self::get_reg(reg_globals, reg));
-                                    b.i64_const(1 << bit);
-                                    b.binop(walrus::ir::BinaryOp::I64And);
-                                    b.i64_const(0);
-                                    b.binop(walrus::ir::BinaryOp::I64Eq); // 1 if bit is Zero
-                                },
-                            );
-                        }
-                    }
-                    Opcode::TBNZ => {
-                        let get_reg_idx = |op: &Operand| -> Option<usize> {
-                            match op {
-                                Operand::Register(_, idx) => Some(*idx as usize),
-                                _ => None,
-                            }
-                        };
-                        let bit_val = match &term.operands[1] {
-                            Operand::Imm16(v) => Some(*v as u32),
-                            Operand::Immediate(v) => Some(*v as u32),
-                            _ => None,
-                        };
-                        let offset_val = match &term.operands[2] {
-                            Operand::PCOffset(v) => Some(*v as i64),
-                            _ => None,
-                        };
-
-                        if let (Some(reg), Some(bit), Some(offset)) =
-                            (get_reg_idx(&term.operands[0]), bit_val, offset_val)
-                        {
-                            let term_pc = start_pc + (bb.instructions.len() as u64 * 4);
-                            let taken_addr = (term_pc as i64 + offset) as u64;
-                            let fallthrough_addr = term_pc + 4;
-
-                            Self::emit_conditional_terminator(
-                                builder,
-                                block,
-                                loop_map,
-                                taken_addr,
-                                fallthrough_addr,
-                                |b| {
-                                    b.global_get(Self::get_reg(reg_globals, reg));
-                                    b.i64_const(1 << bit);
-                                    b.binop(walrus::ir::BinaryOp::I64And);
-                                    b.i64_const(0);
-                                    b.binop(walrus::ir::BinaryOp::I64Ne); // 1 if bit is Not Zero
-                                },
-                            );
-                        }
-                    }
-                    Opcode::BL => {
-                        let offset_val = match &term.operands[0] {
-                            Operand::PCOffset(v) => Some(*v as i64),
-                            _ => None,
-                        };
-
-                        if let Some(offset) = offset_val {
-                            // BL <offset>
-                            // 1. Set X30 (LR) = PC + 4
-                            let term_pc = start_pc + (bb.instructions.len() as u64 * 4);
-                            let return_addr = term_pc + 4;
-                            builder.i64_const(return_addr as i64);
-                            builder.global_set(Self::get_reg(reg_globals, 30));
-
-                            // 2. Branch (handled by CFG/Relooper)
-                            let target_addr = (term_pc as i64 + offset) as u64;
-
-                            if let Some(mode) = block.branches.get(&target_addr) {
-                                Self::emit_branch_mode(builder, mode, loop_map);
-                            }
-                        }
-                    }
-                    Opcode::BR => {
-                        // BR <Xn>
-                        // Indirect branch. The Lifter should have resolved possible targets and added edges.
-                        // We rely on Relooper to handle the control flow transition if it's static.
-                        // If it's truly dynamic and unresolved, this will fail (fall off block).
-                        // For now, we assume Lifter did its job.
-                    }
-                    Opcode::BLR => {
-                        // BLR <Xn>
-                        // 1. Set X30 (LR) = PC + 4
-                        let term_pc = start_pc + (bb.instructions.len() as u64 * 4);
-                        let return_addr = term_pc + 4;
-                        builder.i64_const(return_addr as i64);
-                        builder.global_set(Self::get_reg(reg_globals, 30));
-
-                        // 2. Branch (Indirect, handled by CFG/Relooper)
-                    }
-                    Opcode::RET => {
-                        // RET [Xn] (default X30)
-                        // If this block has no successors in Relooper, it's a function return.
-                        // If it has successors, it's an internal return (CFG edge).
-
-                        // How do we check successors?
-                        // `block.next` is Option<ShapedBlock>.
-                        // `block.branches` is map of targets.
-                        // If both are empty/None, it's a terminal block.
-
-                        let is_terminal = block.next.is_none() && block.branches.is_empty();
-
-                        if is_terminal {
-                            builder.global_get(Self::get_reg(reg_globals, 0));
-                            builder.return_();
-                        } else {
-                            // Internal return.
-                            // Relooper should have generated the branch logic to the return site.
-                            // We just fall through to it.
-                        }
-                    }
-                    _ => {
-                        // NOT ERASE!!!
-                        panic!("Unhandled terminator opcode: {:?}", term.opcode);
-                    }
-                }
-            }
-        }
-
-        if let Some(immediate) = &block.immediate {
-            Self::emit_recursive(
-                builder,
-                immediate,
-                cfg,
-                reg_globals,
-                flag_globals,
-                tpidr_el0_global,
-                vreg_globals,
-                memory_id,
-                dispatch_id,
-                loop_map,
-                scratch_i64,
-            );
-        }
-
-        if let Some(next) = &block.next {
-            Self::emit_recursive(
-                builder,
-                next,
-                cfg,
-                reg_globals,
-                flag_globals,
-                tpidr_el0_global,
-                vreg_globals,
-                memory_id,
-                dispatch_id,
-                loop_map,
-                scratch_i64,
-            );
-        }
-    }
-
-    fn emit_loop(
-        builder: &mut InstrSeqBuilder,
-        loop_block: &LoopBlock<u64>,
-        cfg: &ControlFlowGraph,
-        reg_globals: &[GlobalId],
-        flag_globals: &[GlobalId],
-        tpidr_el0_global: GlobalId,
-        vreg_globals: &[GlobalId],
-        memory_id: walrus::MemoryId,
-        dispatch_id: FunctionId,
-        loop_map: &HashMap<u16, InstrSeqId>,
-        scratch_i64: &[walrus::LocalId],
-    ) {
-        let inner = &loop_block.inner;
-
-        // Create a Walrus loop.
-        // We need to register the loop ID in loop_map so inner blocks can branch to it.
-        // However, `relooper` doesn't give us explicit loop IDs we can easily map *before* entering.
-        // Wait, `LoopBlock` has `id: u16`. That's what `BranchMode::LoopContinue(id)` refers to.
-
-        // Walrus loop API: builder.loop_(|loop_builder| { ... })
-        // We need to capture the loop's block ID.
-
-        builder.loop_(None, |loop_builder| {
-            let loop_id = loop_builder.id();
-            let mut new_loop_map = loop_map.clone();
-            // Walrus `loop_` creates a block that you can `br` to (which acts as continue).
-            // So we map relooper `loop_block.loop_id` -> Walrus `loop_id`.
-            new_loop_map.insert(loop_block.loop_id, loop_id);
-
-            Self::emit_recursive(
-                loop_builder,
-                inner,
-                cfg,
-                reg_globals,
-                flag_globals,
-                tpidr_el0_global,
-                vreg_globals,
-                memory_id,
-                dispatch_id,
-                &new_loop_map,
-                scratch_i64,
-            );
-        });
-
-        if let Some(next) = &loop_block.next {
-            Self::emit_recursive(
-                builder,
-                next,
-                cfg,
-                reg_globals,
-                flag_globals,
-                tpidr_el0_global,
-                vreg_globals,
-                memory_id,
-                dispatch_id,
-                loop_map,
-                scratch_i64,
-            );
-        }
-    }
-
-    fn emit_multiple(
-        builder: &mut InstrSeqBuilder,
-        multi: &MultipleBlock<u64>,
-        cfg: &ControlFlowGraph,
-        reg_globals: &[GlobalId],
-        flag_globals: &[GlobalId],
-        tpidr_el0_global: GlobalId,
-        vreg_globals: &[GlobalId],
-        memory_id: walrus::MemoryId,
-        dispatch_id: FunctionId,
-        loop_map: &HashMap<u16, InstrSeqId>,
-        scratch_i64: &[walrus::LocalId],
-    ) {
-        // Relooper 'Multiple' block usually corresponds to a switch or if-else chain.
-        // Since we don't have a switch variable here (Relooper structure implies control flow handles it),
-        // we just emit the handled blocks sequentially?
-        // No, `Multiple` means "one of these will be executed".
-        // But in our CFG reconstruction, we might just be emitting code blocks.
-        // Actually, for a proper 'Multiple' implementation, we might need `block` (br_table).
-        // But `relooper` crate documentation says `Multiple` handles "multiple entries".
-
-        // For now, let's just emit them. The `relooper` algorithm guarantees proper structure.
-        // Wait, `Multiple` block in `relooper-rs` might be simpler.
-        // "A Multiple block contains a list of HandledBlocks."
-        // "The runtime should execute the block that matches."
-        // But we don't have a "runtime" selector here unless we injected one.
-        //
-        // HOWEVER, since we are lifting machine code which has explicit branches (B, B.cond),
-        // the "Multiple" block might just be a container for targets of a branch?
-        //
-        // In basic blocks, we handle branching in `emit_simple` via `term`.
-        // If `relooper` grouped blocks into `Multiple`, it means they are targets.
-        //
-        // Let's assume for this MVP that simple sequential emission of `handled` is "safe enough"
-        // if the control flow within them is self-contained or they are just structurally grouped.
-        //
-        // REALITY CHECK: `relooper` produces `Multiple` for things like `switch`.
-        // If our CFG has no indirect branches (only direct B/B.cond), `Multiple` might not appear often
-        // or might just be a container.
-        //
-        // Let's iterate and emit.
-        for handled_block in &multi.handled {
-            Self::emit_recursive(
-                builder,
-                &handled_block.inner,
-                cfg,
-                reg_globals,
-                flag_globals,
-                tpidr_el0_global,
-                vreg_globals,
-                memory_id,
-                dispatch_id,
-                loop_map,
-                scratch_i64,
-            );
-        }
-    }
-
     fn emit_conditional_terminator<F>(
         builder: &mut InstrSeqBuilder,
         block: &SimpleBlock<u64>,
@@ -668,18 +228,6 @@ impl<'a> WasmEmitter<'a> {
                 // Other branch modes (e.g., Direct) are handled by Relooper structure.
                 // We don't need to emit anything here.
                 unreachable!("Unhandled BranchMode in emit_branch_mode: {mode:?}");
-            }
-        }
-    }
-
-    fn get_reg(reg_globals: &[GlobalId], idx: usize) -> GlobalId {
-        if idx < reg_globals.len() {
-            reg_globals[idx]
-        } else {
-            if idx == 31 && reg_globals.len() > 31 {
-                reg_globals[31]
-            } else {
-                panic!("Register index out of bounds: {}", idx);
             }
         }
     }
@@ -1096,138 +644,6 @@ impl<'a> WasmEmitter<'a> {
         }
     }
 
-    fn emit_instruction(
-        builder: &mut InstrSeqBuilder,
-        inst: &yaxpeax_arm::armv8::a64::Instruction,
-        pc: u64,
-        reg_globals: &[GlobalId],
-        flag_globals: &[GlobalId],
-        tpidr_el0_global: GlobalId,
-        vreg_globals: &[GlobalId],
-        memory_id: walrus::MemoryId,
-        dispatch_id: FunctionId,
-        scratch_i64: &[walrus::LocalId],
-    ) {
-        match inst.opcode {
-            // Opcode::NOP is not exposed by yaxpeax directly? NOP is HINT 0.
-            // But usually it has an alias.
-            // Let's remove NOP and let it fall through to _ => if it's not found,
-            // OR check HINT 0 if it decodes as HINT.
-            // Actually, `yaxpeax-arm` 0.0.4 usually has NOP.
-            // But if the compiler says no, it says no.
-            // Let's try removing it.
-            Opcode::MRS => Self::emit_mrs(builder, inst, reg_globals, tpidr_el0_global),
-            Opcode::MSR => Self::emit_msr(builder, inst, reg_globals, tpidr_el0_global),
-            Opcode::SVC => {
-                builder.call(dispatch_id);
-            }
-            Opcode::HINT => {
-                // HINT (YIELD, WFE, WFI, SEV, SEVL, etc.) - Treat as NOP
-            }
-            Opcode::CLREX => {
-                // Clear Exclusive Monitor - Treat as NOP in single-threaded
-            }
-            Opcode::BRK => {
-                // Breakpoint - Trap
-                builder.unreachable();
-            }
-            Opcode::LDAXR | Opcode::LDXR => {
-                // Load Acquire/Exclusive Register.
-                // Treat as normal LDR.
-                // LDAXR <Wt>, [<Xn|SP>]
-                Self::emit_ldaxr(builder, inst, reg_globals, memory_id);
-            }
-            Opcode::STXR => Self::emit_stxr(builder, inst, reg_globals, memory_id),
-
-            Opcode::SUBS => Self::emit_subs(builder, inst, reg_globals, flag_globals, scratch_i64),
-            Opcode::ADDS => Self::emit_adds(builder, inst, reg_globals, flag_globals, scratch_i64),
-            Opcode::ANDS => Self::emit_ands(builder, inst, reg_globals, flag_globals, scratch_i64),
-            Opcode::ADD => Self::emit_add(builder, inst, reg_globals),
-            Opcode::SUB => Self::emit_sub(builder, inst, reg_globals),
-            Opcode::AND => Self::emit_and(builder, inst, reg_globals),
-            Opcode::ORR => Self::emit_orr(builder, inst, reg_globals),
-            Opcode::MOVZ => Self::emit_movz(builder, inst, reg_globals),
-            Opcode::MOVK => Self::emit_movk(builder, inst, reg_globals),
-            Opcode::ADRP => Self::emit_adrp(builder, inst, pc, reg_globals),
-            Opcode::ADR => Self::emit_adr(builder, inst, pc, reg_globals),
-            Opcode::STR => Self::emit_str(builder, inst, reg_globals, memory_id),
-            Opcode::LDR => Self::emit_ldr(builder, inst, reg_globals, memory_id),
-            Opcode::STRB => Self::emit_strb(builder, inst, reg_globals, memory_id),
-            Opcode::LDRB => Self::emit_ldrb(builder, inst, reg_globals, memory_id),
-            Opcode::STP => Self::emit_stp(builder, inst, reg_globals, memory_id),
-            Opcode::LDP => Self::emit_ldp(builder, inst, reg_globals, memory_id, scratch_i64),
-            Opcode::MOVN => Self::emit_movn(builder, inst, reg_globals),
-            Opcode::LDUR => Self::emit_ldur(builder, inst, reg_globals, memory_id),
-            Opcode::STURB => Self::emit_sturb(builder, inst, reg_globals, memory_id),
-            Opcode::UBFM => Self::emit_ubfm(builder, inst, reg_globals),
-            Opcode::EOR => Self::emit_eor(builder, inst, reg_globals),
-            Opcode::BIC => Self::emit_bic(builder, inst, reg_globals),
-            Opcode::ORN => Self::emit_orn(builder, inst, reg_globals),
-            Opcode::EON => Self::emit_eon(builder, inst, reg_globals),
-            Opcode::CSEL => Self::emit_csel(builder, inst, reg_globals, flag_globals),
-            Opcode::CSNEG => Self::emit_csneg(builder, inst, reg_globals, flag_globals),
-            Opcode::CCMP => Self::emit_ccmp(builder, inst, reg_globals, flag_globals, scratch_i64),
-            Opcode::CMHS => Self::emit_cmhs(builder, inst, vreg_globals),
-            Opcode::DUP => Self::emit_dup(builder, inst, reg_globals, vreg_globals),
-            Opcode::XTN => Self::emit_xtn(builder, inst, vreg_globals),
-            Opcode::UZP1 => Self::emit_uzp1(builder, inst, vreg_globals),
-            Opcode::UMOV => Self::emit_umov(builder, inst, reg_globals, vreg_globals),
-            Opcode::RET => {
-                // RET [Xn] (default X30)
-                // If this block has no successors in Relooper, it's a function return.
-                // If it has successors, it's an internal return (CFG edge).
-
-                // How do we check successors?
-                // `block.next` is Option<ShapedBlock>.
-                // `block.branches` is map of targets.
-                // If both are empty/None, it's a terminal block.
-
-                // In emit_simple, we don't have direct access to 'block' structural info easily
-                // inside emit_instruction without passing it down, but emit_simple handles logic.
-                // However, the `emit_instruction` loop usually processes instructions sequentially.
-                // If RET is encountered, it should be the terminator.
-                //
-                // The `emit_simple` function handles the terminator logic *after* the loop for
-                // B, B.cond, etc.
-                // But RET is an instruction in the block?
-                // Yes, `bb.terminator` handles it.
-                //
-                // Wait, in `emit_simple` (lines 399-419), there IS logic for Opcode::RET
-                // inside the `term` match block.
-                //
-                // Does `emit_instruction` ALSO see the RET?
-                // `bb.instructions` contains the body. `bb.terminator` contains the final branch/ret.
-                // If RET is in `terminator`, it WON'T be in `instructions`.
-                // So `emit_instruction` will NOT see RET usually.
-                //
-                // But just in case it is in instructions (e.g. some lifters duplicate it),
-                // we can handle it or ignore it.
-                //
-                // If `emit_instruction` is called for RET, it means it was in the instruction list.
-                // Let's just do a return here to be safe, or leave it to the terminator logic?
-                // If we return here, we might miss `emit_simple`'s cleanup or fallthrough logic?
-                //
-                // Actually, the previous code had logic for RET in `emit_simple`'s terminator match.
-                // It seems `emit_instruction` (line 1172 in original) didn't have RET?
-                // No, the original file had `emit_instruction` ending at line 1172 with CSNEG.
-                //
-                // The block I'm editing (match inst.opcode) ends around line 1172.
-                //
-                // Let's just finish the match block correctly.
-            }
-            Opcode::B => {
-                unreachable!("B should be handled in emit_simple after instruction emission");
-            }
-            // Opcode::MOVI => {
-            //     MOVI implementation above
-            // }
-            _ => {
-                // NOT ERASE!!!
-                panic!("Unimplemented instruction: {:?}", inst);
-            }
-        }
-    }
-
     #[allow(dead_code)]
     fn get_reg_idx_opt(op: &Operand) -> Option<usize> {
         match op {
@@ -1293,281 +709,6 @@ impl<'a> WasmEmitter<'a> {
                 scratch_i64[1], // op2
                 false,          // is_sub = false
             );
-        }
-    }
-
-    fn emit_subs(
-        builder: &mut InstrSeqBuilder,
-        inst: &yaxpeax_arm::armv8::a64::Instruction,
-        reg_globals: &[GlobalId],
-        flag_globals: &[GlobalId],
-        scratch_i64: &[walrus::LocalId],
-    ) {
-        let get_reg_idx = |op: &Operand| -> Option<usize> {
-            match op {
-                Operand::Register(_, idx) => Some(*idx as usize),
-                Operand::RegisterOrSP(_, idx) => Some(*idx as usize),
-                _ => None,
-            }
-        };
-
-        if let (Some(dest), Some(src1)) = (
-            get_reg_idx(&inst.operands[0]),
-            get_reg_idx(&inst.operands[1]),
-        ) {
-            // Load op1
-            builder.global_get(Self::get_reg(reg_globals, src1));
-            builder.local_tee(scratch_i64[0]); // Save op1
-
-            // Load op2
-            match &inst.operands[2] {
-                Operand::Register(_, src2) | Operand::RegisterOrSP(_, src2) => {
-                    builder.global_get(Self::get_reg(reg_globals, *src2 as usize));
-                }
-                Operand::Immediate(val) => {
-                    builder.i64_const(*val as i64);
-                }
-                Operand::Imm64(val) => {
-                    builder.i64_const(*val as i64);
-                }
-                _ => {
-                    builder.i64_const(0);
-                }
-            }
-
-            builder.local_tee(scratch_i64[1]); // Save op2
-
-            // Do Sub
-            builder.binop(walrus::ir::BinaryOp::I64Sub);
-            builder.local_tee(scratch_i64[2]); // Save result
-
-            // Check if dest is ZR (31). In some contexts, SUBS to ZR is CMP.
-            // But here get_reg(31) maps to SP global usually, or we should handle ZR specifically?
-            // In our `get_reg`, 31 is SP. But for arithmetic, 31 is ZR.
-            // Our `get_reg` needs to know if we want SP or ZR.
-            // This is a known issue in `altarm` currently: x31 usage is ambiguous in `get_reg`.
-            // However, `SUBS xzr, x0, x1` is valid.
-            // If dest is 31, we should probably discard the result (if it's ZR).
-            // But since `get_reg` returns a global, writing to it updates SP if it's SP.
-            // Let's assume for now we write to the global.
-            // Todo: Fix ZR vs SP handling globally.
-
-            builder.global_set(Self::get_reg(reg_globals, dest));
-
-            // Set Flags
-            Self::set_nzcv(
-                builder,
-                flag_globals,
-                scratch_i64[2], // result
-                scratch_i64[0], // op1
-                scratch_i64[1], // op2
-                true,           // is_sub = true
-            );
-        }
-    }
-
-    fn emit_ands(
-        builder: &mut InstrSeqBuilder,
-        inst: &yaxpeax_arm::armv8::a64::Instruction,
-        reg_globals: &[GlobalId],
-        flag_globals: &[GlobalId],
-        scratch_i64: &[walrus::LocalId],
-    ) {
-        let get_reg_idx = |op: &Operand| -> Option<usize> {
-            match op {
-                Operand::Register(_, idx) => Some(*idx as usize),
-                _ => None,
-            }
-        };
-
-        if let (Some(dest), Some(src1)) = (
-            get_reg_idx(&inst.operands[0]),
-            get_reg_idx(&inst.operands[1]),
-        ) {
-            builder.global_get(Self::get_reg(reg_globals, src1));
-
-            match &inst.operands[2] {
-                Operand::Register(_, src2) => {
-                    builder.global_get(Self::get_reg(reg_globals, *src2 as usize));
-                }
-                Operand::Immediate(val) => {
-                    builder.i64_const(*val as i64);
-                }
-                Operand::Imm64(val) => {
-                    builder.i64_const(*val as i64);
-                }
-                _ => {
-                    builder.i64_const(0);
-                }
-            }
-
-            builder.binop(walrus::ir::BinaryOp::I64And);
-            builder.local_tee(scratch_i64[0]); // Save result
-            builder.global_set(Self::get_reg(reg_globals, dest));
-
-            Self::set_nz_logical(builder, flag_globals, scratch_i64[0]);
-        }
-    }
-
-    fn emit_add(
-        builder: &mut InstrSeqBuilder,
-        inst: &yaxpeax_arm::armv8::a64::Instruction,
-        reg_globals: &[GlobalId],
-    ) {
-        let get_reg_idx = |op: &Operand| -> Option<usize> {
-            match op {
-                Operand::Register(_, idx) => Some(*idx as usize),
-                Operand::RegisterOrSP(_, idx) => Some(*idx as usize),
-                _ => None,
-            }
-        };
-
-        if let (Some(dest), Some(src1)) = (
-            get_reg_idx(&inst.operands[0]),
-            get_reg_idx(&inst.operands[1]),
-        ) {
-            match &inst.operands[2] {
-                Operand::Register(_, src2) | Operand::RegisterOrSP(_, src2) => {
-                    builder.global_get(Self::get_reg(reg_globals, src1));
-                    builder.global_get(Self::get_reg(reg_globals, *src2 as usize));
-                    builder.binop(walrus::ir::BinaryOp::I64Add);
-                    builder.global_set(Self::get_reg(reg_globals, dest));
-                }
-                Operand::RegShift(style, shift_amt, _, src2) => {
-                    builder.global_get(Self::get_reg(reg_globals, src1));
-                    builder.global_get(Self::get_reg(reg_globals, *src2 as usize));
-
-                    // First, perform shift on src2
-                    if *shift_amt > 0 {
-                        builder.i64_const(*shift_amt as i64);
-                        match style {
-                            yaxpeax_arm::armv8::a64::ShiftStyle::LSL => {
-                                builder.binop(walrus::ir::BinaryOp::I64Shl);
-                            }
-                            yaxpeax_arm::armv8::a64::ShiftStyle::LSR => {
-                                builder.binop(walrus::ir::BinaryOp::I64ShrU);
-                            }
-                            yaxpeax_arm::armv8::a64::ShiftStyle::ASR => {
-                                builder.binop(walrus::ir::BinaryOp::I64ShrS);
-                            }
-                            yaxpeax_arm::armv8::a64::ShiftStyle::ROR => {
-                                builder.binop(walrus::ir::BinaryOp::I64Rotr);
-                            }
-                            _ => unimplemented!("Shift style {:?} not yet supported", style),
-                        }
-                    }
-
-                    // Then add
-                    builder.binop(walrus::ir::BinaryOp::I64Add);
-                    builder.global_set(Self::get_reg(reg_globals, dest));
-                }
-                Operand::ImmShift(val, shift) => {
-                    builder.global_get(Self::get_reg(reg_globals, src1));
-                    builder.i64_const(*val as i64);
-                    if *shift > 0 {
-                        builder.i64_const(*shift as i64);
-                        builder.binop(walrus::ir::BinaryOp::I64Shl);
-                    }
-                    builder.binop(walrus::ir::BinaryOp::I64Add);
-                    builder.global_set(Self::get_reg(reg_globals, dest));
-                }
-                Operand::Immediate(val) => {
-                    builder.global_get(Self::get_reg(reg_globals, src1));
-                    builder.i64_const(*val as i64);
-                    builder.binop(walrus::ir::BinaryOp::I64Add);
-                    builder.global_set(Self::get_reg(reg_globals, dest));
-                }
-                Operand::Imm64(val) => {
-                    builder.global_get(Self::get_reg(reg_globals, src1));
-                    builder.i64_const(*val as i64);
-                    builder.binop(walrus::ir::BinaryOp::I64Add);
-                    builder.global_set(Self::get_reg(reg_globals, dest));
-                }
-                _ => {
-                    // NOT ERASE
-                    panic!("Unsupported operand for ADD instruction: {:?}", inst.operands[2]);
-                }
-            }
-        }
-    }
-
-    fn emit_sub(
-        builder: &mut InstrSeqBuilder,
-        inst: &yaxpeax_arm::armv8::a64::Instruction,
-        reg_globals: &[GlobalId],
-    ) {
-        let get_reg_idx = |op: &Operand| -> Option<usize> {
-            match op {
-                Operand::Register(_, idx) => Some(*idx as usize),
-                Operand::RegisterOrSP(_, idx) => Some(*idx as usize),
-                _ => None,
-            }
-        };
-
-        if let (Some(dest), Some(src1)) = (
-            get_reg_idx(&inst.operands[0]),
-            get_reg_idx(&inst.operands[1]),
-        ) {
-            match &inst.operands[2] {
-                Operand::Register(_, src2) | Operand::RegisterOrSP(_, src2) => {
-                    builder.global_get(Self::get_reg(reg_globals, src1));
-                    builder.global_get(Self::get_reg(reg_globals, *src2 as usize));
-                    builder.binop(walrus::ir::BinaryOp::I64Sub);
-                    builder.global_set(Self::get_reg(reg_globals, dest));
-                }
-                Operand::RegShift(style, shift_amt, _, src2) => {
-                    builder.global_get(Self::get_reg(reg_globals, src1));
-                    builder.global_get(Self::get_reg(reg_globals, *src2 as usize));
-
-                    if *shift_amt > 0 {
-                        builder.i64_const(*shift_amt as i64);
-                        match style {
-                            yaxpeax_arm::armv8::a64::ShiftStyle::LSL => {
-                                builder.binop(walrus::ir::BinaryOp::I64Shl);
-                            }
-                            yaxpeax_arm::armv8::a64::ShiftStyle::LSR => {
-                                builder.binop(walrus::ir::BinaryOp::I64ShrU);
-                            }
-                            yaxpeax_arm::armv8::a64::ShiftStyle::ASR => {
-                                builder.binop(walrus::ir::BinaryOp::I64ShrS);
-                            }
-                            yaxpeax_arm::armv8::a64::ShiftStyle::ROR => {
-                                builder.binop(walrus::ir::BinaryOp::I64Rotr);
-                            }
-                            _ => unimplemented!("Shift style {:?} not yet supported", style),
-                        }
-                    }
-
-                    builder.binop(walrus::ir::BinaryOp::I64Sub);
-                    builder.global_set(Self::get_reg(reg_globals, dest));
-                }
-                Operand::ImmShift(val, shift) => {
-                    builder.global_get(Self::get_reg(reg_globals, src1));
-                    builder.i64_const(*val as i64);
-                    if *shift > 0 {
-                        builder.i64_const(*shift as i64);
-                        builder.binop(walrus::ir::BinaryOp::I64Shl);
-                    }
-                    builder.binop(walrus::ir::BinaryOp::I64Sub);
-                    builder.global_set(Self::get_reg(reg_globals, dest));
-                }
-                Operand::Immediate(val) => {
-                    builder.global_get(Self::get_reg(reg_globals, src1));
-                    builder.i64_const(*val as i64);
-                    builder.binop(walrus::ir::BinaryOp::I64Sub);
-                    builder.global_set(Self::get_reg(reg_globals, dest));
-                }
-                Operand::Imm64(val) => {
-                    builder.global_get(Self::get_reg(reg_globals, src1));
-                    builder.i64_const(*val as i64);
-                    builder.binop(walrus::ir::BinaryOp::I64Sub);
-                    builder.global_set(Self::get_reg(reg_globals, dest));
-                }
-                _ => {
-                    // NOT ERASE
-                    panic!("Unsupported operand for SUB instruction: {:?}", inst.operands[2]);
-                }
-            }
         }
     }
 
@@ -1794,14 +935,14 @@ impl<'a> WasmEmitter<'a> {
             // Get value to store (low 8 bits)
             builder.global_get(Self::get_reg(reg_globals, val_reg));
             builder.unop(walrus::ir::UnaryOp::I32WrapI64); // Wrap to i32 (walrus store expects i32 for value if < 64bit?)
-                                                           // Wait, walrus store takes ValueType based on StoreKind.
-                                                           // StoreKind::I32 { atomic } -> value stack I32
-                                                           // StoreKind::I64 { atomic } -> value stack I64
-                                                           // Store8 (I32 or I64?) -> Actually walrus uses StoreKind to define the memory operation size?
-                                                           // No, StoreKind defines type on stack.
-                                                           // For Store8, we usually use I32 on stack and specify 8-bit storage?
-                                                           // Walrus `store` takes `kind` and `arg`.
-                                                           // `StoreKind::I32_8` -> Store 8 bits from I32
+            // Wait, walrus store takes ValueType based on StoreKind.
+            // StoreKind::I32 { atomic } -> value stack I32
+            // StoreKind::I64 { atomic } -> value stack I64
+            // Store8 (I32 or I64?) -> Actually walrus uses StoreKind to define the memory operation size?
+            // No, StoreKind defines type on stack.
+            // For Store8, we usually use I32 on stack and specify 8-bit storage?
+            // Walrus `store` takes `kind` and `arg`.
+            // `StoreKind::I32_8` -> Store 8 bits from I32
 
             builder.store(
                 memory_id,
@@ -2162,7 +1303,10 @@ impl<'a> WasmEmitter<'a> {
                 }
                 _ => {
                     // NOT ERASE
-                    panic!("Unsupported operand for AND instruction: {:?}", inst.operands[2]);
+                    panic!(
+                        "Unsupported operand for AND instruction: {:?}",
+                        inst.operands[2]
+                    );
                 }
             }
         }
@@ -2333,7 +1477,10 @@ impl<'a> WasmEmitter<'a> {
                 }
                 _ => {
                     // NOT ERASE
-                    panic!("Unsupported operand for EOR instruction: {:?}", inst.operands[2]);
+                    panic!(
+                        "Unsupported operand for EOR instruction: {:?}",
+                        inst.operands[2]
+                    );
                 }
             }
         }
@@ -2403,7 +1550,10 @@ impl<'a> WasmEmitter<'a> {
                 }
                 _ => {
                     // NOT ERASE
-                    panic!("Unsupported operand for BIC instruction: {:?}", inst.operands[2]);
+                    panic!(
+                        "Unsupported operand for BIC instruction: {:?}",
+                        inst.operands[2]
+                    );
                 }
             }
         }
@@ -2473,7 +1623,10 @@ impl<'a> WasmEmitter<'a> {
                 }
                 _ => {
                     // NOT ERASE
-                    panic!("Unsupported operand for ORN instruction: {:?}", inst.operands[2]);
+                    panic!(
+                        "Unsupported operand for ORN instruction: {:?}",
+                        inst.operands[2]
+                    );
                 }
             }
         }
@@ -2544,7 +1697,10 @@ impl<'a> WasmEmitter<'a> {
                 }
                 _ => {
                     // NOT ERASE
-                    panic!("Unsupported operand for EON instruction: {:?}", inst.operands[2]);
+                    panic!(
+                        "Unsupported operand for EON instruction: {:?}",
+                        inst.operands[2]
+                    );
                 }
             }
         }
