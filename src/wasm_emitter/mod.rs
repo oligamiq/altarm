@@ -29,6 +29,11 @@ pub struct WasmEmitter<'a> {
 }
 
 impl<'a> WasmEmitter<'a> {
+    pub const FLAG_N: usize = 0;
+    pub const FLAG_Z: usize = 1;
+    pub const FLAG_C: usize = 2;
+    pub const FLAG_V: usize = 3;
+
     /// Constructs a new `WasmEmitter` instance for translating AArch64 control flow into WebAssembly.
     ///
     /// # Arguments
@@ -702,7 +707,6 @@ impl<'a> WasmEmitter<'a> {
     /// - Handles both register and immediate variants.
     /// - Updates `dest` register and flag globals according to the result.
 
-
     fn emit_movz(
         builder: &mut InstrSeqBuilder,
         inst: &yaxpeax_arm::armv8::a64::Instruction,
@@ -926,14 +930,14 @@ impl<'a> WasmEmitter<'a> {
             // Get value to store (low 8 bits)
             builder.global_get(Self::get_reg(reg_globals, val_reg));
             builder.unop(walrus::ir::UnaryOp::I32WrapI64); // Wrap to i32 (walrus store expects i32 for value if < 64bit?)
-                                                           // Wait, walrus store takes ValueType based on StoreKind.
-                                                           // StoreKind::I32 { atomic } -> value stack I32
-                                                           // StoreKind::I64 { atomic } -> value stack I64
-                                                           // Store8 (I32 or I64?) -> Actually walrus uses StoreKind to define the memory operation size?
-                                                           // No, StoreKind defines type on stack.
-                                                           // For Store8, we usually use I32 on stack and specify 8-bit storage?
-                                                           // Walrus `store` takes `kind` and `arg`.
-                                                           // `StoreKind::I32_8` -> Store 8 bits from I32
+            // Wait, walrus store takes ValueType based on StoreKind.
+            // StoreKind::I32 { atomic } -> value stack I32
+            // StoreKind::I64 { atomic } -> value stack I64
+            // Store8 (I32 or I64?) -> Actually walrus uses StoreKind to define the memory operation size?
+            // No, StoreKind defines type on stack.
+            // For Store8, we usually use I32 on stack and specify 8-bit storage?
+            // Walrus `store` takes `kind` and `arg`.
+            // `StoreKind::I32_8` -> Store 8 bits from I32
 
             builder.store(
                 memory_id,
