@@ -2,6 +2,8 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
+pub mod arith;
+
 fn run_end_to_end_test(test_name: &str, zig_source_name: &str, expected_result: &str) {
     let project_root = Path::new(".").canonicalize().unwrap();
     let zig_exe = "zig";
