@@ -1,7 +1,4 @@
-use altarm::cfg::{BasicBlock, ControlFlowGraph};
 use altarm::lifter::Lifter;
-use std::collections::HashSet;
-use yaxpeax_arm::armv8::a64::Opcode;
 
 #[test]
 fn test_lifter_simple_branch() {

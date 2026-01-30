@@ -19,3 +19,7 @@ anyhow = "1.0"
 wasmi = { version = "1.0.7", features = ["simd"] }
 wasmi_wasi = "1.0.7"
 relooper = "0.1.0"
+
+[dev-dependencies]
+assert_cmd = "2.1.2"
+strum = { version = "0.24", features = ["derive"] }

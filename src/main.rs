@@ -186,7 +186,7 @@ fn main() -> Result<()> {
     b.if_else(
         None,
         |then| {
-            then.global_get(get_reg(0)); // x0
+            then.global_get(get_reg(0)); // x0 (exit code)
             then.unop(walrus::ir::UnaryOp::I32WrapI64);
             then.call(proc_exit_id);
             then.unreachable();
