@@ -301,6 +301,27 @@ impl<'a> WasmEmitter<'a> {
             Operand::Register(_, src2) | Operand::RegisterOrSP(_, src2) => {
                 builder.global_get(Self::get_reg(reg_globals, *src2 as usize));
             }
+            Operand::RegShift(style, shift_amt, _, src2) => {
+                builder.global_get(Self::get_reg(reg_globals, *src2 as usize));
+                if *shift_amt > 0 {
+                    builder.i64_const(*shift_amt as i64);
+                    match style {
+                        yaxpeax_arm::armv8::a64::ShiftStyle::LSL => {
+                            builder.binop(walrus::ir::BinaryOp::I64Shl)
+                        }
+                        yaxpeax_arm::armv8::a64::ShiftStyle::LSR => {
+                            builder.binop(walrus::ir::BinaryOp::I64ShrU)
+                        }
+                        yaxpeax_arm::armv8::a64::ShiftStyle::ASR => {
+                            builder.binop(walrus::ir::BinaryOp::I64ShrS)
+                        }
+                        yaxpeax_arm::armv8::a64::ShiftStyle::ROR => {
+                            builder.binop(walrus::ir::BinaryOp::I64Rotr)
+                        }
+                        _ => unimplemented!("Shift style {:?} not yet supported", style),
+                    };
+                }
+            }
             Operand::Immediate(val) => {
                 // AArch64 即値は論理的には u64 として扱う
                 builder.i64_const(*val as i64);
