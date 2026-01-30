@@ -3,71 +3,34 @@ use std::collections::HashMap;
 use walrus::{FunctionBuilder, FunctionId, GlobalId, InstrSeqBuilder};
 use yaxpeax_arm::armv8::a64::Operand;
 
-use crate::ControlFlowGraph;
+use crate::{ControlFlowGraph, wasm_emitter::cpu_utils::SimulationCtx};
 use walrus::ir::InstrSeqId;
 
+pub mod cpu_utils;
 pub mod emit_loop;
 pub mod emit_multiple;
 pub mod emit_simple;
 pub mod instrs;
-pub mod utils;
+pub mod opcode_utils;
+pub mod wasi_imports;
 
-pub struct WasmEmitter<'a> {
-    builder: &'a mut FunctionBuilder,
+pub struct WasmEmitter<'a, 'b> {
     cfg: &'a ControlFlowGraph,
-    reg_globals: &'a [GlobalId],
-    flag_globals: &'a [GlobalId], // N, Z, C, V
-    tpidr_el0_global: GlobalId,
-    vreg_globals: &'a [GlobalId], // v0..v31
-    memory_id: walrus::MemoryId,
-    dispatch_id: FunctionId,
     // Map Relooper LoopId (u16) to Walrus InstrSeqId (for loop continues)
     loop_map: HashMap<u16, InstrSeqId>,
-
-    // Scratch locals for flag calculation
-    scratch_i64: Vec<walrus::LocalId>,
+    ctx: SimulationCtx<'b>,
 }
 
-impl<'a> WasmEmitter<'a> {
-    pub const FLAG_N: usize = 0;
-    pub const FLAG_Z: usize = 1;
-    pub const FLAG_C: usize = 2;
-    pub const FLAG_V: usize = 3;
-
+impl<'a, 'b> WasmEmitter<'a, 'b> {
     /// Constructs a new `WasmEmitter` instance for translating AArch64 control flow into WebAssembly.
-    ///
-    /// # Arguments
-    /// * `builder` - The Walrus `FunctionBuilder` to append instructions to.
-    /// * `cfg` - The control flow graph constructed for the source ARM code.
-    /// * `reg_globals` - Mapping of AArch64 general-purpose registers to Wasm globals.
-    /// * `flag_globals` - Mapping of NZCV flags to Wasm globals (in order: N, Z, C, V).
-    /// * `tpidr_el0_global` - Wasm global for Thread-ID register emulation.
-    /// * `vreg_globals` - Mapping of SIMD/vector registers (v0..v31) to globals.
-    /// * `memory_id` - Linear memory ID for load/store instructions.
-    /// * `dispatch_id` - Function ID for dispatcher (used in function calls/returns).
-    /// * `scratch_i64` - Scratch local variables for intermediate 64-bit computations.
     pub fn new(
-        builder: &'a mut FunctionBuilder,
         cfg: &'a ControlFlowGraph,
-        reg_globals: &'a [GlobalId],
-        flag_globals: &'a [GlobalId],
-        tpidr_el0_global: GlobalId,
-        vreg_globals: &'a [GlobalId],
-        memory_id: walrus::MemoryId,
-        dispatch_id: FunctionId,
-        scratch_i64: Vec<walrus::LocalId>,
+        ctx: SimulationCtx<'b>,
     ) -> Self {
         Self {
-            builder,
             cfg,
-            reg_globals,
-            flag_globals,
-            tpidr_el0_global,
-            vreg_globals,
-            memory_id,
-            dispatch_id,
             loop_map: HashMap::new(),
-            scratch_i64,
+            ctx,
         }
     }
 
@@ -79,7 +42,7 @@ impl<'a> WasmEmitter<'a> {
     /// # Arguments
     /// * `shape` - Root `ShapedBlock` (from relooper) representing the function's structured control flow.
     pub fn emit(&mut self, shape: &ShapedBlock<u64>) {
-        let mut body = self.builder.func_body();
+        let mut body = self.ctx.builder.func_body();
         Self::emit_recursive(
             &mut body,
             shape,
@@ -93,16 +56,6 @@ impl<'a> WasmEmitter<'a> {
             &self.loop_map,
             &self.scratch_i64,
         );
-
-        // Fallback: If the control flow finishes without an explicit return,
-        // we must satisfy the signature () -> i64.
-        // We push x0 (return value register).
-        // This handles cases where the CFG "falls off" the end.
-        if !self.reg_globals.is_empty() {
-            body.global_get(self.reg_globals[0]);
-        } else {
-            body.i64_const(0);
-        }
     }
 
     // Static helper function that doesn't capture `self`
@@ -124,17 +77,8 @@ impl<'a> WasmEmitter<'a> {
     /// * `loop_map` - Mapping from Relooper loop IDs to Wasm block IDs for breaks/continues.
     /// * `scratch_i64` - Scratch locals for intermediate computation.
     fn emit_recursive(
-        builder: &mut InstrSeqBuilder,
-        shape: &ShapedBlock<u64>,
-        cfg: &ControlFlowGraph,
-        reg_globals: &[GlobalId],
-        flag_globals: &[GlobalId],
-        tpidr_el0_global: GlobalId,
-        vreg_globals: &[GlobalId],
-        memory_id: walrus::MemoryId,
-        dispatch_id: FunctionId,
-        loop_map: &HashMap<u16, InstrSeqId>,
-        scratch_i64: &[walrus::LocalId],
+        &mut self,
+        shape: &ShapedBlock<u64>
     ) {
         match shape {
             ShapedBlock::Simple(block) => Self::emit_simple(
@@ -706,7 +650,6 @@ impl<'a> WasmEmitter<'a> {
     /// # Notes
     /// - Handles both register and immediate variants.
     /// - Updates `dest` register and flag globals according to the result.
-
     fn emit_movz(
         builder: &mut InstrSeqBuilder,
         inst: &yaxpeax_arm::armv8::a64::Instruction,

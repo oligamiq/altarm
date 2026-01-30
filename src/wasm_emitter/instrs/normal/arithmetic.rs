@@ -4,11 +4,9 @@ use relooper::*;
 use walrus::{ir::*, *};
 use yaxpeax_arm::armv8::a64::*;
 
-use crate::ControlFlowGraph;
+use crate::{ControlFlowGraph, wasm_emitter::opcode_utils::OpcodeContext};
 
-use super::super::WasmEmitter;
-
-impl<'a> WasmEmitter<'a> {
+impl OpcodeContext {
     /// Emits Wasm code for the AArch64 `ADD` instruction.
     ///
     /// Performs register/immediate addition without setting status flags (no NZCV logic).
@@ -16,7 +14,12 @@ impl<'a> WasmEmitter<'a> {
     /// * `builder` - Wasm instruction builder.
     /// * `inst` - ARM instruction.
     /// * `reg_globals` - Register globals array.
-    pub fn emit_add(builder: &mut InstrSeqBuilder, inst: &Instruction, reg_globals: &[GlobalId]) {
+    pub fn emit_add(
+        &self,
+        builder: &mut InstrSeqBuilder,
+        inst: &Instruction,
+        reg_globals: &[GlobalId],
+    ) {
         let get_reg_idx = |op: &Operand| -> Option<usize> {
             match op {
                 Operand::Register(_, idx) => Some(*idx as usize),
@@ -106,6 +109,7 @@ impl<'a> WasmEmitter<'a> {
     /// * `reg_globals`, `flag_globals` - Register and flag global arrays.
     /// * `scratch_i64` - Scratch locals for (result, op1, op2).
     pub fn emit_subs(
+        &self,
         builder: &mut InstrSeqBuilder,
         inst: &yaxpeax_arm::armv8::a64::Instruction,
         reg_globals: &[GlobalId],
@@ -183,6 +187,7 @@ impl<'a> WasmEmitter<'a> {
     /// * `inst` - ARM instruction.
     /// * `reg_globals` - Register globals array.
     pub fn emit_sub(
+        &self,
         builder: &mut InstrSeqBuilder,
         inst: &yaxpeax_arm::armv8::a64::Instruction,
         reg_globals: &[GlobalId],
@@ -272,6 +277,7 @@ impl<'a> WasmEmitter<'a> {
     /// - Updates `dest` register and flag globals according to the result.
 
     pub fn emit_adds(
+        &self,
         builder: &mut InstrSeqBuilder,
         inst: &yaxpeax_arm::armv8::a64::Instruction,
         reg_globals: &[GlobalId],
@@ -375,6 +381,7 @@ impl<'a> WasmEmitter<'a> {
     ///   C = (u64)result < (u64)op1
     ///   V = (~(op1 ^ op2) & (op1 ^ result)) has sign bit set
     pub fn set_nzcv_add(
+        &self,
         builder: &mut InstrSeqBuilder,
         flag_globals: &[GlobalId],
         result: walrus::LocalId,

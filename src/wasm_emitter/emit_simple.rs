@@ -24,17 +24,8 @@ impl<'a> WasmEmitter<'a> {
     /// * `loop_map` - For tracking structured loop continues/breaks.
     /// * `scratch_i64` - Scratch locals for temporary values.
     pub fn emit_simple(
-        builder: &mut InstrSeqBuilder,
         block: &SimpleBlock<u64>,
         cfg: &ControlFlowGraph,
-        reg_globals: &[GlobalId],
-        flag_globals: &[GlobalId],
-        tpidr_el0_global: GlobalId,
-        vreg_globals: &[GlobalId],
-        memory_id: walrus::MemoryId,
-        dispatch_id: FunctionId,
-        loop_map: &HashMap<u16, InstrSeqId>,
-        scratch_i64: &[walrus::LocalId],
     ) {
         if let Some(bb) = cfg.blocks.get(&block.label) {
             // Calculate PC for each instruction. AArch64 instructions are 4 bytes.

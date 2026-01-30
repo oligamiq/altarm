@@ -7,7 +7,7 @@ use crate::ControlFlowGraph;
 
 use super::WasmEmitter;
 
-impl<'a> WasmEmitter<'a> {
+impl<'a, 'b> WasmEmitter<'a, 'b> {
     /// Emits Wasm instructions for a Relooper `MultipleBlock` (switch-like or multi-path).
     ///
     /// Translates each handled block by recursively emitting its content. `MultipleBlock`
@@ -16,17 +16,8 @@ impl<'a> WasmEmitter<'a> {
     ///
     /// # Arguments: (see `emit_simple` for meaning)
     pub fn emit_multiple(
-        builder: &mut InstrSeqBuilder,
+        &mut self,
         multi: &MultipleBlock<u64>,
-        cfg: &ControlFlowGraph,
-        reg_globals: &[GlobalId],
-        flag_globals: &[GlobalId],
-        tpidr_el0_global: GlobalId,
-        vreg_globals: &[GlobalId],
-        memory_id: walrus::MemoryId,
-        dispatch_id: FunctionId,
-        loop_map: &HashMap<u16, InstrSeqId>,
-        scratch_i64: &[walrus::LocalId],
     ) {
         // Relooper 'Multiple' block usually corresponds to a switch or if-else chain.
         // Since we don't have a switch variable here (Relooper structure implies control flow handles it),
@@ -58,17 +49,8 @@ impl<'a> WasmEmitter<'a> {
         // Let's iterate and emit.
         for handled_block in &multi.handled {
             Self::emit_recursive(
-                builder,
+                &mut self,
                 &handled_block.inner,
-                cfg,
-                reg_globals,
-                flag_globals,
-                tpidr_el0_global,
-                vreg_globals,
-                memory_id,
-                dispatch_id,
-                loop_map,
-                scratch_i64,
             );
         }
     }

@@ -23,6 +23,25 @@ mod r#macro {
     #[allow(unused)]
     macro_rules! IntTest {
         (
+            $zig_name:literal,
+            $contains:expr
+        ) => {{
+            // check that the file exists at compile time
+            const _: &str = include_str!($zig_name);
+
+            let rs_file_path = file!();
+            let test_dir = std::path::Path::new(rs_file_path)
+                .parent()
+                .expect("Failed to get parent directory of test file");
+            let zig_source_path = test_dir.join($zig_name);
+
+            $crate::util::TestConfig::new(
+                zig_source_path.to_str().unwrap(),
+                $crate::util::ExpectedResult::Contains($contains.to_string()),
+            )
+        }};
+
+        (
             $zig_name:expr,
             $contains:expr
         ) => {{

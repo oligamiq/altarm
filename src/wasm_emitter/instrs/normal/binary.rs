@@ -4,11 +4,11 @@ use relooper::*;
 use walrus::{ir::*, *};
 use yaxpeax_arm::armv8::a64::*;
 
-use crate::ControlFlowGraph;
+use crate::{ControlFlowGraph, wasm_emitter::opcode_utils::OpcodeContext};
 
 use super::super::WasmEmitter;
 
-impl<'a> WasmEmitter<'a> {
+impl OpcodeContext {
     /// Emits Wasm code for the AArch64 `ANDS` (logical AND with flags) instruction.
     ///
     /// Updates destination register and sets NZ flags (Zero/Negative) using result.
@@ -18,6 +18,7 @@ impl<'a> WasmEmitter<'a> {
     /// * `reg_globals`, `flag_globals` - Register and flag globals.
     /// * `scratch_i64` - Scratch locals for result.
     pub fn emit_ands(
+        &self,
         builder: &mut InstrSeqBuilder,
         inst: &yaxpeax_arm::armv8::a64::Instruction,
         reg_globals: &[GlobalId],
@@ -66,6 +67,7 @@ impl<'a> WasmEmitter<'a> {
     /// - Handles various operand encodings (shifted register, immediate, etc.).
     /// - May panic if the operand is not supported.
     pub fn emit_and(
+        &self,
         builder: &mut InstrSeqBuilder,
         inst: &yaxpeax_arm::armv8::a64::Instruction,
         reg_globals: &[GlobalId],
@@ -160,6 +162,7 @@ impl<'a> WasmEmitter<'a> {
     /// # Notes
     /// - Handles register, shifted register, and immediate OR encodings.
     pub fn emit_orr(
+        &self,
         builder: &mut InstrSeqBuilder,
         inst: &yaxpeax_arm::armv8::a64::Instruction,
         reg_globals: &[GlobalId],
@@ -244,6 +247,7 @@ impl<'a> WasmEmitter<'a> {
     }
 
     pub fn emit_eor(
+        &self,
         builder: &mut InstrSeqBuilder,
         inst: &yaxpeax_arm::armv8::a64::Instruction,
         reg_globals: &[GlobalId],
@@ -334,6 +338,7 @@ impl<'a> WasmEmitter<'a> {
     }
 
     pub fn emit_bic(
+        &self,
         builder: &mut InstrSeqBuilder,
         inst: &yaxpeax_arm::armv8::a64::Instruction,
         reg_globals: &[GlobalId],
@@ -407,6 +412,7 @@ impl<'a> WasmEmitter<'a> {
     }
 
     pub fn emit_orn(
+        &self,
         builder: &mut InstrSeqBuilder,
         inst: &yaxpeax_arm::armv8::a64::Instruction,
         reg_globals: &[GlobalId],
@@ -480,6 +486,7 @@ impl<'a> WasmEmitter<'a> {
     }
 
     pub fn emit_eon(
+        &self,
         builder: &mut InstrSeqBuilder,
         inst: &yaxpeax_arm::armv8::a64::Instruction,
         reg_globals: &[GlobalId],

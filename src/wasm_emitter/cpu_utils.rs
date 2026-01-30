@@ -1,0 +1,439 @@
+use std::{
+    mem::MaybeUninit,
+    ops::{Deref, DerefMut},
+};
+
+use goblin::elf::Elf;
+use walrus::*;
+
+use crate::{memory::MemoryManager, wasm_emitter::wasi_imports::WasiImports};
+
+#[derive(Debug)]
+pub struct SimulatedCpu {
+    /// General-purpose registers
+    reg: [GlobalId; 31], // X0-X30
+    /// Stack pointer
+    sp: GlobalId, // SP
+    /// Zero register
+    zero_reg: GlobalId, // ZR
+    /// Negative flag
+    flag_n: GlobalId,
+    /// Zero flag
+    flag_z: GlobalId,
+    /// Carry flag
+    flag_c: GlobalId,
+    /// Overflow flag
+    flag_v: GlobalId,
+    /// TPIDR_EL0 in Arm64, used for thread-local storage
+    tpidr_el0: GlobalId,
+    /// General-purpose vector registers
+    vreg: [GlobalId; 32], // V0-V31
+}
+
+impl SimulatedCpu {
+    /// Get the GlobalId for a given register index
+    /// 0-30: X0-X30
+    /// 31: SP or ZR depending on context
+    pub fn get_reg(&self, idx: usize) -> GlobalId {
+        match idx {
+            0..=30 => self.reg[idx],
+            31 => self.sp, // For simplicity, return SP here; context may vary
+            _ => panic!("Invalid register index: {}", idx),
+        }
+    }
+}
+
+pub struct SimulationCtx<'a> {
+    mem_manager: MemoryManager,
+    cpu: SimulatedCpu,
+    /// Wasm instruction sequence builder
+    builder: &'a mut FunctionBuilder,
+    memory_id: MemoryId,
+    /// Dispatcher function ID for SVC/syscalls
+    dispatch_id: FunctionId,
+    /// Used when preparing functions on the simulation side
+    scratch_i64: [LocalId; 10],
+    /// Wasi import function IDs
+    wasi_imports: WasiImports,
+    /// Debug mode flag
+    is_debug: bool,
+}
+
+impl<'a> Deref for SimulationCtx<'a> {
+    type Target = FunctionBuilder;
+
+    fn deref(&self) -> &Self::Target {
+        self.builder
+    }
+}
+
+impl<'a> DerefMut for SimulationCtx<'a> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.builder
+    }
+}
+
+impl<'a> SimulationCtx<'a> {
+    pub fn new(
+        module: &'a mut Module,
+        builder: &'a mut FunctionBuilder,
+        buffer: &[u8],
+        elf: &Elf,
+        is_debug: bool,
+    ) -> anyhow::Result<Self> {
+        // Create Linear Memory (64MB) using MemoryManager
+        let mut memory_manager = MemoryManager::new(module);
+        let memory_id = memory_manager.id();
+
+        let mut gen_reg = || {
+            module
+                .globals
+                .add_local(ValType::I64, true, InitExpr::Value(ir::Value::I64(0)))
+        };
+
+        let reg = {
+            let mut arr: [MaybeUninit<GlobalId>; 31] = [MaybeUninit::uninit(); 31];
+            for i in 0..31 {
+                arr[i] = MaybeUninit::new(gen_reg());
+            }
+            unsafe { std::mem::transmute::<[MaybeUninit<GlobalId>; 31], [GlobalId; 31]>(arr) }
+        };
+
+        let sp = gen_reg();
+
+        let zero_reg = gen_reg();
+
+        let tpidr_el0 = gen_reg();
+
+        let mut gen_flag = || {
+            module
+                .globals
+                .add_local(ValType::I32, true, InitExpr::Value(ir::Value::I32(0)))
+        };
+
+        let (flag_n, flag_z, flag_c, flag_v) = (gen_flag(), gen_flag(), gen_flag(), gen_flag());
+
+
+        let mut gen_vreg = || {
+            module
+                .globals
+                .add_local(ValType::V128, true, InitExpr::Value(ir::Value::V128(0)))
+        };
+
+        let vreg = {
+            let mut arr: [MaybeUninit<GlobalId>; 32] = [MaybeUninit::uninit(); 32];
+            for i in 0..32 {
+                arr[i] = MaybeUninit::new(gen_vreg());
+            }
+            unsafe { std::mem::transmute::<[MaybeUninit<GlobalId>; 32], [GlobalId; 32]>(arr) }
+        };
+
+        let scrach_i64 = {
+            let mut arr: [MaybeUninit<LocalId>; 10] = [MaybeUninit::uninit(); 10];
+            for i in 0..10 {
+                arr[i] = MaybeUninit::new(module.locals.add(ValType::I64));
+            }
+            unsafe { std::mem::transmute::<[MaybeUninit<LocalId>; 10], [LocalId; 10]>(arr) }
+        };
+
+        let cpu = SimulatedCpu {
+            reg,
+            sp,
+            zero_reg,
+            flag_n,
+            flag_z,
+            flag_c,
+            flag_v,
+            tpidr_el0,
+            vreg,
+        };
+
+        let wasi_imports = WasiImports::new(module);
+
+        // Load Segments into Wasm Memory
+        memory_manager.load_elf_segments(module, &elf, &buffer)?;
+        memory_manager.inject_allocator(module);
+
+        // ... (malloc/free lookups) ...
+        let malloc_id = module
+            .exports
+            .iter()
+            .find(|e| e.name == "malloc")
+            .map(|e| match e.item {
+                walrus::ExportItem::Function(id) => id,
+                _ => panic!("malloc is not a function"),
+            })
+            .expect("malloc should be exported");
+
+        let free_id = module
+            .exports
+            .iter()
+            .find(|e| e.name == "free")
+            .map(|e| match e.item {
+                walrus::ExportItem::Function(id) => id,
+                _ => panic!("free is not a function"),
+            })
+            .expect("free should be exported");
+
+        let dispatch_builder_id = Self::dispatch_builder(module, &cpu, &wasi_imports, is_debug);
+
+        Ok(Self {
+            mem_manager: memory_manager,
+            cpu,
+            builder,
+            memory_id,
+            dispatch_id: dispatch_builder_id,
+            scratch_i64: scrach_i64,
+            wasi_imports,
+            is_debug,
+        })
+    }
+
+    // Create a syscall dispatch function in Wasm
+    fn dispatch_builder(module: &mut Module, cpu: &SimulatedCpu, wasi: &WasiImports, is_debug: bool) -> FunctionId {
+        use walrus::ValType::*;
+        let log_type = module.types.add(&[I64, I64, I64, I64, I64, I64, I64], &[]);
+        let log_syscall = if is_debug {
+            module.add_import_func("env", "log_syscall", log_type).0
+        } else {
+            // Dummy function that does nothing
+            let mut fb = FunctionBuilder::new(&mut module.types, &[I64, I64, I64, I64, I64, I64, I64], &[]);
+            let mut b = fb.func_body();
+            for _ in 0..7 {
+                b.drop();
+            }
+            fb.finish(vec![], &mut module.funcs)
+        };
+
+        let mut dispatch_builder = FunctionBuilder::new(&mut module.types, &[], &[]);
+        let mut b = dispatch_builder.func_body();
+
+        // DEBUG: Log every syscall
+        b.global_get(cpu.get_reg(8)); // x8 (syscall)
+        b.global_get(cpu.get_reg(0)); // x0 (arg1)
+        b.global_get(cpu.get_reg(1)); // x1 (arg2)
+        b.global_get(cpu.get_reg(2)); // x2 (arg3)
+        b.global_get(cpu.get_reg(3)); // x3 (arg4)
+        b.global_get(cpu.get_reg(4)); // x4 (arg5)
+        b.global_get(cpu.get_reg(5)); // x5 (arg6)
+        b.call(log_syscall);
+
+        // Check for exit (93) or exit_group (94)
+        b.global_get(cpu.get_reg(8)); // x8
+        b.i64_const(93);
+        b.binop(walrus::ir::BinaryOp::I64Eq);
+        b.global_get(cpu.get_reg(8));
+        b.i64_const(94);
+        b.binop(walrus::ir::BinaryOp::I64Eq);
+        b.binop(walrus::ir::BinaryOp::I32Or); // (x8 == 93) || (x8 == 94)
+        b.if_else(
+            None,
+            |then| {
+                then.global_get(cpu.get_reg(0)); // x0 (exit code)
+                then.unop(walrus::ir::UnaryOp::I32WrapI64);
+                then.call(wasi.proc_exit);
+                then.unreachable();
+            },
+            |_| {},
+        );
+
+        // // Check for write (64)
+        // b.global_get(cpu.get_reg(8));
+        // b.i64_const(64);
+        // b.binop(walrus::ir::BinaryOp::I64Eq);
+        // b.if_else(
+        //     None,
+        //     |then| {
+        //         // Use stack (SP) for iovec allocation
+        //         // We need 16 bytes: 8 for iovec {ptr, len}, 4 for nwritten, 4 padding/alignment
+
+        //         // 1. Decrement SP by 16
+        //         then.global_get(cpu.get_reg(31)); // SP
+        //         then.i64_const(16);
+        //         then.binop(walrus::ir::BinaryOp::I64Sub);
+        //         then.global_set(cpu.get_reg(31));
+
+        //         // 2. Capture SP as i32 for local use
+        //         then.global_get(cpu.get_reg(31));
+        //         then.unop(walrus::ir::UnaryOp::I32WrapI64);
+        //         then.local_tee(_local_i); // _local_i = SP
+
+        //         // 3. Store iov.ptr (x1) at SP+0
+        //         // then.local_get(_local_i) is already on stack from tee? No, tee leaves value.
+        //         // Stack: [SP_i32]
+        //         then.global_get(cpu.get_reg(1)); // x1
+        //         then.unop(walrus::ir::UnaryOp::I32WrapI64);
+        //         then.store(
+        //             memory_id,
+        //             walrus::ir::StoreKind::I32 { atomic: false },
+        //             walrus::ir::MemArg {
+        //                 align: 4,
+        //                 offset: 0,
+        //             },
+        //         );
+
+        //         // 4. Store iov.len (x2) at SP+4
+        //         then.local_get(_local_i);
+        //         then.global_get(get_reg(2)); // x2
+        //         then.unop(walrus::ir::UnaryOp::I32WrapI64);
+        //         then.store(
+        //             memory_id,
+        //             walrus::ir::StoreKind::I32 { atomic: false },
+        //             walrus::ir::MemArg {
+        //                 align: 4,
+        //                 offset: 4,
+        //             },
+        //         );
+
+        //         // 5. Call fd_write(x0, SP, 1, SP+8)
+        //         then.global_get(get_reg(0)); // fd
+        //         then.unop(walrus::ir::UnaryOp::I32WrapI64);
+        //         then.local_get(_local_i); // iovs_ptr
+        //         then.i32_const(1); // iovs_len
+        //         then.local_get(_local_i); // nwritten_ptr base
+        //         then.i32_const(8); // offset
+        //         then.binop(walrus::ir::BinaryOp::I32Add);
+        //         then.call(fd_write_id);
+
+        //         // 6. Handle return value
+        //         then.local_set(_local_cnt); // Save errno
+
+        //         then.local_get(_local_cnt);
+        //         then.if_else(
+        //             Some(ValType::I64),
+        //             |res| {
+        //                 // errno != 0: Return -errno
+        //                 res.local_get(_local_cnt);
+        //                 res.unop(walrus::ir::UnaryOp::I64ExtendUI32);
+        //                 res.i64_const(-1);
+        //                 res.binop(walrus::ir::BinaryOp::I64Mul);
+        //             },
+        //             |res| {
+        //                 // errno == 0: Return *nwritten
+        //                 res.local_get(_local_i);
+        //                 res.load(
+        //                     memory_id,
+        //                     walrus::ir::LoadKind::I32 { atomic: false },
+        //                     walrus::ir::MemArg {
+        //                         align: 4,
+        //                         offset: 8,
+        //                     },
+        //                 );
+        //                 res.unop(walrus::ir::UnaryOp::I64ExtendUI32);
+        //             },
+        //         );
+        //         then.global_set(get_reg(0)); // Set return val
+
+        //         // 7. Restore SP (Add 16)
+        //         then.global_get(get_reg(31));
+        //         then.i64_const(16);
+        //         then.binop(walrus::ir::BinaryOp::I64Add);
+        //         then.global_set(get_reg(31));
+        //     },
+        //     |_| {},
+        // );
+
+        // // Check for mmap/brk (allocation) - VERY ROUGH APPROXIMATION
+        // // Syscall 222 (mmap) or 214 (brk)
+        // // For now, if x8 == 222 (mmap), we just call malloc(x1) -> x0
+        // // Arg 1 is len (x1)
+        // b.global_get(get_reg(8));
+        // b.i64_const(222);
+        // b.binop(walrus::ir::BinaryOp::I64Eq);
+        // b.if_else(
+        //     None,
+        //     |then| {
+        //         then.global_get(get_reg(1)); // len
+        //         then.unop(walrus::ir::UnaryOp::I32WrapI64);
+        //         then.call(malloc_id);
+        //         then.unop(walrus::ir::UnaryOp::I64ExtendUI32);
+        //         then.global_set(get_reg(0)); // return ptr
+        //     },
+        //     |_| {},
+        // );
+
+        // // Check for munmap (deallocation)
+        // // Syscall 215 (munmap)
+        // // x0 = addr, x1 = len
+        // b.global_get(get_reg(8));
+        // b.i64_const(215);
+        // b.binop(walrus::ir::BinaryOp::I64Eq);
+        // b.if_else(
+        //     None,
+        //     |then| {
+        //         then.global_get(get_reg(0)); // addr
+        //         then.unop(walrus::ir::UnaryOp::I32WrapI64);
+        //         then.call(free_id);
+        //         then.i64_const(0); // success
+        //         then.global_set(get_reg(0));
+        //     },
+        //     |_| {},
+        // );
+
+        // // Check for prlimit64 (261)
+        // b.global_get(get_reg(8));
+        // b.i64_const(261);
+        // b.binop(walrus::ir::BinaryOp::I64Eq);
+        // b.if_else(
+        //     None,
+        //     |then| {
+        //         // Just return success (0)
+        //         then.i64_const(0);
+        //         then.global_set(get_reg(0));
+        //     },
+        //     |_| {},
+        // );
+
+        // // Check for set_tid_address (96)
+        // b.global_get(get_reg(8));
+        // b.i64_const(96);
+        // b.binop(walrus::ir::BinaryOp::I64Eq);
+        // b.if_else(
+        //     None,
+        //     |then| {
+        //         // Returns TID (which is PID in Linux)
+        //         then.i64_const(1);
+        //         then.global_set(get_reg(0));
+        //     },
+        //     |_| {},
+        // );
+
+        // // Check for rseq (293)
+        // b.global_get(get_reg(8));
+        // b.i64_const(293);
+        // b.binop(walrus::ir::BinaryOp::I64Eq);
+        // b.if_else(
+        //     None,
+        //     |then| {
+        //         // Not supported, return -ENOSYS (-38) or similar
+        //         // But if libc expects it, maybe just 0 (success) if we don't do anything?
+        //         // Zig probably handles ENOSYS gracefully.
+        //         // Let's try ENOSYS (-38).
+        //         then.i64_const(-38);
+        //         then.global_set(get_reg(0));
+        //     },
+        //     |_| {},
+        // );
+
+        // // Check for getrandom (278)
+        // b.global_get(get_reg(8));
+        // b.i64_const(278);
+        // b.binop(walrus::ir::BinaryOp::I64Eq);
+        // b.if_else(
+        //     None,
+        //     |then| {
+        //         // Stub: fill with zeros and return success (byte count)
+        //         // Arg 0: buf, Arg 1: len, Arg 2: flags
+        //         // Return: count
+
+        //         // Just return len (x1) assuming success
+        //         then.global_get(get_reg(1));
+        //         then.global_set(get_reg(0));
+        //     },
+        //     |_| {},
+        // );
+        let dispatch_id = dispatch_builder.finish(vec![], &mut module.funcs);
+
+        dispatch_id
+    }
+}

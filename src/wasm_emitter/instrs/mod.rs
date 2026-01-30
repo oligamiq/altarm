@@ -1,6 +1,8 @@
 use walrus::*;
 use yaxpeax_arm::armv8::a64::Opcode;
 
+use crate::wasm_emitter::opcode_utils::OpcodeContext;
+
 use super::WasmEmitter;
 
 pub mod normal;
@@ -32,17 +34,11 @@ impl<'a> WasmEmitter<'a> {
     /// - ARM-to-Wasm semantic mismatches (e.g. memory or system register behavior) should be documented in comments/handlers above.
     /// - Unimplemented or unexpected instructions currently panic, and should be extended for full coverage.
     pub fn emit_instruction(
-        builder: &mut InstrSeqBuilder,
         inst: &yaxpeax_arm::armv8::a64::Instruction,
         pc: u64,
-        reg_globals: &[GlobalId],
-        flag_globals: &[GlobalId],
-        tpidr_el0_global: GlobalId,
-        vreg_globals: &[GlobalId],
-        memory_id: walrus::MemoryId,
-        dispatch_id: FunctionId,
-        scratch_i64: &[walrus::LocalId],
     ) {
+        let op = OpcodeContext::from(inst.opcode);
+
         match inst.opcode {
             // Opcode::NOP is not exposed by yaxpeax directly? NOP is HINT 0.
             // But usually it has an alias.
@@ -74,13 +70,13 @@ impl<'a> WasmEmitter<'a> {
             }
             Opcode::STXR => Self::emit_stxr(builder, inst, reg_globals, memory_id),
 
-            Opcode::SUBS => Self::emit_subs(builder, inst, reg_globals, flag_globals, scratch_i64),
-            Opcode::ADDS => Self::emit_adds(builder, inst, reg_globals, flag_globals, scratch_i64),
-            Opcode::ANDS => Self::emit_ands(builder, inst, reg_globals, flag_globals, scratch_i64),
-            Opcode::ADD => Self::emit_add(builder, inst, reg_globals),
-            Opcode::SUB => Self::emit_sub(builder, inst, reg_globals),
-            Opcode::AND => Self::emit_and(builder, inst, reg_globals),
-            Opcode::ORR => Self::emit_orr(builder, inst, reg_globals),
+            Opcode::SUBS => op.emit_subs(builder, inst, reg_globals, flag_globals, scratch_i64),
+            Opcode::ADDS => op.emit_adds(builder, inst, reg_globals, flag_globals, scratch_i64),
+            Opcode::ANDS => op.emit_ands(builder, inst, reg_globals, flag_globals, scratch_i64),
+            Opcode::ADD => op.emit_add(builder, inst, reg_globals),
+            Opcode::SUB => op.emit_sub(builder, inst, reg_globals),
+            Opcode::AND => op.emit_and(builder, inst, reg_globals),
+            Opcode::ORR => op.emit_orr(builder, inst, reg_globals),
             Opcode::MOVZ => Self::emit_movz(builder, inst, reg_globals),
             Opcode::MOVK => Self::emit_movk(builder, inst, reg_globals),
             Opcode::ADRP => Self::emit_adrp(builder, inst, pc, reg_globals),

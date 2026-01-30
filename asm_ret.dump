@@ -1,0 +1,11 @@
+
+asm_ret:     file format elf64-littleaarch64
+
+
+Disassembly of section .text:
+
+000000000101019c <.text>:
+ 101019c:	52800ba8 	mov	w8, #0x5d                  	// #93
+ 10101a0:	aa1f03e0 	mov	x0, xzr
+ 10101a4:	d4000001 	svc	#0x0
+ 10101a8:	d65f03c0 	ret
