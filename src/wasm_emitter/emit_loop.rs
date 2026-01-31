@@ -5,7 +5,7 @@ use relooper::*;
 use walrus::{ir::*, *};
 
 use crate::{
-    ControlFlowGraph,
+    cfg::ControlFlowGraph,
     wasm_emitter::cpu_utils::{SimulationAround, SimulationCtx},
 };
 

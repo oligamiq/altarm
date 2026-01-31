@@ -6,7 +6,7 @@ use walrus::{ir::*, *};
 use yaxpeax_arm::armv8::a64::*;
 
 use crate::{
-    ControlFlowGraph,
+    cfg::ControlFlowGraph,
     wasm_emitter::{
         cpu_utils::{SimulationAround, SimulationCtx},
         opcode_utils::OpcodeContext,

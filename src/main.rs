@@ -1,9 +1,14 @@
-use altarm::lifter::Lifter;
-use altarm::memory::MemoryManager;
-use altarm::relooper_adapter;
-use altarm::wasm_emitter::WasmEmitter;
-use altarm::wasm_emitter::cpu_utils::SimulationAround;
-use altarm::wasm_emitter::cpu_utils::SimulationCtx;
+pub mod cfg;
+pub mod lifter;
+pub mod memory;
+pub mod relooper_adapter;
+pub mod wasm_emitter;
+
+use lifter::Lifter;
+use memory::MemoryManager;
+use wasm_emitter::WasmEmitter;
+use wasm_emitter::cpu_utils::SimulationAround;
+use wasm_emitter::cpu_utils::SimulationCtx;
 use anyhow::{Context, Result};
 use ghost_cell::GhostToken;
 use goblin::elf::Elf;

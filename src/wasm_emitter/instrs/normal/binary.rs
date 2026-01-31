@@ -4,7 +4,7 @@ use relooper::*;
 use walrus::{ir::*, *};
 use yaxpeax_arm::armv8::a64::*;
 
-use crate::{ControlFlowGraph, wasm_emitter::opcode_utils::OpcodeContext};
+use crate::{cfg::ControlFlowGraph, wasm_emitter::opcode_utils::OpcodeContext};
 
 use super::super::WasmEmitter;
 

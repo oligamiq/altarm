@@ -5,7 +5,7 @@ use walrus::{FunctionBuilder, FunctionId, GlobalId, InstrSeqBuilder};
 use yaxpeax_arm::armv8::a64::Operand;
 
 use crate::{
-    ControlFlowGraph,
+    cfg::ControlFlowGraph,
     wasm_emitter::cpu_utils::{SimulationAround, SimulationCtx, SimulationCtxWithToken},
 };
 use walrus::ir::InstrSeqId;
@@ -55,6 +55,25 @@ impl<
     }
 }
 
+macro_rules! with_builder_macro {
+    ($sl:expr, $builder:expr, |$emitter:ident, $token:ident| $body:block) => {
+        {
+            let ctx = $sl.ctx();
+            ctx.with_builder_with_fn::<(), _>($builder, |ctx, $token| {
+                #[allow(unused_mut)]
+                let mut $emitter = WasmEmitter {
+                    cfg: $sl.cfg,
+                    loop_map: $sl.loop_map.clone(),
+                    ctx: &ctx,
+                    _marker: std::marker::PhantomData,
+                };
+
+                $body
+            })
+        }
+    };
+}
+
 impl<
     'a,
     'cfg,
@@ -92,6 +111,7 @@ impl<
         }
     }
 
+    #[deprecated(note = "Use `with_builder_macro`")]
     pub fn with_builder_with_fn<'a2, 'builder, 'b2, R, F>(
         &self,
         builder: &'b2 mut InstrSeqBuilder<'builder>,
@@ -222,16 +242,14 @@ impl<
             None,
             |then_builder| {
                 if let Some(mode) = block.branches.get(&taken_addr) {
-                    // self.with_builder(then_builder).emit_branch_mode(token, &mode);
-                    self.with_builder_with_fn(then_builder, |emitter, mut token| {
+                    with_builder_macro!(self, then_builder, |emitter, token| {
                         emitter.emit_branch_mode(token, &mode);
                     });
                 }
             },
             |else_builder| {
                 if let Some(mode) = block.branches.get(&fallthrough_addr) {
-                    // self.with_builder(else_builder).emit_branch_mode(token, &mode, loop_map);
-                    self.with_builder_with_fn(else_builder, |emitter, mut token| {
+                    with_builder_macro!(self, else_builder, |emitter, token| {
                         emitter.emit_branch_mode(token, &mode);
                     });
                 }
