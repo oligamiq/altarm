@@ -290,7 +290,12 @@ impl<
                         let is_terminal = block.next.is_none() && block.branches.is_empty();
 
                         if is_terminal {
-                            self.pass(token).reg_with_zero(0).return_();
+                            println!("Emitting function return at 0x{:x}", start_pc);
+
+                            self.pass(token).reg_with_zero(0)
+                            .unop(walrus::ir::UnaryOp::I32WrapI64)
+                            .call(self.ctx().wasi().proc_exit)
+                            .unreachable();
                         } else {
                             // Internal return.
                             // Relooper should have generated the branch logic to the return site.

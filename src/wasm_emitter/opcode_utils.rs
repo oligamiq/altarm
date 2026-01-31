@@ -1,5 +1,5 @@
 use walrus::*;
-use yaxpeax_arm::armv8::a64::Opcode;
+use yaxpeax_arm::armv8::a64::{Opcode, Operand};
 
 use crate::wasm_emitter::cpu_utils::SimulatedCpu;
 
@@ -116,5 +116,40 @@ impl OpcodeContext {
             true => Self::reg_raw(cpu, idx, true),
             false => Self::reg_raw(cpu, idx, false),
         }
+    }
+}
+
+pub trait Calculator {
+    type Output;
+
+    fn calc(self) -> Self::Output;
+}
+
+pub struct ImmOperand<'a>(pub &'a Operand);
+
+impl<'a> From<&'a Operand> for ImmOperand<'a> {
+    fn from(op: &'a Operand) -> Self {
+        ImmOperand(op)
+    }
+}
+
+impl<'a> Calculator for ImmOperand<'a> {
+    type Output = u64;
+
+    fn calc(self) -> Self::Output {
+        match self.0 {
+            Operand::Immediate(imm) => *imm as u64,
+            Operand::ImmShift(imm, shift) => ((*imm as u64) << *shift) as u64,
+            Operand::Imm64(imm) => *imm,
+            _ => panic!("Calculator can only process immediate operands"),
+        }
+    }
+}
+
+pub struct RegOperand<'a>(pub &'a Operand);
+
+impl<'a> From<&'a Operand> for RegOperand<'a> {
+    fn from(op: &'a Operand) -> Self {
+        RegOperand(op)
     }
 }

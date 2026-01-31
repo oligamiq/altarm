@@ -1,12 +1,12 @@
-use std::collections::HashMap;
+use std::borrow::Borrow;
 
-use relooper::*;
-use walrus::{ir::*, *};
+use ghost_cell::GhostToken;
 use yaxpeax_arm::armv8::a64::*;
 
-use crate::{cfg::ControlFlowGraph, wasm_emitter::opcode_utils::OpcodeContext};
-
-use super::super::WasmEmitter;
+use crate::wasm_emitter::{
+    cpu_utils::{SimulationAround, SimulationCtx},
+    opcode_utils::{ImmOperand, OpcodeContext, RegOperand},
+};
 
 impl OpcodeContext {
     // /// Emits Wasm code for the AArch64 `ANDS` (logical AND with flags) instruction.
@@ -157,94 +157,50 @@ impl OpcodeContext {
     //     }
     // }
 
-    // /// Emits Wasm code for the AArch64 `ORR` logical instruction (bitwise OR operation).
-    // ///
-    // /// # Notes
-    // /// - Handles register, shifted register, and immediate OR encodings.
-    // pub fn emit_orr(
-    //     &self,
-    //     builder: &mut InstrSeqBuilder,
-    //     inst: &yaxpeax_arm::armv8::a64::Instruction,
-    //     reg_globals: &[GlobalId],
-    // ) {
-    //     let get_reg_idx = |op: &Operand| -> Option<usize> {
-    //         match op {
-    //             Operand::Register(_, idx) => Some(*idx as usize),
-    //             _ => None,
-    //         }
-    //     };
-    //     let _get_imm_val = |op: &Operand| -> Option<i64> {
-    //         match op {
-    //             Operand::ImmShift(val, _) => Some(*val as i64),
-    //             Operand::Immediate(val) => Some(*val as i64),
-    //             Operand::Imm64(val) => Some(*val as i64),
-    //             _ => None,
-    //         }
-    //     };
+    /// Emits Wasm code for the AArch64 `ORR` logical instruction (bitwise OR operation).
+    ///
+    /// # Notes
+    /// - Handles register, shifted register, and immediate OR encodings.
+    pub fn emit_orr<'a: 'b, 'brand, 'b, B: Borrow<SimulationAround> + Clone>(
+        &self,
+        ctx: &SimulationCtx<'a, 'brand, 'b, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        let get_reg_idx = |op: &Operand| -> Option<usize> {
+            match op {
+                Operand::Register(_, idx) => Some(*idx as usize),
+                _ => None,
+            }
+        };
 
-    //     if let (Some(dest), Some(src1)) = (
-    //         get_reg_idx(&inst.operands[0]),
-    //         get_reg_idx(&inst.operands[1]),
-    //     ) {
-    //         match &inst.operands[2] {
-    //             Operand::Register(_, src2) => {
-    //                 builder.global_get(Self::get_reg(reg_globals, src1));
-    //                 builder.global_get(Self::get_reg(reg_globals, *src2 as usize));
-    //                 builder.binop(walrus::ir::BinaryOp::I64Or);
-    //                 builder.global_set(Self::get_reg(reg_globals, dest));
-    //             }
-    //             Operand::RegShift(style, shift_amt, _, src2) => {
-    //                 builder.global_get(Self::get_reg(reg_globals, src1));
-    //                 builder.global_get(Self::get_reg(reg_globals, *src2 as usize));
+        if let (Some(dest), Some(src1)) = (
+            get_reg_idx(&inst.operands[0]),
+            get_reg_idx(&inst.operands[1]),
+        ) {
+            ctx.pass(token).reg_with_zero(src1);
 
-    //                 if *shift_amt > 0 {
-    //                     builder.i64_const(*shift_amt as i64);
-    //                     match style {
-    //                         yaxpeax_arm::armv8::a64::ShiftStyle::LSL => {
-    //                             builder.binop(walrus::ir::BinaryOp::I64Shl);
-    //                         }
-    //                         yaxpeax_arm::armv8::a64::ShiftStyle::LSR => {
-    //                             builder.binop(walrus::ir::BinaryOp::I64ShrU);
-    //                         }
-    //                         yaxpeax_arm::armv8::a64::ShiftStyle::ASR => {
-    //                             builder.binop(walrus::ir::BinaryOp::I64ShrS);
-    //                         }
-    //                         yaxpeax_arm::armv8::a64::ShiftStyle::ROR => {
-    //                             builder.binop(walrus::ir::BinaryOp::I64Rotr);
-    //                         }
-    //                         _ => unimplemented!("Shift style {:?} not yet supported", style),
-    //                     }
-    //                 }
+            match &inst.operands[2] {
+                Operand::Register(..) | Operand::RegShift(..) => {
+                    ctx.pass(token)
+                        .reg_operand(RegOperand::from(&inst.operands[2]));
+                }
+                Operand::ImmShift(..) | Operand::Immediate(..) | Operand::Imm64(..) => {
+                    ctx.pass(token)
+                        .imm_operand(ImmOperand::from(&inst.operands[2]));
+                }
+                _ => {
+                    panic!(
+                        "Unsupported operand for ORR instruction: {:?}",
+                        inst.operands[2]
+                    );
+                }
+            }
 
-    //                 builder.binop(walrus::ir::BinaryOp::I64Or);
-    //                 builder.global_set(Self::get_reg(reg_globals, dest));
-    //             }
-    //             Operand::ImmShift(val, shift) => {
-    //                 builder.global_get(Self::get_reg(reg_globals, src1));
-    //                 builder.i64_const(*val as i64);
-    //                 if *shift > 0 {
-    //                     builder.i64_const(*shift as i64);
-    //                     builder.binop(walrus::ir::BinaryOp::I64Shl);
-    //                 }
-    //                 builder.binop(walrus::ir::BinaryOp::I64Or);
-    //                 builder.global_set(Self::get_reg(reg_globals, dest));
-    //             }
-    //             Operand::Immediate(val) => {
-    //                 builder.global_get(Self::get_reg(reg_globals, src1));
-    //                 builder.i64_const(*val as i64);
-    //                 builder.binop(walrus::ir::BinaryOp::I64Or);
-    //                 builder.global_set(Self::get_reg(reg_globals, dest));
-    //             }
-    //             Operand::Imm64(val) => {
-    //                 builder.global_get(Self::get_reg(reg_globals, src1));
-    //                 builder.i64_const(*val as i64);
-    //                 builder.binop(walrus::ir::BinaryOp::I64Or);
-    //                 builder.global_set(Self::get_reg(reg_globals, dest));
-    //             }
-    //             _ => {}
-    //         }
-    //     }
-    // }
+            ctx.pass(token).binop(walrus::ir::BinaryOp::I64Or);
+            ctx.pass(token).reg_with_zero_set(dest);
+        }
+    }
 
     // pub fn emit_eor(
     //     &self,

@@ -23,8 +23,8 @@ impl OpcodeContext {
     /// * `reg_globals` - Register globals array.
     pub fn emit_add<'a: 'b, 'brand, 'b, B: Borrow<SimulationAround> + Clone>(
         &self,
-        token: &mut GhostToken<'brand>,
         ctx: &SimulationCtx<'a, 'brand, 'b, B>,
+        token: &mut GhostToken<'brand>,
         inst: &Instruction,
     ) {
         let cpu = ctx.cpu();

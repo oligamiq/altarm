@@ -56,22 +56,20 @@ impl<
 }
 
 macro_rules! with_builder_macro {
-    ($sl:expr, $builder:expr, |$emitter:ident, $token:ident| $body:block) => {
-        {
-            let ctx = $sl.ctx();
-            ctx.with_builder_with_fn::<(), _>($builder, |ctx, $token| {
-                #[allow(unused_mut)]
-                let mut $emitter = WasmEmitter {
-                    cfg: $sl.cfg,
-                    loop_map: $sl.loop_map.clone(),
-                    ctx: &ctx,
-                    _marker: std::marker::PhantomData,
-                };
+    ($sl:expr, $builder:expr, |$emitter:ident, $token:ident| $body:block) => {{
+        let ctx = $sl.ctx();
+        ctx.with_builder_with_fn::<(), _>($builder, |ctx, $token| {
+            #[allow(unused_mut)]
+            let mut $emitter = WasmEmitter {
+                cfg: $sl.cfg,
+                loop_map: $sl.loop_map.clone(),
+                ctx: &ctx,
+                _marker: std::marker::PhantomData,
+            };
 
-                $body
-            })
-        }
-    };
+            $body
+        })
+    }};
 }
 
 impl<

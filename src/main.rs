@@ -4,18 +4,18 @@ pub mod memory;
 pub mod relooper_adapter;
 pub mod wasm_emitter;
 
-use lifter::Lifter;
-use memory::MemoryManager;
-use wasm_emitter::WasmEmitter;
-use wasm_emitter::cpu_utils::SimulationAround;
-use wasm_emitter::cpu_utils::SimulationCtx;
 use anyhow::{Context, Result};
 use ghost_cell::GhostToken;
 use goblin::elf::Elf;
+use lifter::Lifter;
+use memory::MemoryManager;
 use std::env;
 use std::fs;
 use walrus::ir::Value;
 use walrus::{FunctionBuilder, Module, ModuleConfig, ValType};
+use wasm_emitter::WasmEmitter;
+use wasm_emitter::cpu_utils::SimulationAround;
+use wasm_emitter::cpu_utils::SimulationCtx;
 use yaxpeax_arch::{Arch, Decoder};
 use yaxpeax_arm::armv8::a64::{ARMv8, Opcode, Operand};
 

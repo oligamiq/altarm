@@ -7,8 +7,15 @@ use std::{
 use ghost_cell::{GhostCell, GhostToken};
 use goblin::elf::Elf;
 use walrus::*;
+use yaxpeax_arm::armv8::a64::{Operand, ShiftStyle};
 
-use crate::{memory::MemoryManager, wasm_emitter::wasi_imports::WasiImports};
+use crate::{
+    memory::MemoryManager,
+    wasm_emitter::{
+        opcode_utils::{Calculator as _, ImmOperand, RegOperand},
+        wasi_imports::WasiImports,
+    },
+};
 
 #[derive(Debug, getset::Getters, getset::CopyGetters)]
 pub struct SimulatedCpu {
@@ -127,8 +134,16 @@ impl<'a, 'brand, 'b, B: Borrow<SimulationAround> + Clone> SimulationCtx<'a, 'bra
         }
     }
 
+    pub fn inner(&self) -> &SimulationAround {
+        self.inner.borrow()
+    }
+
     pub fn cpu(&self) -> &SimulatedCpu {
-        self.inner.borrow().cpu()
+        self.inner().cpu()
+    }
+
+    pub fn wasi(&self) -> &WasiImports {
+        self.inner().wasi_imports()
     }
 }
 
@@ -207,6 +222,18 @@ impl<'a, 'brand, 'b, 'c, 'token, B: Borrow<SimulationAround> + Clone>
         self
     }
 
+    pub fn reg_with_zero_set(&mut self, idx: usize) -> &mut Self {
+        let id = self.reg_with_zero_id(idx);
+        self.builder_mut().global_set(id);
+        self
+    }
+
+    pub fn reg_with_sp_set(&mut self, idx: usize) -> &mut Self {
+        let id = self.reg_with_sp_id(idx);
+        self.builder_mut().global_set(id);
+        self
+    }
+
     pub fn vreg(&mut self, idx: usize) -> &mut Self {
         let id = self.inner().cpu.vreg[idx];
         self.builder_mut().global_get(id);
@@ -258,6 +285,44 @@ impl<'a, 'brand, 'b, 'c, 'token, B: Borrow<SimulationAround> + Clone>
     pub fn syscall(&mut self) -> &mut Self {
         let dispatch_id = self.inner().dispatch_id();
         self.builder_mut().call(dispatch_id);
+        self
+    }
+
+    pub fn imm_operand(&mut self, op: ImmOperand) -> &mut Self {
+        let value = op.calc();
+        self.builder_mut()
+            .const_(walrus::ir::Value::I64(value as i64));
+        self
+    }
+
+    pub fn reg_operand(&mut self, op: RegOperand) -> &mut Self {
+        match op.0 {
+            Operand::Register(_, idx) => {
+                self.reg_with_zero(*idx as usize);
+            }
+            Operand::RegShift(style, shift, _, idx) => {
+                self.reg_with_zero(*idx as usize);
+                if *shift > 0 {
+                    self.builder_mut().i64_const(*shift as i64);
+                    match style {
+                        ShiftStyle::LSL => {
+                            self.builder_mut().binop(walrus::ir::BinaryOp::I64Shl);
+                        }
+                        ShiftStyle::LSR => {
+                            self.builder_mut().binop(walrus::ir::BinaryOp::I64ShrU);
+                        }
+                        ShiftStyle::ASR => {
+                            self.builder_mut().binop(walrus::ir::BinaryOp::I64ShrS);
+                        }
+                        ShiftStyle::ROR => {
+                            self.builder_mut().binop(walrus::ir::BinaryOp::I64Rotr);
+                        }
+                        _ => panic!("Unsupported shift style in RegOperand"),
+                    }
+                }
+            }
+            _ => panic!("Expected register operand"),
+        }
         self
     }
 }
@@ -390,10 +455,6 @@ impl SimulationAround {
             // Dummy function that does nothing
             let mut fb =
                 FunctionBuilder::new(&mut module.types, &[I64, I64, I64, I64, I64, I64, I64], &[]);
-            let mut b = fb.func_body();
-            for _ in 0..7 {
-                b.drop();
-            }
             fb.finish(vec![], &mut module.funcs)
         };
 
