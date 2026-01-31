@@ -1,7 +1,7 @@
 use walrus::*;
 use yaxpeax_arm::armv8::a64::Opcode;
 
-use super::WasmEmitter;
+use crate::wasm_emitter::cpu_utils::SimulatedCpu;
 
 #[derive(Debug)]
 pub enum RegOrSp {
@@ -17,9 +17,11 @@ pub enum RegOrSp {
     SP,
 }
 
-#[derive(Debug)]
+#[derive(Debug, getset::Getters)]
 pub struct OpcodeContext {
+    #[getset(get = "pub")]
     use_sp: RegOrSp,
+    #[getset(get = "pub")]
     code: Opcode,
 }
 
@@ -65,37 +67,54 @@ impl OpcodeContext {
     /// - ARMv8/AArch64 instructions use index 31 for either the zero register or stack pointer; this function
     ///   assumes that `reg_globals[31]` always represents ZR/SP as expected by most instruction emitters.
     /// - If the slice is too small or the index is invalid, this will panic for correctness.
-    pub fn get_reg(
-        reg_globals: &[GlobalId],
-        zero_reg_global: GlobalId,
-        idx: usize,
-        is_zr: bool,
-    ) -> GlobalId {
+    fn reg_raw(cpu: &SimulatedCpu, idx: usize, is_zr: bool) -> GlobalId {
         if idx == 31 {
             // ZR or SP
             if is_zr {
                 // ZR
-                zero_reg_global
+                cpu.zero_reg()
             } else {
                 // SP
-                reg_globals[32]
+                cpu.sp()
             }
         } else {
-            reg_globals[idx]
+            cpu.reg()[idx]
         }
     }
 
-    pub fn reg(&self, reg_globals: &[GlobalId], idx: usize) -> GlobalId {}
+    /// Used for most instructions where the register is always a general-purpose register
+    pub fn reg(&self, cpu: &SimulatedCpu, idx: usize) -> GlobalId {
+        debug_assert!(
+            matches!(self.use_sp, RegOrSp::Reg),
+            "reg called on load/store or special opcode"
+        );
 
-    pub fn reg_ls(&self, reg_globals: &[GlobalId], idx: usize, is_base: bool) -> GlobalId {
+        Self::reg_raw(cpu, idx, false)
+    }
+
+    /// Used for load/store instructions where base can be SP or a register
+    pub fn reg_ls(&self, cpu: &SimulatedCpu, idx: usize, is_base: bool) -> GlobalId {
         debug_assert!(
             matches!(self.use_sp, RegOrSp::BaseOnlySP),
             "reg_ls called on non-load/store opcode"
         );
 
         match is_base {
-            true => Self::get_reg(reg_globals, idx, false),
-            false => Self::get_reg(reg_globals, idx, true),
+            true => Self::reg_raw(cpu, idx, false),
+            false => Self::reg_raw(cpu, idx, true),
+        }
+    }
+
+    /// Used for ADD/SUB instructions where the third argument can be SP or a register
+    pub fn reg_addsub(&self, cpu: &SimulatedCpu, idx: usize, is_special: bool) -> GlobalId {
+        debug_assert!(
+            matches!(self.use_sp, RegOrSp::OnlySpecialSP),
+            "reg_addsub called on non-ADD/SUB opcode"
+        );
+
+        match is_special {
+            true => Self::reg_raw(cpu, idx, true),
+            false => Self::reg_raw(cpu, idx, false),
         }
     }
 }

@@ -1,82 +1,289 @@
 use std::{
+    borrow::Borrow,
     mem::MaybeUninit,
     ops::{Deref, DerefMut},
 };
 
+use ghost_cell::{GhostCell, GhostToken};
 use goblin::elf::Elf;
 use walrus::*;
 
 use crate::{memory::MemoryManager, wasm_emitter::wasi_imports::WasiImports};
 
-#[derive(Debug)]
+#[derive(Debug, getset::Getters, getset::CopyGetters)]
 pub struct SimulatedCpu {
     /// General-purpose registers
+    #[getset(get = "pub")]
     reg: [GlobalId; 31], // X0-X30
     /// Stack pointer
+    #[getset(get_copy = "pub")]
     sp: GlobalId, // SP
     /// Zero register
+    #[getset(get_copy = "pub")]
     zero_reg: GlobalId, // ZR
     /// Negative flag
+    #[getset(get_copy = "pub")]
     flag_n: GlobalId,
     /// Zero flag
+    #[getset(get_copy = "pub")]
     flag_z: GlobalId,
     /// Carry flag
+    #[getset(get_copy = "pub")]
     flag_c: GlobalId,
     /// Overflow flag
+    #[getset(get_copy = "pub")]
     flag_v: GlobalId,
     /// TPIDR_EL0 in Arm64, used for thread-local storage
+    #[getset(get_copy = "pub")]
     tpidr_el0: GlobalId,
     /// General-purpose vector registers
+    #[getset(get = "pub")]
     vreg: [GlobalId; 32], // V0-V31
 }
 
-impl SimulatedCpu {
-    /// Get the GlobalId for a given register index
-    /// 0-30: X0-X30
-    /// 31: SP or ZR depending on context
-    pub fn get_reg(&self, idx: usize) -> GlobalId {
-        match idx {
-            0..=30 => self.reg[idx],
-            31 => self.sp, // For simplicity, return SP here; context may vary
-            _ => panic!("Invalid register index: {}", idx),
-        }
-    }
-}
-
-pub struct SimulationCtx<'a> {
-    mem_manager: MemoryManager,
+#[derive(Debug, getset::Getters, getset::CopyGetters)]
+pub struct SimulationAround {
+    // mem_manager: MemoryManager,
+    #[getset(get = "pub")]
     cpu: SimulatedCpu,
     /// Wasm instruction sequence builder
-    builder: &'a mut FunctionBuilder,
+    #[getset(get_copy = "pub")]
     memory_id: MemoryId,
     /// Dispatcher function ID for SVC/syscalls
+    #[getset(get_copy = "pub")]
     dispatch_id: FunctionId,
     /// Used when preparing functions on the simulation side
+    #[getset(get = "pub")]
     scratch_i64: [LocalId; 10],
     /// Wasi import function IDs
+    #[getset(get = "pub")]
     wasi_imports: WasiImports,
     /// Debug mode flag
+    #[getset(get_copy = "pub")]
     is_debug: bool,
 }
 
-impl<'a> Deref for SimulationCtx<'a> {
-    type Target = FunctionBuilder;
+pub struct SimulationCtx<'a, 'brand, 'b, B: Borrow<SimulationAround> + Clone> {
+    builder: GhostCell<'brand, &'b mut InstrSeqBuilder<'a>>,
+    inner: B,
+}
+
+pub enum SimulationCtxWithToken<'a, 'brand, 'b, 'c, 'token, B: Borrow<SimulationAround> + Clone> {
+    Normal {
+        builder: &'c GhostCell<'brand, &'b mut InstrSeqBuilder<'a>>,
+        token: &'token mut GhostToken<'brand>,
+        inner: B,
+    },
+    Tmp {
+        builder: &'b mut InstrSeqBuilder<'a>,
+        inner: B,
+    },
+}
+
+impl<'a, 'brand, 'b, B: Borrow<SimulationAround> + Clone> SimulationCtx<'a, 'brand, 'b, B> {
+    pub fn new(builder: &'b mut InstrSeqBuilder<'a>, inner: B) -> SimulationCtx<'a, 'brand, 'b, B> {
+        SimulationCtx {
+            builder: GhostCell::new(builder),
+            inner,
+        }
+    }
+
+    pub fn with_builder<'s, 'b2, 'a2>(
+        &'s self,
+        builder: &'b2 mut InstrSeqBuilder<'a2>,
+    ) -> SimulationCtx<'a2, 'brand, 'b2, B> {
+        SimulationCtx {
+            builder: GhostCell::new(builder),
+            inner: self.inner.clone(),
+        }
+    }
+
+    pub fn with_builder_with_fn<'s, 'builder, 'b2, R, F>(
+        &'s self,
+        builder: &'b2 mut InstrSeqBuilder<'builder>,
+        f: F,
+    ) -> R
+    where
+        for<'token, 'u> F:
+            FnOnce(SimulationCtx<'builder, 'token, 'b2, B>, &'u mut GhostToken<'token>) -> R,
+    {
+        GhostToken::new(|mut token| {
+            let ctx = SimulationCtx {
+                builder: GhostCell::new(builder),
+                inner: self.inner.clone(),
+            };
+            f(ctx, &mut token)
+        })
+    }
+
+    pub fn pass<'c, 'token>(
+        &'c self,
+        token: &'token mut GhostToken<'brand>,
+    ) -> SimulationCtxWithToken<'a, 'brand, 'b, 'c, 'token, B> {
+        SimulationCtxWithToken::Normal {
+            builder: &self.builder,
+            token,
+            inner: self.inner.clone(),
+        }
+    }
+
+    pub fn cpu(&self) -> &SimulatedCpu {
+        self.inner.borrow().cpu()
+    }
+}
+
+// pub trait SimulationCtxWrapper<'a, 'brand, 'b, 'c, 'token, B: Borrow<SimulationAround> + Clone> {
+//     fn wrap(
+//         &'c mut self,
+//         ctx: impl Borrow<SimulationCtx<'a, 'brand, 'b, B>>,
+//     ) -> SimulationCtxWithToken<'a, 'brand, 'b, 'c, 'token, B>;
+// }
+
+// impl<'a, 'brand: 'b, 'b, 'c: 'b, 'token, B: Borrow<SimulationAround> + Clone>
+//     SimulationCtxWrapper<'a, 'brand, 'b, 'c, 'token, B> for InstrSeqBuilder<'a>
+// {
+//     fn wrap(
+//         &'c mut self,
+//         ctx: impl Borrow<SimulationCtx<'a, 'brand, 'b, B>>,
+//     ) -> SimulationCtxWithToken<'a, 'brand, 'b, 'c, 'token, B> {
+//         SimulationCtxWithToken::Tmp {
+//             builder: self,
+//             inner: ctx.borrow().inner.clone(),
+//         }
+//     }
+// }
+
+impl<'a, 'brand, 'b, 'c, 'token, B: Borrow<SimulationAround> + Clone>
+    SimulationCtxWithToken<'a, 'brand, 'b, 'c, 'token, B>
+{
+    pub fn inner(&self) -> &SimulationAround {
+        match self {
+            SimulationCtxWithToken::Normal { inner, .. } => inner.borrow(),
+            SimulationCtxWithToken::Tmp { inner, .. } => inner.borrow(),
+        }
+    }
+
+    pub fn builder_mut(&mut self) -> &mut InstrSeqBuilder<'a> {
+        match self {
+            SimulationCtxWithToken::Normal { builder, token, .. } => builder.borrow_mut(token),
+            SimulationCtxWithToken::Tmp { builder, .. } => builder,
+        }
+    }
+
+    pub fn builder(&self) -> &InstrSeqBuilder<'a> {
+        match self {
+            SimulationCtxWithToken::Normal { builder, token, .. } => {
+                &*GhostCell::borrow(builder, token)
+            }
+            SimulationCtxWithToken::Tmp { builder, .. } => builder,
+        }
+    }
+
+    fn reg_with_zero_id(&self, idx: usize) -> GlobalId {
+        if idx == 31 {
+            self.inner().cpu.zero_reg
+        } else {
+            self.inner().cpu.reg[idx]
+        }
+    }
+
+    pub fn reg_with_zero(&mut self, idx: usize) -> &mut Self {
+        let id = self.reg_with_zero_id(idx);
+        self.builder_mut().global_get(id);
+        self
+    }
+
+    fn reg_with_sp_id(&self, idx: usize) -> GlobalId {
+        if idx == 31 {
+            self.inner().cpu.sp
+        } else {
+            self.inner().cpu.reg[idx]
+        }
+    }
+
+    pub fn reg_with_sp(&mut self, idx: usize) -> &mut Self {
+        let id = self.reg_with_sp_id(idx);
+        self.builder_mut().global_get(id);
+        self
+    }
+
+    pub fn vreg(&mut self, idx: usize) -> &mut Self {
+        let id = self.inner().cpu.vreg[idx];
+        self.builder_mut().global_get(id);
+        self
+    }
+
+    pub fn flag_n(&mut self) -> &mut Self {
+        let id = self.inner().cpu.flag_n;
+        self.builder_mut().global_get(id);
+        self
+    }
+
+    pub fn flag_z(&mut self) -> &mut Self {
+        let id = self.inner().cpu.flag_z;
+        self.builder_mut().global_get(id);
+        self
+    }
+
+    pub fn flag_c(&mut self) -> &mut Self {
+        let id = self.inner().cpu.flag_c;
+        self.builder_mut().global_get(id);
+        self
+    }
+
+    pub fn flag_v(&mut self) -> &mut Self {
+        let id = self.inner().cpu.flag_v;
+        self.builder_mut().global_get(id);
+        self
+    }
+
+    pub fn sp(&mut self) -> &mut Self {
+        let id = self.inner().cpu.sp;
+        self.builder_mut().global_get(id);
+        self
+    }
+
+    pub fn zero_reg(&mut self) -> &mut Self {
+        let id = self.inner().cpu.zero_reg;
+        self.builder_mut().global_get(id);
+        self
+    }
+
+    pub fn tpidr_el0(&mut self) -> &mut Self {
+        let id = self.inner().cpu.tpidr_el0;
+        self.builder_mut().global_get(id);
+        self
+    }
+
+    pub fn syscall(&mut self) -> &mut Self {
+        let dispatch_id = self.inner().dispatch_id();
+        self.builder_mut().call(dispatch_id);
+        self
+    }
+}
+
+impl<'a, 'brand, 'b, 'c, 'token, B: Borrow<SimulationAround> + Clone> Deref
+    for SimulationCtxWithToken<'a, 'brand, 'b, 'c, 'token, B>
+{
+    type Target = InstrSeqBuilder<'a>;
 
     fn deref(&self) -> &Self::Target {
-        self.builder
+        self.builder()
     }
 }
 
-impl<'a> DerefMut for SimulationCtx<'a> {
+impl<'a, 'brand, 'b, 'c, 'token, B: Borrow<SimulationAround> + Clone> DerefMut
+    for SimulationCtxWithToken<'a, 'brand, 'b, 'c, 'token, B>
+{
     fn deref_mut(&mut self) -> &mut Self::Target {
-        self.builder
+        self.builder_mut()
     }
 }
 
-impl<'a> SimulationCtx<'a> {
+impl SimulationAround {
     pub fn new(
-        module: &'a mut Module,
-        builder: &'a mut FunctionBuilder,
+        module: &mut Module,
+        builder: &mut FunctionBuilder,
         buffer: &[u8],
         elf: &Elf,
         is_debug: bool,
@@ -91,13 +298,7 @@ impl<'a> SimulationCtx<'a> {
                 .add_local(ValType::I64, true, InitExpr::Value(ir::Value::I64(0)))
         };
 
-        let reg = {
-            let mut arr: [MaybeUninit<GlobalId>; 31] = [MaybeUninit::uninit(); 31];
-            for i in 0..31 {
-                arr[i] = MaybeUninit::new(gen_reg());
-            }
-            unsafe { std::mem::transmute::<[MaybeUninit<GlobalId>; 31], [GlobalId; 31]>(arr) }
-        };
+        let reg: [GlobalId; 31] = std::array::from_fn(|_| gen_reg());
 
         let sp = gen_reg();
 
@@ -113,28 +314,15 @@ impl<'a> SimulationCtx<'a> {
 
         let (flag_n, flag_z, flag_c, flag_v) = (gen_flag(), gen_flag(), gen_flag(), gen_flag());
 
-
         let mut gen_vreg = || {
             module
                 .globals
                 .add_local(ValType::V128, true, InitExpr::Value(ir::Value::V128(0)))
         };
 
-        let vreg = {
-            let mut arr: [MaybeUninit<GlobalId>; 32] = [MaybeUninit::uninit(); 32];
-            for i in 0..32 {
-                arr[i] = MaybeUninit::new(gen_vreg());
-            }
-            unsafe { std::mem::transmute::<[MaybeUninit<GlobalId>; 32], [GlobalId; 32]>(arr) }
-        };
+        let vreg = core::array::from_fn(|_| gen_vreg());
 
-        let scrach_i64 = {
-            let mut arr: [MaybeUninit<LocalId>; 10] = [MaybeUninit::uninit(); 10];
-            for i in 0..10 {
-                arr[i] = MaybeUninit::new(module.locals.add(ValType::I64));
-            }
-            unsafe { std::mem::transmute::<[MaybeUninit<LocalId>; 10], [LocalId; 10]>(arr) }
-        };
+        let scratch_i64 = std::array::from_fn(|_| module.locals.add(ValType::I64));
 
         let cpu = SimulatedCpu {
             reg,
@@ -178,26 +366,30 @@ impl<'a> SimulationCtx<'a> {
         let dispatch_builder_id = Self::dispatch_builder(module, &cpu, &wasi_imports, is_debug);
 
         Ok(Self {
-            mem_manager: memory_manager,
             cpu,
-            builder,
             memory_id,
             dispatch_id: dispatch_builder_id,
-            scratch_i64: scrach_i64,
+            scratch_i64,
             wasi_imports,
             is_debug,
         })
     }
 
     // Create a syscall dispatch function in Wasm
-    fn dispatch_builder(module: &mut Module, cpu: &SimulatedCpu, wasi: &WasiImports, is_debug: bool) -> FunctionId {
+    fn dispatch_builder(
+        module: &mut Module,
+        cpu: &SimulatedCpu,
+        wasi: &WasiImports,
+        is_debug: bool,
+    ) -> FunctionId {
         use walrus::ValType::*;
         let log_type = module.types.add(&[I64, I64, I64, I64, I64, I64, I64], &[]);
         let log_syscall = if is_debug {
             module.add_import_func("env", "log_syscall", log_type).0
         } else {
             // Dummy function that does nothing
-            let mut fb = FunctionBuilder::new(&mut module.types, &[I64, I64, I64, I64, I64, I64, I64], &[]);
+            let mut fb =
+                FunctionBuilder::new(&mut module.types, &[I64, I64, I64, I64, I64, I64, I64], &[]);
             let mut b = fb.func_body();
             for _ in 0..7 {
                 b.drop();
@@ -209,27 +401,27 @@ impl<'a> SimulationCtx<'a> {
         let mut b = dispatch_builder.func_body();
 
         // DEBUG: Log every syscall
-        b.global_get(cpu.get_reg(8)); // x8 (syscall)
-        b.global_get(cpu.get_reg(0)); // x0 (arg1)
-        b.global_get(cpu.get_reg(1)); // x1 (arg2)
-        b.global_get(cpu.get_reg(2)); // x2 (arg3)
-        b.global_get(cpu.get_reg(3)); // x3 (arg4)
-        b.global_get(cpu.get_reg(4)); // x4 (arg5)
-        b.global_get(cpu.get_reg(5)); // x5 (arg6)
+        b.global_get(cpu.reg()[8]); // x8 (syscall)
+        b.global_get(cpu.reg()[0]); // x0 (arg1)
+        b.global_get(cpu.reg()[1]); // x1 (arg2)
+        b.global_get(cpu.reg()[2]); // x2 (arg3)
+        b.global_get(cpu.reg()[3]); // x3 (arg4)
+        b.global_get(cpu.reg()[4]); // x4 (arg5)
+        b.global_get(cpu.reg()[5]); // x5 (arg6)
         b.call(log_syscall);
 
         // Check for exit (93) or exit_group (94)
-        b.global_get(cpu.get_reg(8)); // x8
+        b.global_get(cpu.reg()[8]); // x8
         b.i64_const(93);
         b.binop(walrus::ir::BinaryOp::I64Eq);
-        b.global_get(cpu.get_reg(8));
+        b.global_get(cpu.reg()[8]);
         b.i64_const(94);
         b.binop(walrus::ir::BinaryOp::I64Eq);
         b.binop(walrus::ir::BinaryOp::I32Or); // (x8 == 93) || (x8 == 94)
         b.if_else(
             None,
             |then| {
-                then.global_get(cpu.get_reg(0)); // x0 (exit code)
+                then.global_get(cpu.reg()[0]); // x0 (exit code)
                 then.unop(walrus::ir::UnaryOp::I32WrapI64);
                 then.call(wasi.proc_exit);
                 then.unreachable();

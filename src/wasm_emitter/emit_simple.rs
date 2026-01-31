@@ -1,14 +1,27 @@
-use std::collections::HashMap;
+use std::{borrow::Borrow, collections::HashMap};
 
+use ghost_cell::GhostToken;
 use relooper::*;
 use walrus::{ir::*, *};
 use yaxpeax_arm::armv8::a64::{Opcode, Operand};
 
-use crate::ControlFlowGraph;
+use crate::{
+    ControlFlowGraph,
+    wasm_emitter::cpu_utils::{SimulationAround, SimulationCtx},
+};
 
 use super::WasmEmitter;
 
-impl<'a> WasmEmitter<'a> {
+impl<
+    'a: 'b,
+    'cfg,
+    'brand,
+    'b,
+    B: Borrow<SimulationAround> + Clone,
+    C: Borrow<SimulationCtx<'a, 'brand, 'b, B>> + Clone,
+    H: Borrow<HashMap<u16, InstrSeqId>> + Clone,
+> WasmEmitter<'a, 'cfg, 'brand, 'b, B, C, H>
+{
     /// Emits Wasm instructions for a single "simple" relooper block.
     ///
     /// Iterates over all ARM instructions in the basic block, emitting corresponding Wasm.
@@ -23,11 +36,8 @@ impl<'a> WasmEmitter<'a> {
     /// * `dispatch_id` - Wasm dispatcher func ID.
     /// * `loop_map` - For tracking structured loop continues/breaks.
     /// * `scratch_i64` - Scratch locals for temporary values.
-    pub fn emit_simple(
-        block: &SimpleBlock<u64>,
-        cfg: &ControlFlowGraph,
-    ) {
-        if let Some(bb) = cfg.blocks.get(&block.label) {
+    pub fn emit_simple(&self, token: &mut GhostToken<'brand>, block: &SimpleBlock<u64>) {
+        if let Some(bb) = self.cfg.blocks.get(&block.label) {
             // Calculate PC for each instruction. AArch64 instructions are 4 bytes.
             let start_pc = block.label;
 
@@ -42,18 +52,7 @@ impl<'a> WasmEmitter<'a> {
                 // Ah, `bb.terminator` is separate from `bb.instructions`.
                 // `bb.instructions` contains body, `bb.terminator` contains the branch/ret.
 
-                Self::emit_instruction(
-                    builder,
-                    inst,
-                    pc,
-                    reg_globals,
-                    flag_globals,
-                    tpidr_el0_global,
-                    vreg_globals,
-                    memory_id,
-                    dispatch_id,
-                    scratch_i64,
-                );
+                self.emit_instruction(token, inst, pc);
             }
 
             if let Some(term) = &bb.terminator {
@@ -69,7 +68,7 @@ impl<'a> WasmEmitter<'a> {
                             let target_addr = (term_pc as i64 + offset) as u64;
 
                             if let Some(mode) = block.branches.get(&target_addr) {
-                                Self::emit_branch_mode(builder, mode, loop_map);
+                                self.emit_branch_mode(token, mode);
                             }
                         }
                     }
@@ -83,13 +82,13 @@ impl<'a> WasmEmitter<'a> {
                             let taken_addr = (term_pc as i64 + offset) as u64;
                             let fallthrough_addr = term_pc + 4; // Instruction is 4 bytes
 
-                            Self::emit_conditional_terminator(
-                                builder,
+                            self.emit_conditional_terminator(
+                                token,
                                 block,
-                                loop_map,
                                 taken_addr,
                                 fallthrough_addr,
-                                |b| Self::get_condition(b, cond, flag_globals),
+                                // |b, token| Self::get_condition(b, cond, flag_globals),
+                                |b, token| unimplemented!("Condition handling not implemented yet"),
                             );
                         }
                     }
@@ -112,16 +111,16 @@ impl<'a> WasmEmitter<'a> {
                             let taken_addr = (term_pc as i64 + offset) as u64;
                             let fallthrough_addr = term_pc + 4;
 
-                            Self::emit_conditional_terminator(
-                                builder,
+                            self.emit_conditional_terminator(
+                                token,
                                 block,
-                                loop_map,
                                 taken_addr,
                                 fallthrough_addr,
-                                |b| {
-                                    b.global_get(Self::get_reg(reg_globals, reg));
-                                    b.i64_const(0);
-                                    b.binop(walrus::ir::BinaryOp::I64Eq); // Result is i32 (1 if zero)
+                                |b, token| {
+                                    b.pass(token)
+                                        .reg_with_zero(reg)
+                                        .i64_const(0)
+                                        .binop(walrus::ir::BinaryOp::I64Eq); // Result is i32 (1 if zero)
                                 },
                             );
                         }
@@ -145,16 +144,16 @@ impl<'a> WasmEmitter<'a> {
                             let taken_addr = (term_pc as i64 + offset) as u64;
                             let fallthrough_addr = term_pc + 4;
 
-                            Self::emit_conditional_terminator(
-                                builder,
+                            self.emit_conditional_terminator(
+                                token,
                                 block,
-                                loop_map,
                                 taken_addr,
                                 fallthrough_addr,
-                                |b| {
-                                    b.global_get(Self::get_reg(reg_globals, reg));
-                                    b.i64_const(0);
-                                    b.binop(walrus::ir::BinaryOp::I64Ne); // Result is i32 (1 if not zero)
+                                |b, token| {
+                                    b.pass(token)
+                                        .reg_with_zero(reg)
+                                        .i64_const(0)
+                                        .binop(walrus::ir::BinaryOp::I64Ne); // Result is i32 (1 if not zero)
                                 },
                             );
                         }
@@ -183,18 +182,18 @@ impl<'a> WasmEmitter<'a> {
                             let taken_addr = (term_pc as i64 + offset) as u64;
                             let fallthrough_addr = term_pc + 4;
 
-                            Self::emit_conditional_terminator(
-                                builder,
+                            self.emit_conditional_terminator(
+                                token,
                                 block,
-                                loop_map,
                                 taken_addr,
                                 fallthrough_addr,
-                                |b| {
-                                    b.global_get(Self::get_reg(reg_globals, reg));
-                                    b.i64_const(1 << bit);
-                                    b.binop(walrus::ir::BinaryOp::I64And);
-                                    b.i64_const(0);
-                                    b.binop(walrus::ir::BinaryOp::I64Eq); // 1 if bit is Zero
+                                |b, token| {
+                                    b.pass(token)
+                                        .reg_with_zero(reg)
+                                        .i64_const(1 << bit)
+                                        .binop(walrus::ir::BinaryOp::I64And)
+                                        .i64_const(0)
+                                        .binop(walrus::ir::BinaryOp::I64Eq); // 1 if bit is Zero
                                 },
                             );
                         }
@@ -223,18 +222,18 @@ impl<'a> WasmEmitter<'a> {
                             let taken_addr = (term_pc as i64 + offset) as u64;
                             let fallthrough_addr = term_pc + 4;
 
-                            Self::emit_conditional_terminator(
-                                builder,
+                            self.emit_conditional_terminator(
+                                token,
                                 block,
-                                loop_map,
                                 taken_addr,
                                 fallthrough_addr,
-                                |b| {
-                                    b.global_get(Self::get_reg(reg_globals, reg));
-                                    b.i64_const(1 << bit);
-                                    b.binop(walrus::ir::BinaryOp::I64And);
-                                    b.i64_const(0);
-                                    b.binop(walrus::ir::BinaryOp::I64Ne); // 1 if bit is Not Zero
+                                |b, token| {
+                                    b.pass(token)
+                                        .reg_with_zero(reg)
+                                        .i64_const(1 << bit)
+                                        .binop(walrus::ir::BinaryOp::I64And)
+                                        .i64_const(0)
+                                        .binop(walrus::ir::BinaryOp::I64Ne); // 1 if bit is Not Zero
                                 },
                             );
                         }
@@ -250,14 +249,14 @@ impl<'a> WasmEmitter<'a> {
                             // 1. Set X30 (LR) = PC + 4
                             let term_pc = start_pc + (bb.instructions.len() as u64 * 4);
                             let return_addr = term_pc + 4;
-                            builder.i64_const(return_addr as i64);
-                            builder.global_set(Self::get_reg(reg_globals, 30));
+                            self.pass(token).i64_const(return_addr as i64);
+                            self.pass(token).reg_with_zero(30);
 
                             // 2. Branch (handled by CFG/Relooper)
                             let target_addr = (term_pc as i64 + offset) as u64;
 
                             if let Some(mode) = block.branches.get(&target_addr) {
-                                Self::emit_branch_mode(builder, mode, loop_map);
+                                self.emit_branch_mode(token, mode);
                             }
                         }
                     }
@@ -273,8 +272,8 @@ impl<'a> WasmEmitter<'a> {
                         // 1. Set X30 (LR) = PC + 4
                         let term_pc = start_pc + (bb.instructions.len() as u64 * 4);
                         let return_addr = term_pc + 4;
-                        builder.i64_const(return_addr as i64);
-                        builder.global_set(Self::get_reg(reg_globals, 30));
+                        self.pass(token).i64_const(return_addr as i64);
+                        self.pass(token).reg_with_zero(30);
 
                         // 2. Branch (Indirect, handled by CFG/Relooper)
                     }
@@ -291,8 +290,7 @@ impl<'a> WasmEmitter<'a> {
                         let is_terminal = block.next.is_none() && block.branches.is_empty();
 
                         if is_terminal {
-                            builder.global_get(Self::get_reg(reg_globals, 0));
-                            builder.return_();
+                            self.pass(token).reg_with_zero(0).return_();
                         } else {
                             // Internal return.
                             // Relooper should have generated the branch logic to the return site.
@@ -308,35 +306,11 @@ impl<'a> WasmEmitter<'a> {
         }
 
         if let Some(immediate) = &block.immediate {
-            Self::emit_recursive(
-                builder,
-                immediate,
-                cfg,
-                reg_globals,
-                flag_globals,
-                tpidr_el0_global,
-                vreg_globals,
-                memory_id,
-                dispatch_id,
-                loop_map,
-                scratch_i64,
-            );
+            self.emit_recursive(token, immediate);
         }
 
         if let Some(next) = &block.next {
-            Self::emit_recursive(
-                builder,
-                next,
-                cfg,
-                reg_globals,
-                flag_globals,
-                tpidr_el0_global,
-                vreg_globals,
-                memory_id,
-                dispatch_id,
-                loop_map,
-                scratch_i64,
-            );
+            self.emit_recursive(token, next);
         }
     }
 }

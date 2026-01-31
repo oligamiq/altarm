@@ -2,8 +2,10 @@ use altarm::lifter::Lifter;
 use altarm::memory::MemoryManager;
 use altarm::relooper_adapter;
 use altarm::wasm_emitter::WasmEmitter;
+use altarm::wasm_emitter::cpu_utils::SimulationAround;
 use altarm::wasm_emitter::cpu_utils::SimulationCtx;
 use anyhow::{Context, Result};
+use ghost_cell::GhostToken;
 use goblin::elf::Elf;
 use std::env;
 use std::fs;
@@ -97,26 +99,16 @@ fn main() -> Result<()> {
         let shape = relooper_adapter::run_relooper(&cfg);
         println!("Relooper finished");
 
-        let builder = FunctionBuilder::new(&mut module.types, &[], &[]);
-        let ctx = SimulationCtx::new(
-            &mut module,
-            &mut builder,
-            &buffer,
-            &elf,
-            false,
-        )?;
-        let mut emitter = WasmEmitter::new(
-            &mut builder,
-            &cfg,
-            &reg_globals,
-            &flag_globals,
-            tpidr_el0_global,
-            &vreg_globals,
-            memory_id,
-            dispatch_id,
-            scratch_locals,
-        );
-        emitter.emit(&shape);
+        let mut builder = FunctionBuilder::new(&mut module.types, &[], &[]);
+
+        let is_debug = false;
+        let sim_around = SimulationAround::new(&mut module, &mut builder, &buffer, &elf, is_debug)?;
+        let mut seq = builder.func_body();
+        GhostToken::new(|mut token| {
+            let ctx = SimulationCtx::new(&mut seq, &sim_around);
+            let emitter = WasmEmitter::new(&cfg, &ctx);
+            emitter.emit(&mut token, &shape);
+        });
 
         // Finish function...
         let func_id = builder.finish(vec![], &mut module.funcs);

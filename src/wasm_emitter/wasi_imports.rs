@@ -1,5 +1,6 @@
 use walrus::*;
 
+#[derive(Debug)]
 pub struct WasiImports {
     pub fd_write: FunctionId,
     pub proc_exit: FunctionId,

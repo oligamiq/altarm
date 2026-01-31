@@ -1,8 +1,12 @@
 {
     "cSpell.words": [
+        "getset",
         "instrs",
         "Relooper",
+        "syscall",
+        "syscalls",
         "tpidr",
-        "vreg"
+        "vreg",
+        "wasi"
     ]
 }

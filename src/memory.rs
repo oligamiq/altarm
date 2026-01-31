@@ -2,6 +2,7 @@ use anyhow::Result;
 use goblin::elf::Elf;
 use walrus::{FunctionBuilder, Module, ValType, ir::Value};
 
+#[derive(Debug, Clone)]
 pub struct MemoryManager {
     memory_id: walrus::MemoryId,
     heap_base: u32,
