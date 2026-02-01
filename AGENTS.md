@@ -50,6 +50,13 @@ cargo test --test integration_test arith::adds::adds_test::test_adds_reg
 ```
 *Tip: Use `--nocapture` to see stdout/stderr during test execution.*
 
+**Important Constraints:**
+*   **No Standard Output:** The integration test environment does not support standard output (e.g., `std.debug.print` or `printf`) for verification.
+*   **Exit Code Verification:** Tests must verify results by checking values and exiting with a specific code using the `exit` syscall (syscall 93).
+*   **Exit Code Limit:** The exit code must be less than 128 (0-127).
+*   **Success Indicator:** Use a specific exit code (e.g., 42) to indicate success. The test runner will check for this code.
+*   **Failure Indicator:** Use different exit codes (e.g., 1, 2, 3...) to indicate specific failure points.
+
 **Test Organization:**
 *   **Top-level** (`tests/integration_test.rs`): Basic end-to-end tests (`add`, `sub`, `pure`, `simd`, etc.).
 *   **`tests/arith/`**: Arithmetic instruction tests.
