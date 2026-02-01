@@ -33,6 +33,9 @@ The primary verification mechanism is the integration suite rooted in `tests/int
 The tests are organized hierarchically in the `tests/` directory.
 These tests compile Zig code to AArch64, translate it to Wasm using `altarm`, run the Wasm, and verify stdout.
 
+**Important Rule:**
+*   **One Test, One Purpose:** Create a separate `.zig` file for each specific test case or edge case. Do not combine multiple unrelated scenarios into a single file. This isolates failures and makes debugging easier.
+
 **To run a specific test case:**
 You need to provide the full path to the test function within the module structure.
 Running specific tests is CRITICAL for iteration speed.
