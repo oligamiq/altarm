@@ -133,7 +133,7 @@ impl<'a> From<&'a Operand> for ImmOperand<'a> {
     }
 }
 
-impl<'a> Calculator for ImmOperand<'a> {
+impl Calculator for ImmOperand<'_> {
     type Output = u64;
 
     fn calc(self) -> Self::Output {
@@ -146,10 +146,28 @@ impl<'a> Calculator for ImmOperand<'a> {
     }
 }
 
+impl ImmOperand<'_> {
+    pub fn is(code: &Operand) -> bool {
+        matches!(
+            code,
+            Operand::Immediate(..) | Operand::ImmShift(..) | Operand::Imm64(..)
+        )
+    }
+}
+
 pub struct RegOperand<'a>(pub &'a Operand);
 
 impl<'a> From<&'a Operand> for RegOperand<'a> {
     fn from(op: &'a Operand) -> Self {
         RegOperand(op)
+    }
+}
+
+impl RegOperand<'_> {
+    pub fn is(code: &Operand) -> bool {
+        matches!(
+            code,
+            Operand::Register(..) | Operand::RegisterOrSP(..) | Operand::RegShift(..)
+        )
     }
 }

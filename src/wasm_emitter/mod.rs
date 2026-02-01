@@ -1117,11 +1117,6 @@ impl<
     //     }
     // }
 
-    // /// Emits Wasm code for the AArch64 `STR` (Store Register) instruction.
-    // ///
-    // /// # Notes
-    // /// - Handles various ARM64 store addressing modes (base+offset, pre/post-indexed).
-    // /// - Emits stores from the register global to Wasm linear memory.
     // fn emit_str(
     //     builder: &mut InstrSeqBuilder,
     //     inst: &yaxpeax_arm::armv8::a64::Instruction,
@@ -1361,82 +1356,6 @@ impl<
     //             builder.i64_const(offset);
     //             builder.binop(walrus::ir::BinaryOp::I64Add);
     //             builder.global_set(Self::get_reg(reg_globals, base_reg));
-    //         }
-    //     }
-    // }
-
-    // fn emit_stp(
-    //     builder: &mut InstrSeqBuilder,
-    //     inst: &yaxpeax_arm::armv8::a64::Instruction,
-    //     reg_globals: &[GlobalId],
-    //     memory_id: walrus::MemoryId,
-    // ) {
-    //     let get_reg_idx = |op: &Operand| -> Option<usize> {
-    //         match op {
-    //             Operand::Register(_, idx) => Some(*idx as usize),
-    //             Operand::RegisterOrSP(_, idx) => Some(*idx as usize),
-    //             _ => None,
-    //         }
-    //     };
-
-    //     let rt1 = get_reg_idx(&inst.operands[0]);
-    //     let rt2 = get_reg_idx(&inst.operands[1]);
-
-    //     let (base_reg, offset, is_post, writeback) = match &inst.operands[2] {
-    //         Operand::Register(_, reg) | Operand::RegisterOrSP(_, reg) => {
-    //             let off = match &inst.operands[3] {
-    //                 Operand::Imm64(v) => *v as i64,
-    //                 Operand::Immediate(v) => *v as i64,
-    //                 Operand::Nothing => 0,
-    //                 _ => 0,
-    //             };
-    //             (Some(*reg as usize), off, false, false)
-    //         }
-    //         Operand::RegPreIndex(reg, off, wb) => (Some(*reg as usize), *off as i64, false, *wb),
-    //         Operand::RegPostIndex(reg, off) => (Some(*reg as usize), *off as i64, true, true),
-    //         _ => (None, 0, false, false),
-    //     };
-
-    //     if let (Some(t1), Some(t2), Some(base)) = (rt1, rt2, base_reg) {
-    //         // Store t1 at addr
-    //         builder.global_get(Self::get_reg(reg_globals, base));
-    //         if !is_post && offset != 0 {
-    //             builder.i64_const(offset);
-    //             builder.binop(walrus::ir::BinaryOp::I64Add);
-    //         }
-    //         builder.unop(walrus::ir::UnaryOp::I32WrapI64);
-    //         builder.global_get(Self::get_reg(reg_globals, t1));
-    //         builder.store(
-    //             memory_id,
-    //             walrus::ir::StoreKind::I64 { atomic: false },
-    //             walrus::ir::MemArg {
-    //                 align: 1,
-    //                 offset: 0,
-    //             },
-    //         );
-
-    //         // Store t2 at addr + 8
-    //         builder.global_get(Self::get_reg(reg_globals, base));
-    //         if !is_post && offset != 0 {
-    //             builder.i64_const(offset);
-    //             builder.binop(walrus::ir::BinaryOp::I64Add);
-    //         }
-    //         builder.unop(walrus::ir::UnaryOp::I32WrapI64);
-    //         builder.global_get(Self::get_reg(reg_globals, t2));
-    //         builder.store(
-    //             memory_id,
-    //             walrus::ir::StoreKind::I64 { atomic: false },
-    //             walrus::ir::MemArg {
-    //                 align: 1,
-    //                 offset: 8,
-    //             },
-    //         );
-
-    //         if writeback {
-    //             builder.global_get(Self::get_reg(reg_globals, base));
-    //             builder.i64_const(offset);
-    //             builder.binop(walrus::ir::BinaryOp::I64Add);
-    //             builder.global_set(Self::get_reg(reg_globals, base));
     //         }
     //     }
     // }

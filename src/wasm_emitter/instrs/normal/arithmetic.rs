@@ -27,94 +27,11 @@ impl OpcodeContext {
         token: &mut GhostToken<'brand>,
         inst: &Instruction,
     ) {
-        let cpu = ctx.cpu();
-
-        let get_reg_idx = |op: &Operand| -> Option<usize> {
-            match op {
-                Operand::Register(_, idx) => Some(*idx as usize),
-                Operand::RegisterOrSP(_, idx) => Some(*idx as usize),
-                _ => None,
-            }
-        };
-
-        if let (Some(dest), Some(src1)) = (
-            get_reg_idx(&inst.operands[0]),
-            get_reg_idx(&inst.operands[1]),
-        ) {
-            match &inst.operands[2] {
-                Operand::Register(_, src2) => {
-                    ctx.pass(token)
-                        .reg_with_zero(src1)
-                        .reg_with_zero(*src2 as usize)
-                        .binop(BinaryOp::I64Add);
-                    ctx.pass(token).reg_with_zero(dest);
-                }
-                Operand::RegisterOrSP(_, src2) => {
-                    ctx.pass(token)
-                        .reg_with_sp(src1)
-                        .reg_with_sp(*src2 as usize)
-                        .binop(BinaryOp::I64Add);
-                    ctx.pass(token).reg_with_sp(dest);
-                }
-                // Operand::RegShift(style, shift_amt, _, src2) => {
-                //     // builder.global_get(Self::get_reg(reg_globals, src1));
-                //     // builder.global_get(Self::get_reg(reg_globals, *src2 as usize));
-
-                //     // // First, perform shift on src2
-                //     // if *shift_amt > 0 {
-                //     //     builder.i64_const(*shift_amt as i64);
-                //     //     match style {
-                //     //         ShiftStyle::LSL => {
-                //     //             builder.binop(BinaryOp::I64Shl);
-                //     //         }
-                //     //         ShiftStyle::LSR => {
-                //     //             builder.binop(BinaryOp::I64ShrU);
-                //     //         }
-                //     //         ShiftStyle::ASR => {
-                //     //             builder.binop(BinaryOp::I64ShrS);
-                //     //         }
-                //     //         ShiftStyle::ROR => {
-                //     //             builder.binop(BinaryOp::I64Rotr);
-                //     //         }
-                //     //         _ => unimplemented!("Shift style {:?} not yet supported", style),
-                //     //     }
-                //     // }
-
-                //     // // Then add
-                //     // builder.binop(BinaryOp::I64Add);
-                //     // builder.global_set(Self::get_reg(reg_globals, dest));
-                // }
-                // Operand::ImmShift(val, shift) => {
-                //     // builder.global_get(Self::get_reg(reg_globals, src1));
-                //     // builder.i64_const(*val as i64);
-                //     // if *shift > 0 {
-                //     //     builder.i64_const(*shift as i64);
-                //     //     builder.binop(BinaryOp::I64Shl);
-                //     // }
-                //     // builder.binop(BinaryOp::I64Add);
-                //     // builder.global_set(Self::get_reg(reg_globals, dest));
-                // }
-                // Operand::Immediate(val) => {
-                //     //     builder.global_get(Self::get_reg(reg_globals, src1));
-                //     //     builder.i64_const(*val as i64);
-                //     //     builder.binop(BinaryOp::I64Add);
-                //     //     builder.global_set(Self::get_reg(reg_globals, dest));
-                // }
-                // Operand::Imm64(val) => {
-                //     // builder.global_get(Self::get_reg(reg_globals, src1));
-                //     // builder.i64_const(*val as i64);
-                //     // builder.binop(BinaryOp::I64Add);
-                //     // builder.global_set(Self::get_reg(reg_globals, dest));
-                // }
-                _ => {
-                    // NOT ERASE
-                    panic!(
-                        "Unsupported operand for ADD instruction: {:?}",
-                        inst.operands[2]
-                    );
-                }
-            }
-        }
+        ctx.pass(token)
+            .reg_operand(&inst.operands[1])
+            .reg_or_imm_operand(&inst.operands[2])
+            .binop(BinaryOp::I64Add);
+        ctx.pass(token).reg_operand_set(&inst.operands[0]);
     }
 
     // /// Emits Wasm code for the AArch64 `SUBS` instruction, subtracting values and computing NZCV flags.
@@ -196,96 +113,25 @@ impl OpcodeContext {
     //     }
     // }
 
-    // /// Emits Wasm code for the AArch64 `SUB` instruction (no flags).
-    // ///
-    // /// Result is written to the destination register; does not alter NZCV flags.
-    // /// # Arguments
-    // /// * `builder` - Wasm instruction builder.
-    // /// * `inst` - ARM instruction.
-    // /// * `reg_globals` - Register globals array.
-    // pub fn emit_sub(
-    //     &self,
-    //     builder: &mut InstrSeqBuilder,
-    //     inst: &yaxpeax_arm::armv8::a64::Instruction,
-    //     reg_globals: &[GlobalId],
-    // ) {
-    //     let get_reg_idx = |op: &Operand| -> Option<usize> {
-    //         match op {
-    //             Operand::Register(_, idx) => Some(*idx as usize),
-    //             Operand::RegisterOrSP(_, idx) => Some(*idx as usize),
-    //             _ => None,
-    //         }
-    //     };
-
-    //     if let (Some(dest), Some(src1)) = (
-    //         get_reg_idx(&inst.operands[0]),
-    //         get_reg_idx(&inst.operands[1]),
-    //     ) {
-    //         match &inst.operands[2] {
-    //             Operand::Register(_, src2) | Operand::RegisterOrSP(_, src2) => {
-    //                 builder.global_get(Self::get_reg(reg_globals, src1));
-    //                 builder.global_get(Self::get_reg(reg_globals, *src2 as usize));
-    //                 builder.binop(walrus::ir::BinaryOp::I64Sub);
-    //                 builder.global_set(Self::get_reg(reg_globals, dest));
-    //             }
-    //             Operand::RegShift(style, shift_amt, _, src2) => {
-    //                 builder.global_get(Self::get_reg(reg_globals, src1));
-    //                 builder.global_get(Self::get_reg(reg_globals, *src2 as usize));
-
-    //                 if *shift_amt > 0 {
-    //                     builder.i64_const(*shift_amt as i64);
-    //                     match style {
-    //                         yaxpeax_arm::armv8::a64::ShiftStyle::LSL => {
-    //                             builder.binop(walrus::ir::BinaryOp::I64Shl);
-    //                         }
-    //                         yaxpeax_arm::armv8::a64::ShiftStyle::LSR => {
-    //                             builder.binop(walrus::ir::BinaryOp::I64ShrU);
-    //                         }
-    //                         yaxpeax_arm::armv8::a64::ShiftStyle::ASR => {
-    //                             builder.binop(walrus::ir::BinaryOp::I64ShrS);
-    //                         }
-    //                         yaxpeax_arm::armv8::a64::ShiftStyle::ROR => {
-    //                             builder.binop(walrus::ir::BinaryOp::I64Rotr);
-    //                         }
-    //                         _ => unimplemented!("Shift style {:?} not yet supported", style),
-    //                     }
-    //                 }
-
-    //                 builder.binop(walrus::ir::BinaryOp::I64Sub);
-    //                 builder.global_set(Self::get_reg(reg_globals, dest));
-    //             }
-    //             Operand::ImmShift(val, shift) => {
-    //                 builder.global_get(Self::get_reg(reg_globals, src1));
-    //                 builder.i64_const(*val as i64);
-    //                 if *shift > 0 {
-    //                     builder.i64_const(*shift as i64);
-    //                     builder.binop(walrus::ir::BinaryOp::I64Shl);
-    //                 }
-    //                 builder.binop(walrus::ir::BinaryOp::I64Sub);
-    //                 builder.global_set(Self::get_reg(reg_globals, dest));
-    //             }
-    //             Operand::Immediate(val) => {
-    //                 builder.global_get(Self::get_reg(reg_globals, src1));
-    //                 builder.i64_const(*val as i64);
-    //                 builder.binop(walrus::ir::BinaryOp::I64Sub);
-    //                 builder.global_set(Self::get_reg(reg_globals, dest));
-    //             }
-    //             Operand::Imm64(val) => {
-    //                 builder.global_get(Self::get_reg(reg_globals, src1));
-    //                 builder.i64_const(*val as i64);
-    //                 builder.binop(walrus::ir::BinaryOp::I64Sub);
-    //                 builder.global_set(Self::get_reg(reg_globals, dest));
-    //             }
-    //             _ => {
-    //                 // NOT ERASE
-    //                 panic!(
-    //                     "Unsupported operand for SUB instruction: {:?}",
-    //                     inst.operands[2]
-    //                 );
-    //             }
-    //         }
-    //     }
-    // }
+    /// Emits Wasm code for the AArch64 `SUB` instruction (no flags).
+    ///
+    /// Result is written to the destination register; does not alter NZCV flags.
+    /// # Arguments
+    /// * `builder` - Wasm instruction builder.
+    /// * `inst` - ARM instruction.
+    /// * `reg_globals` - Register globals array.
+    pub fn emit_sub<'a: 'b, 'brand, 'b, B: Borrow<SimulationAround> + Clone>(
+        &self,
+        ctx: &SimulationCtx<'a, 'brand, 'b, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        ctx.pass(token)
+            .reg_operand(&inst.operands[1])
+            .reg_or_imm_operand(&inst.operands[2])
+            .binop(BinaryOp::I64Add);
+        ctx.pass(token).reg_operand_set(&inst.operands[0]);
+    }
 
     // /// Emits Wasm code for the AArch64 `ADDS` instruction,
     // /// performing addition and computing NZCV flags.

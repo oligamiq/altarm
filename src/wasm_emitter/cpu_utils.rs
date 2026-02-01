@@ -6,7 +6,10 @@ use std::{
 
 use ghost_cell::{GhostCell, GhostToken};
 use goblin::elf::Elf;
-use walrus::*;
+use walrus::{
+    ir::{MemArg, StoreKind},
+    *,
+};
 use yaxpeax_arm::armv8::a64::{Operand, ShiftStyle};
 
 use crate::{
@@ -178,6 +181,18 @@ impl<'a, 'brand, 'b, 'c, 'token, B: Borrow<SimulationAround> + Clone>
         }
     }
 
+    pub fn cpu(&self) -> &SimulatedCpu {
+        self.inner().cpu()
+    }
+
+    pub fn wasi(&self) -> &WasiImports {
+        self.inner().wasi_imports()
+    }
+
+    pub fn mem_id(&self) -> MemoryId {
+        self.inner().memory_id()
+    }
+
     pub fn builder_mut(&mut self) -> &mut InstrSeqBuilder<'a> {
         match self {
             SimulationCtxWithToken::Normal { builder, token, .. } => builder.borrow_mut(token),
@@ -203,8 +218,15 @@ impl<'a, 'brand, 'b, 'c, 'token, B: Borrow<SimulationAround> + Clone>
     }
 
     pub fn reg_with_zero(&mut self, idx: usize) -> &mut Self {
-        let id = self.reg_with_zero_id(idx);
-        self.builder_mut().global_get(id);
+        match idx {
+            31 => {
+                self.builder_mut().i64_const(0);
+            }
+            _ => {
+                let id = self.inner().cpu.reg[idx];
+                self.builder_mut().global_get(id);
+            }
+        }
         self
     }
 
@@ -288,17 +310,20 @@ impl<'a, 'brand, 'b, 'c, 'token, B: Borrow<SimulationAround> + Clone>
         self
     }
 
-    pub fn imm_operand(&mut self, op: ImmOperand) -> &mut Self {
-        let value = op.calc();
+    pub fn imm_operand<'exist>(&mut self, op: impl Into<ImmOperand<'exist>>) -> &mut Self {
+        let value = op.into().calc();
         self.builder_mut()
             .const_(walrus::ir::Value::I64(value as i64));
         self
     }
 
-    pub fn reg_operand(&mut self, op: RegOperand) -> &mut Self {
-        match op.0 {
+    pub fn reg_operand<'exist>(&mut self, op: impl Into<RegOperand<'exist>>) -> &mut Self {
+        match op.into().0 {
             Operand::Register(_, idx) => {
                 self.reg_with_zero(*idx as usize);
+            }
+            Operand::RegisterOrSP(_, idx) => {
+                self.reg_with_sp(*idx as usize);
             }
             Operand::RegShift(style, shift, _, idx) => {
                 self.reg_with_zero(*idx as usize);
@@ -323,6 +348,59 @@ impl<'a, 'brand, 'b, 'c, 'token, B: Borrow<SimulationAround> + Clone>
             }
             _ => panic!("Expected register operand"),
         }
+        self
+    }
+
+    pub fn reg_operand_set<'exist>(&mut self, op: impl Into<RegOperand<'exist>>) -> &mut Self {
+        match op.into().0 {
+            Operand::Register(_, idx) => {
+                let id = self.reg_with_zero_id(*idx as usize);
+                self.builder_mut().global_set(id);
+            }
+            Operand::RegisterOrSP(_, idx) => {
+                let id = self.reg_with_sp_id(*idx as usize);
+                self.builder_mut().global_set(id);
+            }
+            _ => panic!("Expected register operand"),
+        }
+        self
+    }
+
+    pub fn reg_operand_set_by_idx(&mut self, idx: usize) -> &mut Self {
+        let id = self.reg_with_zero_id(idx);
+        self.builder_mut().global_set(id);
+        self
+    }
+
+    pub fn reg_or_imm_operand(&mut self, op: &Operand) -> &mut Self {
+        if RegOperand::is(op) {
+            let reg_op = RegOperand::from(op);
+            self.reg_operand(reg_op);
+        } else if ImmOperand::is(op) {
+            let imm_op = ImmOperand::from(op);
+            self.imm_operand(imm_op);
+        } else {
+            panic!("Operand is neither register nor immediate");
+        }
+        self
+    }
+
+    pub fn twice(&mut self) -> &mut Self {
+        let id = self.inner().scratch_i64()[0];
+        self.builder_mut().local_tee(id).local_get(id);
+        self
+    }
+
+    pub fn store_mem(&mut self) -> &mut Self {
+        let mem_id = self.mem_id();
+        self.builder_mut().store(
+            mem_id,
+            StoreKind::I64 { atomic: false },
+            MemArg {
+                align: 0,
+                offset: 0,
+            },
+        );
         self
     }
 }
@@ -453,7 +531,7 @@ impl SimulationAround {
             module.add_import_func("env", "log_syscall", log_type).0
         } else {
             // Dummy function that does nothing
-            let mut fb =
+            let fb =
                 FunctionBuilder::new(&mut module.types, &[I64, I64, I64, I64, I64, I64, I64], &[]);
             fb.finish(vec![], &mut module.funcs)
         };

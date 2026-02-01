@@ -1,4 +1,19 @@
 #[test]
-pub fn test_ret() {
+pub fn test_asm_ret() {
     crate::util::IntTest!("asm_ret.zig", "0").run_test();
+}
+
+#[test]
+pub fn test_asm_ret_another() {
+    crate::util::IntTest!("asm_ret_another.zig", "88").run_test();
+}
+
+#[test]
+pub fn test_ret() {
+    crate::util::IntTest!("ret.zig", "0").run_test();
+}
+
+#[test]
+pub fn test_ret_another() {
+    crate::util::IntTest!("ret_another.zig", "88").run_test();
 }

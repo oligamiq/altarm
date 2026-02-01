@@ -292,10 +292,11 @@ impl<
                         if is_terminal {
                             println!("Emitting function return at 0x{:x}", start_pc);
 
-                            self.pass(token).reg_with_zero(0)
-                            .unop(walrus::ir::UnaryOp::I32WrapI64)
-                            .call(self.ctx().wasi().proc_exit)
-                            .unreachable();
+                            self.pass(token)
+                                .reg_with_zero(0)
+                                .unop(walrus::ir::UnaryOp::I32WrapI64)
+                                .call(self.ctx().wasi().proc_exit)
+                                .unreachable();
                         } else {
                             // Internal return.
                             // Relooper should have generated the branch logic to the return site.

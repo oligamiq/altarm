@@ -21,13 +21,18 @@ use yaxpeax_arm::armv8::a64::{ARMv8, Opcode, Operand};
 
 fn main() -> Result<()> {
     let args: Vec<String> = env::args().collect();
-    if args.len() != 3 {
-        eprintln!("Usage: {} <input_arm64_elf> <output_wasm>", args[0]);
-        return Ok(());
-    }
-
-    let input_path = &args[1];
-    let output_path = &args[2];
+    let (input_path, output_path, is_debug) = match args.len() {
+        2 => {
+            let input_path = args.get(1).context("Input file path missing")?;
+            (input_path.clone(), format!("{input_path}.wasm"), false)
+        }
+        3 => (args[1].clone(), args[2].clone(), false),
+        4 if args[3] == "--debug" || args[3] == "-d" => (args[1].clone(), args[2].clone(), true),
+        _ => {
+            eprintln!("Usage: {} <input_aarch64_elf> <output_wasm>", args[0]);
+            std::process::exit(1);
+        }
+    };
 
     // 1. Load and Parse ELF
     let buffer = fs::read(input_path).context("Failed to read input file")?;
@@ -106,7 +111,6 @@ fn main() -> Result<()> {
 
         let mut builder = FunctionBuilder::new(&mut module.types, &[], &[]);
 
-        let is_debug = false;
         let sim_around = SimulationAround::new(&mut module, &mut builder, &buffer, &elf, is_debug)?;
         let mut seq = builder.func_body();
         GhostToken::new(|mut token| {
@@ -122,7 +126,7 @@ fn main() -> Result<()> {
     }
 
     // 6. Emit Wasm File
-    module.emit_wasm_file(output_path)?;
+    module.emit_wasm_file(&output_path)?;
 
     println!("Successfully lifted to {}", output_path);
     Ok(())
