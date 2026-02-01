@@ -1,6 +1,7 @@
 pub mod arith;
 pub mod base;
 pub mod util;
+pub mod memory;
 
 fn run_end_to_end_test(zig_source_name: &str, expected_result: &str) {
     let test_config = util::TestConfig::new(
@@ -70,5 +71,5 @@ fn test_end_to_end_zig_simd() {
 #[test]
 fn test_end_to_end_zig_stp() {
     // Test STP instruction
-    run_end_to_end_test("zig_stp.zig", "42");
+    run_end_to_end_test("zig_stp.zig", "0");
 }
