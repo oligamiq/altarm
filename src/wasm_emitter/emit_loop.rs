@@ -1,13 +1,11 @@
 use std::{borrow::Borrow, collections::HashMap};
 
+use crate::with_builder_macro;
 use ghost_cell::GhostToken;
 use relooper::*;
-use walrus::{ir::*, *};
+use walrus::ir::*;
 
-use crate::{
-    cfg::ControlFlowGraph,
-    wasm_emitter::cpu_utils::{SimulationAround, SimulationCtx},
-};
+use crate::wasm_emitter::cpu_utils::{SimulationAround, SimulationCtx};
 
 use super::WasmEmitter;
 
@@ -47,12 +45,9 @@ impl<
             // So we map relooper `loop_block.loop_id` -> Walrus `loop_id`.
             new_loop_map.insert(loop_block.loop_id, loop_id);
 
-            self.with_loop_map(&new_loop_map).with_builder_with_fn(
-                loop_builder,
-                |emitter, token| {
-                    emitter.emit_recursive(token, inner);
-                },
-            );
+            with_builder_macro!(self, loop_builder, |emitter, token| {
+                emitter.emit_recursive(token, inner);
+            });
         });
 
         if let Some(next) = &loop_block.next {

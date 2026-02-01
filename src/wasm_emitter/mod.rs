@@ -1,8 +1,7 @@
 use ghost_cell::GhostToken;
 use relooper::{BranchMode, ShapedBlock, SimpleBlock};
 use std::{borrow::Borrow, collections::HashMap};
-use walrus::{FunctionBuilder, FunctionId, GlobalId, InstrSeqBuilder};
-use yaxpeax_arm::armv8::a64::Operand;
+use walrus::InstrSeqBuilder;
 
 use crate::{
     cfg::ControlFlowGraph,
@@ -55,6 +54,7 @@ impl<
     }
 }
 
+#[macro_export]
 macro_rules! with_builder_macro {
     ($sl:expr, $builder:expr, |$emitter:ident, $token:ident| $body:block) => {{
         let ctx = $sl.ctx();

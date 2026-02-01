@@ -1,7 +1,7 @@
 use std::{borrow::Borrow, collections::HashMap};
 
 use ghost_cell::GhostToken;
-use walrus::{ir::InstrSeqId, *};
+use walrus::ir::InstrSeqId;
 use yaxpeax_arm::armv8::a64::Opcode;
 
 use crate::wasm_emitter::{
@@ -64,7 +64,7 @@ impl OpcodeContext {
         ctx: &SimulationCtx<'a, 'brand, 'b, B>,
         token: &mut GhostToken<'brand>,
         inst: &yaxpeax_arm::armv8::a64::Instruction,
-        pc: u64,
+        _pc: u64,
     ) {
         let mut passed = ctx.pass(token);
         match self.code() {
@@ -116,16 +116,17 @@ impl OpcodeContext {
             Opcode::STP => self.emit_stp(ctx, token, inst),
             // Opcode::LDP => Self::emit_ldp(builder, inst, reg_globals, memory_id, scratch_i64),
             Opcode::MOVN => self.emit_movn(ctx, token, inst),
-            // Opcode::LDUR => Self::emit_ldur(builder, inst, reg_globals, memory_id),
+            Opcode::LDUR => self.emit_ldr(ctx, token, inst),
+            Opcode::SUBS => self.emit_sub(ctx, token, inst),
             // Opcode::STURB => Self::emit_sturb(builder, inst, reg_globals, memory_id),
             // Opcode::UBFM => Self::emit_ubfm(builder, inst, reg_globals),
             // Opcode::EOR => Self::emit_eor(builder, inst, reg_globals),
             // Opcode::BIC => Self::emit_bic(builder, inst, reg_globals),
             // Opcode::ORN => Self::emit_orn(builder, inst, reg_globals),
             // Opcode::EON => Self::emit_eon(builder, inst, reg_globals),
-            // Opcode::CSEL => Self::emit_csel(builder, inst, reg_globals, flag_globals),
-            // Opcode::CSNEG => Self::emit_csneg(builder, inst, reg_globals, flag_globals),
-            // Opcode::CCMP => Self::emit_ccmp(builder, inst, reg_globals, flag_globals, scratch_i64),
+            Opcode::CSEL => self.emit_csel(ctx, token, inst),
+            Opcode::CSNEG => self.emit_csneg(ctx, token, inst),
+            Opcode::CCMP => self.emit_ccmp(ctx, token, inst),
             // Opcode::CMHS => Self::emit_cmhs(builder, inst, vreg_globals),
             // Opcode::DUP => Self::emit_dup(builder, inst, reg_globals, vreg_globals),
             // Opcode::XTN => Self::emit_xtn(builder, inst, vreg_globals),

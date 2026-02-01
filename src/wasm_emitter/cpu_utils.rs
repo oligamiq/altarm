@@ -1,6 +1,5 @@
 use std::{
     borrow::Borrow,
-    mem::MaybeUninit,
     ops::{Deref, DerefMut},
 };
 
@@ -271,9 +270,21 @@ impl<'a, 'brand, 'b, 'c, 'token, B: Borrow<SimulationAround> + Clone>
         self
     }
 
+    pub fn flag_n_set(&mut self) -> &mut Self {
+        let id = self.inner().cpu.flag_n;
+        self.builder_mut().global_set(id);
+        self
+    }
+
     pub fn flag_z(&mut self) -> &mut Self {
         let id = self.inner().cpu.flag_z;
         self.builder_mut().global_get(id);
+        self
+    }
+
+    pub fn flag_z_set(&mut self) -> &mut Self {
+        let id = self.inner().cpu.flag_z;
+        self.builder_mut().global_set(id);
         self
     }
 
@@ -283,9 +294,21 @@ impl<'a, 'brand, 'b, 'c, 'token, B: Borrow<SimulationAround> + Clone>
         self
     }
 
+    pub fn flag_c_set(&mut self) -> &mut Self {
+        let id = self.inner().cpu.flag_c;
+        self.builder_mut().global_set(id);
+        self
+    }
+
     pub fn flag_v(&mut self) -> &mut Self {
         let id = self.inner().cpu.flag_v;
         self.builder_mut().global_get(id);
+        self
+    }
+
+    pub fn flag_v_set(&mut self) -> &mut Self {
+        let id = self.inner().cpu.flag_v;
+        self.builder_mut().global_set(id);
         self
     }
 
@@ -480,7 +503,7 @@ impl<'a, 'brand, 'b, 'c, 'token, B: Borrow<SimulationAround> + Clone> DerefMut
 impl SimulationAround {
     pub fn new(
         module: &mut Module,
-        builder: &mut FunctionBuilder,
+        _builder: &mut FunctionBuilder,
         buffer: &[u8],
         elf: &Elf,
         is_debug: bool,
@@ -542,7 +565,7 @@ impl SimulationAround {
         memory_manager.inject_allocator(module);
 
         // ... (malloc/free lookups) ...
-        let malloc_id = module
+        let _malloc_id = module
             .exports
             .iter()
             .find(|e| e.name == "malloc")
@@ -552,7 +575,7 @@ impl SimulationAround {
             })
             .expect("malloc should be exported");
 
-        let free_id = module
+        let _free_id = module
             .exports
             .iter()
             .find(|e| e.name == "free")

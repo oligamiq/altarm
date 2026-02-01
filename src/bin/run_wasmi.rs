@@ -11,7 +11,7 @@ fn main() -> anyhow::Result<()> {
     }
     let wasm_path = &args[1];
 
-    let mut config = wasmi::Config::default();
+    let config = wasmi::Config::default();
     // Wasmi 1.0.7 (or the version we use) seems to lack wasm_simd() in Config.
     // It might be enabled by default if valid, OR controlled by features.
     // Error `unexpected SIMD opcode` suggests validation fails.

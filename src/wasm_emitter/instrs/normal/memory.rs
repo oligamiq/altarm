@@ -55,7 +55,88 @@ impl OpcodeContext {
         token: &mut GhostToken<'brand>,
         inst: &Instruction,
     ) {
+        let op1 = &inst.operands[0];
+        let op2 = &inst.operands[1];
+        let mem_operand = &inst.operands[2];
 
+        match mem_operand {
+            Operand::RegPreIndex(base, offset, write_back) => {
+                let offset = *offset as i64;
+                let base_idx = *base as usize;
+
+                // Addr = Base + Offset
+                ctx.pass(token).reg_with_sp(base_idx);
+                if offset != 0 {
+                    ctx.pass(token).i64_const(offset);
+                    ctx.pass(token).binop(BinaryOp::I64Add);
+                }
+
+                if *write_back {
+                    // Update Base reg
+                    ctx.pass(token).twice();
+                    ctx.pass(token).reg_with_sp_set(base_idx);
+                }
+
+                // Stack: [Addr]
+
+                // Prepare for first store: [Addr, Addr]
+                ctx.pass(token).twice();
+
+                // Store Op1 at [Addr]
+                ctx.pass(token).reg_operand(op1);
+                ctx.pass(token).store_mem(); // Consumes Addr, Op1
+
+                // Stack: [Addr]
+
+                // Store Op2 at [Addr + 8]
+                ctx.pass(token).reg_operand(op2);
+                ctx.pass(token).store_mem_offset(8); // true for i64
+            }
+            Operand::RegPostIndex(base, offset) => {
+                let offset = *offset as i64;
+                let base_idx = *base as usize;
+
+                // Addr = Base
+                ctx.pass(token).reg_with_sp(base_idx);
+
+                // Stack: [Addr]
+
+                // Prepare for stores: [Addr, Addr, Addr]
+                ctx.pass(token).twice(); // [Addr, Addr]
+                ctx.pass(token).twice(); // [Addr, Addr, Addr]
+
+                // Store Op1
+                ctx.pass(token).reg_operand(op1);
+                ctx.pass(token).store_mem();
+                // Stack: [Addr, Addr]
+
+                // Store Op2
+                ctx.pass(token).reg_operand(op2);
+                ctx.pass(token).store_mem_offset(8);
+                // Stack: [Addr]
+
+                // Update Base = Addr + Offset
+                ctx.pass(token).i64_const(offset);
+                ctx.pass(token).binop(BinaryOp::I64Add);
+                ctx.pass(token).reg_with_sp_set(base_idx);
+            }
+            Operand::Register(_base, _) | Operand::RegisterOrSP(_base, _) => {
+                // stp x1, x2, [x0] - but [x0] is encoded as RegisterOrSP for the base if it's just a deref?
+                // Wait, Yaxpeax might decode `[x0]` as `RegPreIndex(x0, 0, false)`?
+                // Or maybe it's `RegPreIndex` with offset 0?
+                // But typically `[x0]` is just a dereference.
+                // Let's assume if it hits `Register` or `RegisterOrSP` it's a register holding an address?
+                // No, that would be for arithmetic. This is `mem_operand`.
+                // In Yaxpeax, `[xn]` is often `RegPreIndex(xn, 0, false)` or maybe `RegDeref` if that existed.
+                // Since `RegDeref` is missing, check if `RegPreIndex` handles it.
+                //
+                // Actually, let's look at `RegPreIndex` usage. It has `offset` and `write_back`.
+                // If offset is 0 and write_back is false, it's `[base]`.
+                panic!("Unsupported STP operand (Register?): {:?}", mem_operand)
+            }
+
+            _ => panic!("Unsupported STP operand: {:?}", mem_operand),
+        }
     }
 
     /// Emits Wasm code for the AArch64 `LDR` (Load Register) instruction.
@@ -65,6 +146,44 @@ impl OpcodeContext {
         token: &mut GhostToken<'brand>,
         inst: &Instruction,
     ) {
-        panic!("Unimplemented instruction: {:?}", inst);
+        let dest = &inst.operands[0];
+        let mem_operand = &inst.operands[1];
+
+        match mem_operand {
+            Operand::RegPreIndex(base, offset, write_back) => {
+                let base_idx = *base as usize;
+                let offset = *offset as i64;
+
+                ctx.pass(token).reg_with_sp(base_idx);
+                ctx.pass(token).i64_const(offset);
+                ctx.pass(token).binop(BinaryOp::I64Add);
+
+                if *write_back {
+                    ctx.pass(token).twice();
+                    ctx.pass(token).reg_with_sp_set(base_idx);
+                }
+
+                // Stack: [Addr]
+                ctx.pass(token).load_mem();
+                ctx.pass(token).reg_operand_set(dest);
+            }
+            Operand::RegPostIndex(base, offset) => {
+                let base_idx = *base as usize;
+                let offset = *offset as i64;
+
+                ctx.pass(token).reg_with_sp(base_idx);
+                // Stack: [Addr]
+
+                ctx.pass(token).twice(); // [Addr, Addr]
+                ctx.pass(token).load_mem();
+                ctx.pass(token).reg_operand_set(dest);
+
+                // Stack: [Addr] (Old base)
+                ctx.pass(token).i64_const(offset);
+                ctx.pass(token).binop(BinaryOp::I64Add);
+                ctx.pass(token).reg_with_sp_set(base_idx);
+            }
+            _ => panic!("Unsupported LDR operand: {:?}", mem_operand),
+        }
     }
 }

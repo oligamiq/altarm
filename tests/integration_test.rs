@@ -1,7 +1,8 @@
 pub mod arith;
 pub mod base;
-pub mod util;
+pub mod cond;
 pub mod memory;
+pub mod util;
 
 fn run_end_to_end_test(zig_source_name: &str, expected_result: &str) {
     let test_config = util::TestConfig::new(

@@ -1,16 +1,12 @@
-use std::{borrow::Borrow, collections::HashMap};
+use std::borrow::Borrow;
 
 use ghost_cell::GhostToken;
-use relooper::*;
-use walrus::{ir::*, *};
+use walrus::ir::*;
 use yaxpeax_arm::armv8::a64::*;
 
-use crate::{
-    cfg::ControlFlowGraph,
-    wasm_emitter::{
-        cpu_utils::{SimulationAround, SimulationCtx},
-        opcode_utils::OpcodeContext,
-    },
+use crate::wasm_emitter::{
+    cpu_utils::{SimulationAround, SimulationCtx},
+    opcode_utils::OpcodeContext,
 };
 
 impl OpcodeContext {
@@ -34,84 +30,100 @@ impl OpcodeContext {
         ctx.pass(token).reg_operand_set(&inst.operands[0]);
     }
 
-    // /// Emits Wasm code for the AArch64 `SUBS` instruction, subtracting values and computing NZCV flags.
-    // ///
-    // /// Sets results in dest register and NZCV flag globals.
-    // /// # Arguments
-    // /// * `builder` - Wasm instruction builder.
-    // /// * `inst` - ARM instruction.
-    // /// * `reg_globals`, `flag_globals` - Register and flag global arrays.
-    // /// * `scratch_i64` - Scratch locals for (result, op1, op2).
-    // pub fn emit_subs(
-    //     &self,
-    //     builder: &mut InstrSeqBuilder,
-    //     inst: &yaxpeax_arm::armv8::a64::Instruction,
-    //     reg_globals: &[GlobalId],
-    //     flag_globals: &[GlobalId],
-    //     scratch_i64: &[walrus::LocalId],
-    // ) {
-    //     let get_reg_idx = |op: &Operand| -> Option<usize> {
-    //         match op {
-    //             Operand::Register(_, idx) => Some(*idx as usize),
-    //             Operand::RegisterOrSP(_, idx) => Some(*idx as usize),
-    //             _ => None,
-    //         }
-    //     };
+    /// Emits Wasm code for the AArch64 `SUBS` instruction, subtracting values and computing NZCV flags.
+    ///
+    /// Sets results in dest register and NZCV flag globals.
+    /// # Arguments
+    /// * `builder` - Wasm instruction builder.
+    /// * `inst` - ARM instruction.
+    /// * `reg_globals`, `flag_globals` - Register and flag global arrays.
+    /// * `scratch_i64` - Scratch locals for (result, op1, op2).
+    pub fn emit_subs<'a: 'b, 'brand, 'b, B: Borrow<SimulationAround> + Clone>(
+        &self,
+        ctx: &SimulationCtx<'a, 'brand, 'b, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        let op1 = &inst.operands[1];
+        let op2 = &inst.operands[2];
+        let dest = &inst.operands[0];
 
-    //     if let (Some(dest), Some(src1)) = (
-    //         get_reg_idx(&inst.operands[0]),
-    //         get_reg_idx(&inst.operands[1]),
-    //     ) {
-    //         // Load op1
-    //         builder.global_get(Self::get_reg(reg_globals, src1));
-    //         builder.local_tee(scratch_i64[0]); // Save op1
+        // Load op1
+        ctx.pass(token).reg_operand(op1);
+        ctx.pass(token).save_scratch(0);
 
-    //         // Load op2
-    //         match &inst.operands[2] {
-    //             Operand::Register(_, src2) | Operand::RegisterOrSP(_, src2) => {
-    //                 builder.global_get(Self::get_reg(reg_globals, *src2 as usize));
-    //             }
-    //             Operand::Immediate(val) => {
-    //                 builder.i64_const(*val as i64);
-    //             }
-    //             Operand::Imm64(val) => {
-    //                 builder.i64_const(*val as i64);
-    //             }
-    //             _ => {
-    //                 builder.i64_const(0);
-    //             }
-    //         }
+        // Load op2
+        ctx.pass(token).reg_or_imm_operand(op2);
+        ctx.pass(token).save_scratch(1);
 
-    //         builder.local_tee(scratch_i64[1]); // Save op2
+        // Do Sub
+        ctx.pass(token).load_scratch(0);
+        ctx.pass(token).load_scratch(1);
+        ctx.pass(token).binop(BinaryOp::I64Sub);
+        ctx.pass(token).save_scratch(2);
 
-    //         // Do Sub
-    //         builder.binop(walrus::ir::BinaryOp::I64Sub);
-    //         builder.local_tee(scratch_i64[2]); // Save result
+        // Write result to dest
+        ctx.pass(token).load_scratch(2);
+        ctx.pass(token).reg_operand_set(dest);
 
-    //         // Check if dest is ZR (31). In some contexts, SUBS to ZR is CMP.
-    //         // But here get_reg(31) maps to SP global usually, or we should handle ZR specifically?
-    //         // In our `get_reg`, 31 is SP. But for arithmetic, 31 is ZR.
-    //         // Our `get_reg` needs to know if we want SP or ZR.
-    //         // This is a known issue in `altarm` currently: x31 usage is ambiguous in `get_reg`.
-    //         // However, `SUBS xzr, x0, x1` is valid.
-    //         // If dest is 31, we should probably discard the result (if it's ZR).
-    //         // But since `get_reg` returns a global, writing to it updates SP if it's SP.
-    //         // Let's assume for now we write to the global.
-    //         // Todo: Fix ZR vs SP handling globally.
+        // Set Flags
+        self.set_nzcv_sub(ctx, token);
+    }
 
-    //         builder.global_set(Self::get_reg(reg_globals, dest));
+    pub fn set_nzcv_sub<'a: 'b, 'brand, 'b, B: Borrow<SimulationAround> + Clone>(
+        &self,
+        ctx: &SimulationCtx<'a, 'brand, 'b, B>,
+        token: &mut GhostToken<'brand>,
+    ) {
+        // N flag: result < 0 (signed)
+        ctx.pass(token).load_scratch(2);
+        ctx.pass(token).i64_const(0);
+        ctx.pass(token).binop(BinaryOp::I64LtS);
+        ctx.pass(token).flag_n_set();
 
-    //         // Set Flags
-    //         Self::set_nzcv(
-    //             builder,
-    //             flag_globals,
-    //             scratch_i64[2], // result
-    //             scratch_i64[0], // op1
-    //             scratch_i64[1], // op2
-    //             true,           // is_sub = true
-    //         );
-    //     }
-    // }
+        // Z flag: result == 0
+        ctx.pass(token).load_scratch(2);
+        ctx.pass(token).i64_const(0);
+        ctx.pass(token).binop(BinaryOp::I64Eq);
+        ctx.pass(token).flag_z_set();
+
+        // C flag: !borrow (unsigned >=)
+        // For SUB, C = 1 if result >= 0 (no borrow)
+        // Or C = 1 if op1 >= op2 (unsigned)
+        ctx.pass(token).load_scratch(0);
+        ctx.pass(token).load_scratch(1);
+        ctx.pass(token).binop(BinaryOp::I64GeU);
+        ctx.pass(token).flag_c_set();
+
+        // V flag: signed overflow
+        // Overflow happens if operands have different signs and result has same sign as subtrahend
+        // (op1 ^ op2) & (op1 ^ result) & 0x80...00 != 0
+        // Wait, the standard formula is: (op1^op2) & (op1^result) < 0? No.
+        // V = (op1[63] != op2[63]) && (result[63] == op2[63]) ?
+        // Standard bitwise: V = ((op1 ^ op2) & (op1 ^ result)) < 0 ?
+        // Let's recheck:
+        // if op1 positive, op2 negative (so op1-op2 is adding two positives), result negative => overflow
+        // if op1 negative, op2 positive (so op1-op2 is adding two negatives), result positive => overflow
+        //
+        // (op1 ^ op2) is high if signs differ.
+        // (op1 ^ result) is high if result sign differs from op1.
+        //
+        // So: ((op1 ^ op2) & (op1 ^ result)) >> 63
+
+        ctx.pass(token).load_scratch(0);
+        ctx.pass(token).load_scratch(1);
+        ctx.pass(token).binop(BinaryOp::I64Xor);
+
+        ctx.pass(token).load_scratch(0);
+        ctx.pass(token).load_scratch(2);
+        ctx.pass(token).binop(BinaryOp::I64Xor);
+
+        ctx.pass(token).binop(BinaryOp::I64And);
+
+        ctx.pass(token).i64_const(0);
+        ctx.pass(token).binop(BinaryOp::I64LtS);
+        ctx.pass(token).flag_v_set();
+    }
 
     /// Emits Wasm code for the AArch64 `SUB` instruction (no flags).
     ///

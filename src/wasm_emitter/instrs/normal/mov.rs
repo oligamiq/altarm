@@ -2,11 +2,11 @@ use std::borrow::Borrow;
 
 use ghost_cell::GhostToken;
 use walrus::ir::BinaryOp;
-use yaxpeax_arm::armv8::a64::{Instruction, Operand, SizeCode};
+use yaxpeax_arm::armv8::a64::Instruction;
 
 use crate::wasm_emitter::{
     cpu_utils::{SimulationAround, SimulationCtx},
-    opcode_utils::{Calculator as _, ImmOperand, OpcodeContext},
+    opcode_utils::OpcodeContext,
 };
 
 impl OpcodeContext {

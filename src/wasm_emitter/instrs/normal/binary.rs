@@ -6,7 +6,7 @@ use yaxpeax_arm::armv8::a64::*;
 
 use crate::wasm_emitter::{
     cpu_utils::{SimulationAround, SimulationCtx},
-    opcode_utils::{ImmOperand, OpcodeContext, RegOperand},
+    opcode_utils::OpcodeContext,
 };
 
 impl OpcodeContext {

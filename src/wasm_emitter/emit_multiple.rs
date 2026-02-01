@@ -2,12 +2,9 @@ use std::{borrow::Borrow, collections::HashMap};
 
 use ghost_cell::GhostToken;
 use relooper::*;
-use walrus::{ir::*, *};
+use walrus::ir::*;
 
-use crate::{
-    cfg::ControlFlowGraph,
-    wasm_emitter::cpu_utils::{SimulationAround, SimulationCtx},
-};
+use crate::wasm_emitter::cpu_utils::{SimulationAround, SimulationCtx};
 
 use super::WasmEmitter;
 

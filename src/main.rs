@@ -8,16 +8,12 @@ use anyhow::{Context, Result};
 use ghost_cell::GhostToken;
 use goblin::elf::Elf;
 use lifter::Lifter;
-use memory::MemoryManager;
 use std::env;
 use std::fs;
-use walrus::ir::Value;
-use walrus::{FunctionBuilder, Module, ModuleConfig, ValType};
+use walrus::{FunctionBuilder, Module, ModuleConfig};
 use wasm_emitter::WasmEmitter;
 use wasm_emitter::cpu_utils::SimulationAround;
 use wasm_emitter::cpu_utils::SimulationCtx;
-use yaxpeax_arch::{Arch, Decoder};
-use yaxpeax_arm::armv8::a64::{ARMv8, Opcode, Operand};
 
 fn main() -> Result<()> {
     let args: Vec<String> = env::args().collect();
