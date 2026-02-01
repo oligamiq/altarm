@@ -66,3 +66,9 @@ fn test_end_to_end_zig_simd() {
     // 11 + 22 + 33 + 44 = 110
     run_end_to_end_test("zig_simd_test.zig", "110");
 }
+
+#[test]
+fn test_end_to_end_zig_stp() {
+    // Test STP instruction
+    run_end_to_end_test("zig_stp.zig", "42");
+}

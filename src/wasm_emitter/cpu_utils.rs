@@ -65,6 +65,9 @@ pub struct SimulationAround {
     /// Used when preparing functions on the simulation side
     #[getset(get = "pub")]
     scratch_i64: [LocalId; 10],
+    /// Scratch i64 locals for temporary calculations
+    #[getset(get = "pub")]
+    scratch_i64_inner: [LocalId; 10],
     /// Wasi import function IDs
     #[getset(get = "pub")]
     wasi_imports: WasiImports,
@@ -386,8 +389,26 @@ impl<'a, 'brand, 'b, 'c, 'token, B: Borrow<SimulationAround> + Clone>
     }
 
     pub fn twice(&mut self) -> &mut Self {
-        let id = self.inner().scratch_i64()[0];
+        let id = self.inner().scratch_i64_inner()[0];
         self.builder_mut().local_tee(id).local_get(id);
+        self
+    }
+
+    pub fn save_scratch(&mut self, idx: usize) -> &mut Self {
+        let id = self.inner().scratch_i64()[idx];
+        self.builder_mut().local_set(id);
+        self
+    }
+
+    pub fn load_scratch(&mut self, idx: usize) -> &mut Self {
+        let id = self.inner().scratch_i64()[idx];
+        self.builder_mut().local_get(id);
+        self
+    }
+
+    pub fn tee_scratch(&mut self, idx: usize) -> &mut Self {
+        let id = self.inner().scratch_i64()[idx];
+        self.builder_mut().local_tee(id);
         self
     }
 
@@ -401,6 +422,24 @@ impl<'a, 'brand, 'b, 'c, 'token, B: Borrow<SimulationAround> + Clone>
                 offset: 0,
             },
         );
+        self
+    }
+
+    pub fn store_mem_offset(&mut self, offset: u32, is_i64: bool) -> &mut Self {
+        let mem_id = self.mem_id();
+        if is_i64 {
+            self.builder_mut().store(
+                mem_id,
+                StoreKind::I64 { atomic: false },
+                MemArg { align: 0, offset },
+            );
+        } else {
+            self.builder_mut().store(
+                mem_id,
+                StoreKind::I32 { atomic: false },
+                MemArg { align: 0, offset },
+            );
+        }
         self
     }
 }
@@ -467,6 +506,8 @@ impl SimulationAround {
 
         let scratch_i64 = std::array::from_fn(|_| module.locals.add(ValType::I64));
 
+        let scratch_i64_inner = std::array::from_fn(|_| module.locals.add(ValType::I64));
+
         let cpu = SimulatedCpu {
             reg,
             sp,
@@ -513,6 +554,7 @@ impl SimulationAround {
             memory_id,
             dispatch_id: dispatch_builder_id,
             scratch_i64,
+            scratch_i64_inner,
             wasi_imports,
             is_debug,
         })

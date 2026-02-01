@@ -90,39 +90,11 @@ impl OpcodeContext {
         token: &mut GhostToken<'brand>,
         inst: &Instruction,
     ) {
-        let get_reg_idx = |op: &Operand| -> Option<usize> {
-            match op {
-                Operand::Register(_, idx) => Some(*idx as usize),
-                _ => None,
-            }
-        };
-
-        if let (Some(dest), Some(src1)) = (
-            get_reg_idx(&inst.operands[0]),
-            get_reg_idx(&inst.operands[1]),
-        ) {
-            ctx.pass(token).reg_with_zero(src1);
-
-            match &inst.operands[2] {
-                Operand::Register(..) | Operand::RegShift(..) => {
-                    ctx.pass(token)
-                        .reg_operand(RegOperand::from(&inst.operands[2]));
-                }
-                Operand::ImmShift(..) | Operand::Immediate(..) | Operand::Imm64(..) => {
-                    ctx.pass(token)
-                        .imm_operand(ImmOperand::from(&inst.operands[2]));
-                }
-                _ => {
-                    panic!(
-                        "Unsupported operand for ORR instruction: {:?}",
-                        inst.operands[2]
-                    );
-                }
-            }
-
-            ctx.pass(token).binop(walrus::ir::BinaryOp::I64Or);
-            ctx.pass(token).reg_with_zero_set(dest);
-        }
+        ctx.pass(token)
+            .reg_operand(&inst.operands[1])
+            .reg_or_imm_operand(&inst.operands[2])
+            .binop(BinaryOp::I64Or);
+        ctx.pass(token).reg_operand_set(&inst.operands[0]);
     }
 
     // pub fn emit_eor(

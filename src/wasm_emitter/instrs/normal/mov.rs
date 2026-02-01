@@ -1,11 +1,12 @@
 use std::borrow::Borrow;
 
 use ghost_cell::GhostToken;
-use yaxpeax_arm::armv8::a64::{Instruction, Operand};
+use walrus::ir::BinaryOp;
+use yaxpeax_arm::armv8::a64::{Instruction, Operand, SizeCode};
 
 use crate::wasm_emitter::{
     cpu_utils::{SimulationAround, SimulationCtx},
-    opcode_utils::{ImmOperand, OpcodeContext},
+    opcode_utils::{Calculator as _, ImmOperand, OpcodeContext},
 };
 
 impl OpcodeContext {
@@ -22,19 +23,21 @@ impl OpcodeContext {
         token: &mut GhostToken<'brand>,
         inst: &Instruction,
     ) {
-        let get_reg_idx = |op: &Operand| -> Option<usize> {
-            match op {
-                Operand::Register(_, idx) => Some(*idx as usize),
-                _ => None,
-            }
-        };
+        ctx.pass(token)
+            .imm_operand(&inst.operands[1])
+            .reg_operand_set(&inst.operands[0]);
+    }
 
-        if let Some(dest) = get_reg_idx(&inst.operands[0]) {
-            ctx.pass(token)
-                .imm_operand(ImmOperand::from(&inst.operands[1]))
-                .reg_with_zero_set(dest);
-        } else {
-            panic!("MOVZ expects a register as the destination operand");
-        }
+    pub fn emit_movn<'a: 'b, 'brand, 'b, B: Borrow<SimulationAround> + Clone>(
+        &self,
+        ctx: &SimulationCtx<'a, 'brand, 'b, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        ctx.pass(token).imm_operand(&inst.operands[1])
+        .i64_const(-1)
+        .binop(BinaryOp::I64Xor);
+        ctx.pass(token)
+            .reg_operand_set(&inst.operands[0]);
     }
 }
