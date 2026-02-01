@@ -35,6 +35,7 @@ These tests compile Zig code to AArch64, translate it to Wasm using `altarm`, ru
 
 **To run a specific test case:**
 You need to provide the full path to the test function within the module structure.
+Running specific tests is CRITICAL for iteration speed.
 ```bash
 # Pattern: cargo test --test integration_test <module_path>::<function_name>
 
@@ -84,10 +85,15 @@ cargo test --test integration_test arith::adds::adds_test::test_adds_reg
 1.  **Analyze**: Use `disasm` or `objdump` to see AArch64 encoding.
 2.  **Decode**: Identify the `yaxpeax_arm::Opcode`.
 3.  **Implement**: Add a handler in `src/wasm_emitter/instrs/normal/` or `simd/`.
+    *   **Reference Model (ALU):** `src/wasm_emitter/instrs/normal/arithmetic.rs` (see `emit_add`).
+    *   **Reference Model (Memory):** `src/wasm_emitter/instrs/normal/memory.rs` (see `emit_ldr`).
     *   Use `walrus::FunctionBuilder` to emit Wasm opcodes.
     *   Map ARM registers to Wasm locals/globals via `SimulationCtx`.
 4.  **Register**: Update `src/wasm_emitter/instrs/mod.rs` dispatch logic.
 5.  **Test**:
+    *   **Reference Model**: See `tests/base/` for the gold standard structure.
+        *   Rust Wrapper: `tests/base/ret.rs`
+        *   Zig Source: `tests/base/ret.zig`
     *   Create a `.zig` file in the appropriate `tests/` subdirectory.
     *   Add a corresponding `_test.rs` file and register it in `mod.rs`.
     *   Call `util::IntTest!` macro to run the test.
@@ -104,6 +110,7 @@ cargo test --test integration_test arith::adds::adds_test::test_adds_reg
     *   Use `match` for control flow over complex `if/else`.
     *   Prefer `Option` and `Result` over panics, except in tests (`unwrap()`).
 *   **Comments**: Explain *why* complex translation logic exists (e.g., flag emulation details).
+*   **Legacy/Commented Code**: Do NOT use commented-out code as a reference. It is considered obsolete, potentially incorrect, and should be ignored when implementing new features.
 
 ### Error Handling
 *   **Apps (`src/bin`)**: Use `anyhow::Result` for convenience.
