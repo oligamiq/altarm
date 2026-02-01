@@ -34,10 +34,10 @@ impl OpcodeContext {
         token: &mut GhostToken<'brand>,
         inst: &Instruction,
     ) {
-        ctx.pass(token).imm_operand(&inst.operands[1])
-        .i64_const(-1)
-        .binop(BinaryOp::I64Xor);
         ctx.pass(token)
-            .reg_operand_set(&inst.operands[0]);
+            .imm_operand(&inst.operands[1])
+            .i64_const(-1)
+            .binop(BinaryOp::I64Xor);
+        ctx.pass(token).reg_operand_set(&inst.operands[0]);
     }
 }

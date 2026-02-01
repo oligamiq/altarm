@@ -7,7 +7,7 @@ use std::{
 use ghost_cell::{GhostCell, GhostToken};
 use goblin::elf::Elf;
 use walrus::{
-    ir::{MemArg, StoreKind},
+    ir::{LoadKind, MemArg, StoreKind},
     *,
 };
 use yaxpeax_arm::armv8::a64::{Operand, ShiftStyle};
@@ -412,6 +412,29 @@ impl<'a, 'brand, 'b, 'c, 'token, B: Borrow<SimulationAround> + Clone>
         self
     }
 
+    pub fn load_mem(&mut self) -> &mut Self {
+        let mem_id = self.mem_id();
+        self.builder_mut().load(
+            mem_id,
+            LoadKind::I64 { atomic: false },
+            MemArg {
+                align: 0,
+                offset: 0,
+            },
+        );
+        self
+    }
+
+    pub fn load_mem_offset(&mut self, offset: u32) -> &mut Self {
+        let mem_id = self.mem_id();
+        self.builder_mut().load(
+            mem_id,
+            LoadKind::I64 { atomic: false },
+            MemArg { align: 0, offset },
+        );
+        self
+    }
+
     pub fn store_mem(&mut self) -> &mut Self {
         let mem_id = self.mem_id();
         self.builder_mut().store(
@@ -425,21 +448,13 @@ impl<'a, 'brand, 'b, 'c, 'token, B: Borrow<SimulationAround> + Clone>
         self
     }
 
-    pub fn store_mem_offset(&mut self, offset: u32, is_i64: bool) -> &mut Self {
+    pub fn store_mem_offset(&mut self, offset: u32) -> &mut Self {
         let mem_id = self.mem_id();
-        if is_i64 {
-            self.builder_mut().store(
-                mem_id,
-                StoreKind::I64 { atomic: false },
-                MemArg { align: 0, offset },
-            );
-        } else {
-            self.builder_mut().store(
-                mem_id,
-                StoreKind::I32 { atomic: false },
-                MemArg { align: 0, offset },
-            );
-        }
+        self.builder_mut().store(
+            mem_id,
+            StoreKind::I64 { atomic: false },
+            MemArg { align: 0, offset },
+        );
         self
     }
 }
