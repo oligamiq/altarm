@@ -110,7 +110,7 @@ impl OpcodeContext {
             // Opcode::ADRP => Self::emit_adrp(builder, inst, pc, reg_globals),
             // Opcode::ADR => Self::emit_adr(builder, inst, pc, reg_globals),
             Opcode::STR => self.emit_str(ctx, token, inst),
-            // Opcode::LDR => Self::emit_ldr(builder, inst, reg_globals, memory_id),
+            Opcode::LDR => self.emit_ldr(ctx, token, inst),
             // Opcode::STRB => Self::emit_strb(builder, inst, reg_globals, memory_id),
             // Opcode::LDRB => Self::emit_ldrb(builder, inst, reg_globals, memory_id),
             Opcode::STP => self.emit_stp(ctx, token, inst),

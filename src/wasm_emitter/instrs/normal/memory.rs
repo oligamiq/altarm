@@ -57,4 +57,14 @@ impl OpcodeContext {
     ) {
 
     }
+
+    /// Emits Wasm code for the AArch64 `LDR` (Load Register) instruction.
+    pub fn emit_ldr<'a: 'b, 'brand, 'b, B: Borrow<SimulationAround> + Clone>(
+        &self,
+        ctx: &SimulationCtx<'a, 'brand, 'b, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        panic!("Unimplemented instruction: {:?}", inst);
+    }
 }
