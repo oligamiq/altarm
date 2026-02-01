@@ -1,4 +1,4 @@
-pub fn main() !void {
+pub export fn _start() void {
     // Test 1: Basic STP (Store Pair) with 64-bit registers
     {
         var buffer: [4]u64 = .{ 0, 0, 0, 0 };
@@ -12,8 +12,7 @@ pub fn main() !void {
             : [ptr] "r" (ptr),
               [val1] "r" (val1),
               [val2] "r" (val2),
-            : .{ .memory = true }
-        );
+            : .{ .memory = true });
 
         // Verify buffer[0] == 10
         if (buffer[0] != 10) {

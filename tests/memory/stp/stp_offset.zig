@@ -1,4 +1,4 @@
-pub fn main() !void {
+pub export fn _start() void {
     // Test 4: STP with Signed Offset (No writeback)
     // stp x1, x2, [x0, #8]
     {
@@ -14,8 +14,7 @@ pub fn main() !void {
             : [ptr] "r" (ptr),
               [val1] "r" (val1),
               [val2] "r" (val2),
-            : .{ .x0 = true, .memory = true }
-        );
+            : .{ .x0 = true, .memory = true });
 
         // Stores at [ptr + 8] => buffer[1] and buffer[2]
         if (buffer[1] != 55) {

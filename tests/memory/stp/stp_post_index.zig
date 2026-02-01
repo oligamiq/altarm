@@ -1,4 +1,4 @@
-pub fn main() !void {
+pub export fn _start() void {
     // Test 3: STP with immediate offset (Post-index)
     // stp x1, x2, [x0], #16
     {
@@ -16,8 +16,7 @@ pub fn main() !void {
             : [ptr] "r" (ptr),
               [val1] "r" (val1),
               [val2] "r" (val2),
-            : .{ .x0 = true, .memory = true }
-        );
+            : .{ .x0 = true, .memory = true });
 
         // Verify writeback: new_ptr should be ptr + 16
         const diff = new_ptr - @intFromPtr(ptr);
