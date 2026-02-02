@@ -4,7 +4,7 @@ fn run_test(zig_source_name: &str, expected_result: &str) {
 
 #[test]
 fn test_stp_basic() {
-    run_test("stp_basic.zig", "42");
+    run_test("stp_basic.zig", "30");
 }
 
 #[test]

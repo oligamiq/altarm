@@ -280,6 +280,10 @@ impl<
                     self.pass(token).br(*walrus_block_id);
                 }
             }
+            BranchMode::MergedBranch => {
+                // MergedBranch implies the flow merges into the next block naturally
+                // or is handled by the enclosing structure. We don't need an explicit branch.
+            }
             _ => {
                 // Other branch modes (e.g., Direct) are handled by Relooper structure.
                 // We don't need to emit anything here.
