@@ -2,9 +2,19 @@ use std::{fs, path::Path, process};
 
 #[derive(Debug, PartialEq, strum::EnumString, strum::AsRefStr)]
 pub enum ZigOptimizationLevel {
-    None,
-    Speed,
-    Size,
+    None,  // -O Debug
+    Speed, // -O ReleaseFast
+    Size,  // -O ReleaseSmall
+}
+
+impl ZigOptimizationLevel {
+    pub fn to_str(&self) -> &'static str {
+        match self {
+            ZigOptimizationLevel::None => "Debug",
+            ZigOptimizationLevel::Speed => "ReleaseFast",
+            ZigOptimizationLevel::Size => "ReleaseSmall",
+        }
+    }
 }
 
 pub enum ExpectedResult {
@@ -22,10 +32,10 @@ pub struct TestConfig {
 mod r#macro {
     #[allow(unused)]
     macro_rules! IntTest {
-        (
-            $zig_name:literal,
-            $contains:expr
-        ) => {{
+    (
+        $zig_name:literal,
+        $contains:expr
+    ) => {{
             // check that the file exists at compile time
             const _: &str = include_str!($zig_name);
 
@@ -41,10 +51,29 @@ mod r#macro {
             )
         }};
 
-        (
-            $zig_name:expr,
-            $contains:expr
-        ) => {{
+    (
+        $zig_name:literal,
+        $contains:expr,
+        opt = $opt_level:expr
+    ) => {{
+            const _: &str = include_str!($zig_name);
+            let rs_file_path = file!();
+            let test_dir = std::path::Path::new(rs_file_path)
+                .parent()
+                .expect("Failed to get parent directory of test file");
+            let zig_source_path = test_dir.join($zig_name);
+            let mut cfg = $crate::util::TestConfig::new(
+                zig_source_path.to_str().unwrap(),
+                $crate::util::ExpectedResult::Contains($contains.to_string()),
+            );
+            cfg.zig_opt($opt_level);
+            cfg
+        }};
+
+    (
+        $zig_name:expr,
+        $contains:expr
+    ) => {{
             let rs_file_path = file!();
             let test_dir = std::path::Path::new(rs_file_path)
                 .parent()
@@ -55,6 +84,24 @@ mod r#macro {
                 zig_source_path.to_str().unwrap(),
                 $crate::util::ExpectedResult::Contains($contains.to_string()),
             )
+        }};
+
+    (
+        $zig_name:expr,
+        $contains:expr,
+        opt = $opt_level:expr
+    ) => {{
+            let rs_file_path = file!();
+            let test_dir = std::path::Path::new(rs_file_path)
+                .parent()
+                .expect("Failed to get parent directory of test file");
+            let zig_source_path = test_dir.join($zig_name);
+            let mut cfg = $crate::util::TestConfig::new(
+                zig_source_path.to_str().unwrap(),
+                $crate::util::ExpectedResult::Contains($contains.to_string()),
+            );
+            cfg.zig_opt($opt_level);
+            cfg
         }};
     }
     pub(crate) use IntTest;
@@ -117,7 +164,7 @@ impl TestConfig {
                 "-target",
                 "aarch64-linux-musl",
                 "-O",
-                "ReleaseSmall",
+                self.zig_optimization_level.to_str(),
                 "-fno-entry",
                 "--name",
                 test_name,
