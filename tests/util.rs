@@ -32,7 +32,7 @@ pub struct TestConfig {
 mod r#macro {
     #[allow(unused)]
     macro_rules! IntTest {
-    (
+        (
         $zig_name:literal,
         $contains:expr
     ) => {{
@@ -51,7 +51,7 @@ mod r#macro {
             )
         }};
 
-    (
+        (
         $zig_name:literal,
         $contains:expr,
         opt = $opt_level:expr
@@ -70,7 +70,7 @@ mod r#macro {
             cfg
         }};
 
-    (
+        (
         $zig_name:expr,
         $contains:expr
     ) => {{
@@ -86,7 +86,7 @@ mod r#macro {
             )
         }};
 
-    (
+        (
         $zig_name:expr,
         $contains:expr,
         opt = $opt_level:expr

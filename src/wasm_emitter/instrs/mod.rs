@@ -80,6 +80,7 @@ impl OpcodeContext {
             Opcode::SVC => {
                 passed.syscall();
             }
+            Opcode::HINT => self.emit_hint(ctx, token, inst),
             // Opcode::HINT => {
             //     // HINT (YIELD, WFE, WFI, SEV, SEVL, etc.) - Treat as NOP
             // }

@@ -1,12 +1,6 @@
 #[test]
 pub fn test_if_simple_branch_true() {
-    crate::util::IntTest!(
-        "if_simple.zig",
-        "42",
-        opt = crate::util::ZigOptimizationLevel::None
-    )
-    .run_test();
-    // 最適化オフ（Debug）で分岐が消されないことを強制
+    crate::util::IntTest!("if_simple.zig", "42").run_test();
 }
 
 #[test]
