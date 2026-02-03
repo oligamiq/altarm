@@ -12,15 +12,22 @@ use std::env;
 use std::fs;
 use walrus::{FunctionBuilder, Module, ModuleConfig};
 use wasm_emitter::WasmEmitter;
+use wasm_emitter::cpu_utils::NormalRoot;
 use wasm_emitter::cpu_utils::SimulationAround;
 use wasm_emitter::cpu_utils::SimulationCtx;
 
+use crate::wasm_emitter::cpu_utils::Root;
+
 fn main() -> Result<()> {
     let args: Vec<String> = env::args().collect();
-    let (input_path, output_path, is_debug) = match args.len() {
+    let (input_path, output_path, debug) = match args.len() {
         2 => {
             let input_path = args.get(1).context("Input file path missing")?;
             (input_path.clone(), format!("{input_path}.wasm"), false)
+        }
+        3 if args[2] == "--debug" || args[2] == "-d" => {
+            let input_path = args.get(1).context("Input file path missing")?;
+            (input_path.clone(), format!("{input_path}.wasm"), true)
         }
         3 => (args[1].clone(), args[2].clone(), false),
         4 if args[3] == "--debug" || args[3] == "-d" => (args[1].clone(), args[2].clone(), true),
@@ -107,12 +114,15 @@ fn main() -> Result<()> {
 
         let mut builder = FunctionBuilder::new(&mut module.types, &[], &[]);
 
-        let sim_around = SimulationAround::new(&mut module, &mut builder, &buffer, &elf, is_debug)?;
+        let sim_around = SimulationAround::new(&mut module, &mut builder, &buffer, &elf, debug)?;
         let mut seq = builder.func_body();
-        GhostToken::new(|mut token| {
-            let ctx = SimulationCtx::new(&mut seq, &sim_around);
-            let emitter = WasmEmitter::new(&cfg, &ctx);
-            emitter.emit(&mut token, &shape);
+        GhostToken::new(|mut root_token| {
+            let root = NormalRoot::new(&mut module).wrap_ghost();
+            GhostToken::new(|mut token| {
+                let ctx = SimulationCtx::new(&mut seq, &root, &sim_around);
+                let emitter = WasmEmitter::new(&cfg, &ctx);
+                emitter.emit(&mut token, &mut root_token, &shape);
+            });
         });
 
         // Finish function...

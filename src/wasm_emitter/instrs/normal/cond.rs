@@ -64,7 +64,7 @@ use yaxpeax_arm::armv8::a64::*;
 // 3. If that fails, we'll try the `armv7` one (maybe it's a shared type).
 
 use crate::wasm_emitter::{
-    cpu_utils::{SimulationAround, SimulationCtx},
+    cpu_utils::{Root, SimulationAround, SimulationCtx},
     opcode_utils::OpcodeContext,
 };
 
@@ -75,9 +75,17 @@ impl OpcodeContext {
     ///
     /// CSEL <Xd>, <Xn>, <Xm>, <cond>
     /// If condition is true, Xd = Xn, else Xd = Xm.
-    pub fn emit_csel<'a: 'b, 'brand, 'b, B: Borrow<SimulationAround> + Clone>(
+    pub fn emit_csel<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
         &self,
-        ctx: &SimulationCtx<'a, 'brand, 'b, B>,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
         token: &mut GhostToken<'brand>,
         inst: &Instruction,
     ) {
@@ -109,9 +117,17 @@ impl OpcodeContext {
     ///
     /// CSNEG <Xd>, <Xn>, <Xm>, <cond>
     /// If condition is true, Xd = Xn, else Xd = NEG(Xm) = 0 - Xm.
-    pub fn emit_csneg<'a: 'b, 'brand, 'b, B: Borrow<SimulationAround> + Clone>(
+    pub fn emit_csneg<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
         &self,
-        ctx: &SimulationCtx<'a, 'brand, 'b, B>,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
         token: &mut GhostToken<'brand>,
         inst: &Instruction,
     ) {
@@ -146,9 +162,17 @@ impl OpcodeContext {
     /// CCMP <Xn>, <Xm>, #<nzcv>, <cond>
     /// If condition is true, execute CMP (SUBS with discard).
     /// If condition is false, set flags to #nzcv.
-    pub fn emit_ccmp<'a: 'b, 'brand, 'b, B: Borrow<SimulationAround> + Clone>(
+    pub fn emit_ccmp<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
         &self,
-        ctx: &SimulationCtx<'a, 'brand, 'b, B>,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
         token: &mut GhostToken<'brand>,
         inst: &Instruction,
     ) {
@@ -264,9 +288,17 @@ impl OpcodeContext {
 
     /// Emits Wasm code to evaluate an AArch64 condition code.
     /// Pushes i32 (1 if true, 0 if false) to stack.
-    pub fn emit_cond_check<'a: 'b, 'brand, 'b, B: Borrow<SimulationAround> + Clone>(
+    pub fn emit_cond_check<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
         &self,
-        ctx: &SimulationCtx<'a, 'brand, 'b, B>,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
         token: &mut GhostToken<'brand>,
         cond: u8,
     ) {

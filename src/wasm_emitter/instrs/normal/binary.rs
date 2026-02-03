@@ -5,7 +5,7 @@ use walrus::ir::BinaryOp;
 use yaxpeax_arm::armv8::a64::*;
 
 use crate::wasm_emitter::{
-    cpu_utils::{SimulationAround, SimulationCtx},
+    cpu_utils::{Root, SimulationAround, SimulationCtx},
     opcode_utils::OpcodeContext,
 };
 
@@ -67,9 +67,17 @@ impl OpcodeContext {
     /// # Notes
     /// - Handles various operand encodings (shifted register, immediate, etc.).
     /// - May panic if the operand is not supported.
-    pub fn emit_and<'a: 'b, 'brand, 'b, B: Borrow<SimulationAround> + Clone>(
+    pub fn emit_and<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
         &self,
-        ctx: &SimulationCtx<'a, 'brand, 'b, B>,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
         token: &mut GhostToken<'brand>,
         inst: &Instruction,
     ) {
@@ -84,9 +92,17 @@ impl OpcodeContext {
     ///
     /// # Notes
     /// - Handles register, shifted register, and immediate OR encodings.
-    pub fn emit_orr<'a: 'b, 'brand, 'b, B: Borrow<SimulationAround> + Clone>(
+    pub fn emit_orr<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
         &self,
-        ctx: &SimulationCtx<'a, 'brand, 'b, B>,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
         token: &mut GhostToken<'brand>,
         inst: &Instruction,
     ) {

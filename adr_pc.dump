@@ -1,0 +1,22 @@
+
+adr_pc:     file format elf64-littleaarch64
+
+
+Disassembly of section .text:
+
+00000000010101a4 <.text>:
+ 10101a4:	f81f0ffe 	str	x30, [sp, #-16]!
+ 10101a8:	94000001 	bl	0x10101ac
+ 10101ac:	aa1e03e8 	mov	x8, x30
+ 10101b0:	d50320ff 	xpaclri
+ 10101b4:	cb0803c9 	sub	x9, x30, x8
+ 10101b8:	eb1e0108 	subs	x8, x8, x30
+ 10101bc:	9a898108 	csel	x8, x8, x9, hi	// hi = pmore
+ 10101c0:	f1003d1f 	cmp	x8, #0xf
+ 10101c4:	54000088 	b.hi	0x10101d4  // b.pmore
+ 10101c8:	52800ba8 	mov	w8, #0x5d                  	// #93
+ 10101cc:	52800540 	mov	w0, #0x2a                  	// #42
+ 10101d0:	d4000001 	svc	#0x0
+ 10101d4:	52800ba8 	mov	w8, #0x5d                  	// #93
+ 10101d8:	52800040 	mov	w0, #0x2                   	// #2
+ 10101dc:	d4000001 	svc	#0x0

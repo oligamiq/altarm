@@ -5,19 +5,22 @@ use relooper::*;
 use walrus::ir::*;
 use yaxpeax_arm::armv8::a64::{Opcode, Operand};
 
-use crate::wasm_emitter::cpu_utils::{SimulationAround, SimulationCtx};
+use crate::wasm_emitter::cpu_utils::{Root, SimulationAround, SimulationCtx};
 
 use super::WasmEmitter;
 
 impl<
     'a: 'b,
-    'cfg,
-    'brand,
     'b,
+    'brand,
+    'root_brand: 'root,
+    'root,
+    'cfg,
+    R: Root + 'root,
     B: Borrow<SimulationAround> + Clone,
-    C: Borrow<SimulationCtx<'a, 'brand, 'b, B>> + Clone,
+    C: Borrow<SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>> + Clone,
     H: Borrow<HashMap<u16, InstrSeqId>> + Clone,
-> WasmEmitter<'a, 'cfg, 'brand, 'b, B, C, H>
+> WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, H>
 {
     /// Emits Wasm instructions for a single "simple" relooper block.
     ///
@@ -33,7 +36,12 @@ impl<
     /// * `dispatch_id` - Wasm dispatcher func ID.
     /// * `loop_map` - For tracking structured loop continues/breaks.
     /// * `scratch_i64` - Scratch locals for temporary values.
-    pub fn emit_simple(&self, token: &mut GhostToken<'brand>, block: &SimpleBlock<u64>) {
+    pub fn emit_simple(
+        &self,
+        token: &mut GhostToken<'brand>,
+        root_token: &mut GhostToken<'root_brand>,
+        block: &SimpleBlock<u64>,
+    ) {
         if let Some(bb) = self.cfg.blocks.get(&block.label) {
             // Calculate PC for each instruction. AArch64 instructions are 4 bytes.
             let start_pc = block.label;
@@ -49,10 +57,16 @@ impl<
                 // Ah, `bb.terminator` is separate from `bb.instructions`.
                 // `bb.instructions` contains body, `bb.terminator` contains the branch/ret.
 
-                self.emit_instruction(token, inst, pc);
+                self.emit_instruction(token, root_token, inst, pc);
             }
 
             if let Some(term) = &bb.terminator {
+                if self.ctx().debug() {
+                    println!(
+                        "Emitting terminator instruction {:?} at 0x{:x}",
+                        term.opcode, start_pc + (bb.instructions.len() as u64 * 4)
+                    );
+                }
                 match term.opcode {
                     Opcode::B => {
                         let offset_val = match &term.operands[0] {
@@ -65,7 +79,7 @@ impl<
                             let target_addr = (term_pc as i64 + offset) as u64;
 
                             if let Some(mode) = block.branches.get(&target_addr) {
-                                self.emit_branch_mode(token, mode);
+                                self.emit_branch_mode(token, root_token, mode);
                             }
                         }
                     }
@@ -79,12 +93,17 @@ impl<
                             let taken_addr = (term_pc as i64 + offset) as u64;
                             let fallthrough_addr = term_pc + 4; // Instruction is 4 bytes
 
+                            let debug = self.ctx().debug();
                             self.emit_conditional_terminator(
                                 token,
+                                root_token,
                                 block,
                                 taken_addr,
                                 fallthrough_addr,
-                                |b, token| {
+                                |b, token, _| {
+                                    if debug {
+                                        println!("Emitting condition code check for B.cond: 0x{cond:x}");
+                                    }
                                     match cond {
                                         0x0 => {
                                             // EQ: Z == 1
@@ -146,11 +165,11 @@ impl<
                                             // HI: C==1 && Z==0
                                             b.pass(token)
                                                 .flag_c()
-                                                .i64_const(1)
+                                                .i32_const(1)
                                                 .binop(walrus::ir::BinaryOp::I32Eq);
                                             b.pass(token)
                                                 .flag_z()
-                                                .i64_const(0)
+                                                .i32_const(0)
                                                 .binop(walrus::ir::BinaryOp::I32Eq);
                                             b.pass(token).binop(walrus::ir::BinaryOp::I32And);
                                         }
@@ -235,10 +254,11 @@ impl<
 
                             self.emit_conditional_terminator(
                                 token,
+                                root_token,
                                 block,
                                 taken_addr,
                                 fallthrough_addr,
-                                |b, token| {
+                                |b, token, _| {
                                     b.pass(token)
                                         .reg_with_zero(reg)
                                         .i64_const(0)
@@ -268,10 +288,11 @@ impl<
 
                             self.emit_conditional_terminator(
                                 token,
+                                root_token,
                                 block,
                                 taken_addr,
                                 fallthrough_addr,
-                                |b, token| {
+                                |b, token, _| {
                                     b.pass(token)
                                         .reg_with_zero(reg)
                                         .i64_const(0)
@@ -306,10 +327,11 @@ impl<
 
                             self.emit_conditional_terminator(
                                 token,
+                                root_token,
                                 block,
                                 taken_addr,
                                 fallthrough_addr,
-                                |b, token| {
+                                |b, token, _| {
                                     b.pass(token)
                                         .reg_with_zero(reg)
                                         .i64_const(1 << bit)
@@ -346,10 +368,11 @@ impl<
 
                             self.emit_conditional_terminator(
                                 token,
+                                root_token,
                                 block,
                                 taken_addr,
                                 fallthrough_addr,
-                                |b, token| {
+                                |b, token, _| {
                                     b.pass(token)
                                         .reg_with_zero(reg)
                                         .i64_const(1 << bit)
@@ -372,13 +395,13 @@ impl<
                             let term_pc = start_pc + (bb.instructions.len() as u64 * 4);
                             let return_addr = term_pc + 4;
                             self.pass(token).i64_const(return_addr as i64);
-                            self.pass(token).reg_with_zero(30);
+                            self.pass(token).reg_with_zero_set(30);
 
                             // 2. Branch (handled by CFG/Relooper)
                             let target_addr = (term_pc as i64 + offset) as u64;
 
                             if let Some(mode) = block.branches.get(&target_addr) {
-                                self.emit_branch_mode(token, mode);
+                                self.emit_branch_mode(token, root_token, mode);
                             }
                         }
                     }
@@ -434,11 +457,11 @@ impl<
         }
 
         if let Some(immediate) = &block.immediate {
-            self.emit_recursive(token, immediate);
+            self.emit_recursive(token, root_token, immediate);
         }
 
         if let Some(next) = &block.next {
-            self.emit_recursive(token, next);
+            self.emit_recursive(token, root_token, next);
         }
     }
 }

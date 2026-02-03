@@ -1,6 +1,6 @@
 use std::{borrow::Borrow, collections::HashMap};
 
-use crate::with_builder_macro;
+use crate::{wasm_emitter::cpu_utils::Root, with_builder_macro};
 use ghost_cell::GhostToken;
 use relooper::*;
 use walrus::ir::*;
@@ -11,13 +11,16 @@ use super::WasmEmitter;
 
 impl<
     'a: 'b,
-    'cfg,
-    'brand,
     'b,
+    'brand,
+    'root_brand: 'root,
+    'root,
+    'cfg,
+    R: Root + 'root,
     B: Borrow<SimulationAround> + Clone,
-    C: Borrow<SimulationCtx<'a, 'brand, 'b, B>> + Clone,
+    C: Borrow<SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>> + Clone,
     H: Borrow<HashMap<u16, InstrSeqId>> + Clone,
-> WasmEmitter<'a, 'cfg, 'brand, 'b, B, C, H>
+> WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, H>
 {
     /// Emits Wasm code for a structured ARM loop block provided by relooper.
     ///
@@ -27,7 +30,12 @@ impl<
     /// - Emits any chained ("next") blocks after the loop if present.
     ///
     /// # Arguments: (see `emit_simple` for meaning)
-    pub fn emit_loop(&self, token: &mut GhostToken<'brand>, loop_block: &LoopBlock<u64>) {
+    pub fn emit_loop(
+        &self,
+        token: &mut GhostToken<'brand>,
+        root_token: &mut GhostToken<'root_brand>,
+        loop_block: &LoopBlock<u64>,
+    ) {
         let inner = &loop_block.inner;
 
         // Create a Walrus loop.
@@ -45,13 +53,13 @@ impl<
             // So we map relooper `loop_block.loop_id` -> Walrus `loop_id`.
             new_loop_map.insert(loop_block.loop_id, loop_id);
 
-            with_builder_macro!(self, loop_builder, |emitter, token| {
-                emitter.emit_recursive(token, inner);
+            with_builder_macro!(self, loop_builder, |emitter, token, root_token| {
+                emitter.emit_recursive(token, root_token, inner);
             });
         });
 
         if let Some(next) = &loop_block.next {
-            self.emit_recursive(token, next);
+            self.emit_recursive(token, root_token, next);
         }
     }
 }

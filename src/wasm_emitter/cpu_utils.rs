@@ -1,5 +1,5 @@
 use std::{
-    borrow::Borrow,
+    borrow::{Borrow, BorrowMut},
     ops::{Deref, DerefMut},
 };
 
@@ -72,30 +72,79 @@ pub struct SimulationAround {
     wasi_imports: WasiImports,
     /// Debug mode flag
     #[getset(get_copy = "pub")]
-    is_debug: bool,
+    debug: bool,
 }
 
-pub struct SimulationCtx<'a, 'brand, 'b, B: Borrow<SimulationAround> + Clone> {
+pub struct NormalRoot<M: BorrowMut<Module>> {
+    module: M,
+}
+
+impl<'root> NormalRoot<&'root mut Module> {
+    pub fn new(module: &'root mut Module) -> Self {
+        NormalRoot { module }
+    }
+}
+
+impl<R: BorrowMut<Module>> Root for NormalRoot<R> {
+    fn module_mut(&mut self) -> &mut Module {
+        self.module.borrow_mut()
+    }
+}
+
+pub trait Root {
+    fn module_mut(&mut self) -> &mut Module;
+    fn wrap_ghost<'brand>(self) -> GhostCell<'brand, Self>
+    where
+        Self: Sized,
+    {
+        GhostCell::new(self)
+    }
+}
+
+pub struct SimulationCtx<
+    'a,
+    'b,
+    'brand,
+    'root_brand,
+    'root,
+    R: Root,
+    B: Borrow<SimulationAround> + Clone,
+> {
     builder: GhostCell<'brand, &'b mut InstrSeqBuilder<'a>>,
+    root: &'root GhostCell<'root_brand, R>,
     inner: B,
 }
 
-pub enum SimulationCtxWithToken<'a, 'brand, 'b, 'c, 'token, B: Borrow<SimulationAround> + Clone> {
+pub enum SimulationCtxWithToken<
+    'a,
+    'b,
+    'brand,
+    'root_brand,
+    'root,
+    'c,
+    'token,
+    R: Root,
+    B: Borrow<SimulationAround> + Clone,
+> {
     Normal {
         builder: &'c GhostCell<'brand, &'b mut InstrSeqBuilder<'a>>,
+        root: &'root GhostCell<'root_brand, R>,
         token: &'token mut GhostToken<'brand>,
-        inner: B,
-    },
-    Tmp {
-        builder: &'b mut InstrSeqBuilder<'a>,
         inner: B,
     },
 }
 
-impl<'a, 'brand, 'b, B: Borrow<SimulationAround> + Clone> SimulationCtx<'a, 'brand, 'b, B> {
-    pub fn new(builder: &'b mut InstrSeqBuilder<'a>, inner: B) -> SimulationCtx<'a, 'brand, 'b, B> {
+impl<'a, 'b, 'brand, 'root_brand, 'root, R: Root, B: Borrow<SimulationAround> + Clone>
+    SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>
+{
+    pub fn new(
+        builder: &'b mut InstrSeqBuilder<'a>,
+        root: &'root GhostCell<'root_brand, R>,
+        inner: B,
+    ) -> SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B> {
         SimulationCtx {
             builder: GhostCell::new(builder),
+            root,
             inner,
         }
     }
@@ -103,25 +152,29 @@ impl<'a, 'brand, 'b, B: Borrow<SimulationAround> + Clone> SimulationCtx<'a, 'bra
     pub fn with_builder<'s, 'b2, 'a2>(
         &'s self,
         builder: &'b2 mut InstrSeqBuilder<'a2>,
-    ) -> SimulationCtx<'a2, 'brand, 'b2, B> {
+    ) -> SimulationCtx<'a2, 'b2, 'brand, 'root_brand, 'root, R, B> {
         SimulationCtx {
             builder: GhostCell::new(builder),
+            root: self.root,
             inner: self.inner.clone(),
         }
     }
 
-    pub fn with_builder_with_fn<'s, 'builder, 'b2, R, F>(
+    pub fn with_builder_with_fn<'s, 'builder, 'b2, Re, F>(
         &'s self,
         builder: &'b2 mut InstrSeqBuilder<'builder>,
         f: F,
-    ) -> R
+    ) -> Re
     where
-        for<'token, 'u> F:
-            FnOnce(SimulationCtx<'builder, 'token, 'b2, B>, &'u mut GhostToken<'token>) -> R,
+        for<'token, 'u> F: FnOnce(
+            SimulationCtx<'builder, 'b2, 'token, 'root_brand, 'root, R, B>,
+            &'u mut GhostToken<'token>,
+        ) -> Re,
     {
         GhostToken::new(|mut token| {
             let ctx = SimulationCtx {
                 builder: GhostCell::new(builder),
+                root: self.root,
                 inner: self.inner.clone(),
             };
             f(ctx, &mut token)
@@ -131,9 +184,10 @@ impl<'a, 'brand, 'b, B: Borrow<SimulationAround> + Clone> SimulationCtx<'a, 'bra
     pub fn pass<'c, 'token>(
         &'c self,
         token: &'token mut GhostToken<'brand>,
-    ) -> SimulationCtxWithToken<'a, 'brand, 'b, 'c, 'token, B> {
+    ) -> SimulationCtxWithToken<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, R, B> {
         SimulationCtxWithToken::Normal {
             builder: &self.builder,
+            root: self.root,
             token,
             inner: self.inner.clone(),
         }
@@ -145,6 +199,10 @@ impl<'a, 'brand, 'b, B: Borrow<SimulationAround> + Clone> SimulationCtx<'a, 'bra
 
     pub fn cpu(&self) -> &SimulatedCpu {
         self.inner().cpu()
+    }
+
+    pub fn debug(&self) -> bool {
+        self.inner().debug()
     }
 
     pub fn wasi(&self) -> &WasiImports {
@@ -173,13 +231,40 @@ impl<'a, 'brand, 'b, B: Borrow<SimulationAround> + Clone> SimulationCtx<'a, 'bra
 //     }
 // }
 
-impl<'a, 'brand, 'b, 'c, 'token, B: Borrow<SimulationAround> + Clone>
-    SimulationCtxWithToken<'a, 'brand, 'b, 'c, 'token, B>
+impl<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, R: Root, B: Borrow<SimulationAround> + Clone>
+    SimulationCtxWithToken<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, R, B>
 {
     pub fn inner(&self) -> &SimulationAround {
         match self {
             SimulationCtxWithToken::Normal { inner, .. } => inner.borrow(),
-            SimulationCtxWithToken::Tmp { inner, .. } => inner.borrow(),
+        }
+    }
+
+    pub fn pass_root_token<'d, 'root_token>(
+        &'d mut self,
+        root_token: &'root_token mut GhostToken<'root_brand>,
+    ) -> SimulationCtxWithTokenWithRootToken<
+        'a,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        'c,
+        'token,
+        'd,
+        'root_token,
+        R,
+        B,
+    > {
+        SimulationCtxWithTokenWithRootToken::Normal {
+            ctx_with_token: self,
+            root_token,
+        }
+    }
+
+    pub(super) fn root_ref(&self) -> &GhostCell<'root_brand, R> {
+        match self {
+            SimulationCtxWithToken::Normal { root, .. } => root,
         }
     }
 
@@ -197,8 +282,9 @@ impl<'a, 'brand, 'b, 'c, 'token, B: Borrow<SimulationAround> + Clone>
 
     pub fn builder_mut(&mut self) -> &mut InstrSeqBuilder<'a> {
         match self {
-            SimulationCtxWithToken::Normal { builder, token, .. } => builder.borrow_mut(token),
-            SimulationCtxWithToken::Tmp { builder, .. } => builder,
+            SimulationCtxWithToken::Normal { builder, token, .. } => {
+                &mut *GhostCell::borrow_mut(builder, token)
+            }
         }
     }
 
@@ -207,7 +293,6 @@ impl<'a, 'brand, 'b, 'c, 'token, B: Borrow<SimulationAround> + Clone>
             SimulationCtxWithToken::Normal { builder, token, .. } => {
                 &*GhostCell::borrow(builder, token)
             }
-            SimulationCtxWithToken::Tmp { builder, .. } => builder,
         }
     }
 
@@ -482,8 +567,8 @@ impl<'a, 'brand, 'b, 'c, 'token, B: Borrow<SimulationAround> + Clone>
     }
 }
 
-impl<'a, 'brand, 'b, 'c, 'token, B: Borrow<SimulationAround> + Clone> Deref
-    for SimulationCtxWithToken<'a, 'brand, 'b, 'c, 'token, B>
+impl<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, R: Root, B: Borrow<SimulationAround> + Clone>
+    Deref for SimulationCtxWithToken<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, R, B>
 {
     type Target = InstrSeqBuilder<'a>;
 
@@ -492,11 +577,144 @@ impl<'a, 'brand, 'b, 'c, 'token, B: Borrow<SimulationAround> + Clone> Deref
     }
 }
 
-impl<'a, 'brand, 'b, 'c, 'token, B: Borrow<SimulationAround> + Clone> DerefMut
-    for SimulationCtxWithToken<'a, 'brand, 'b, 'c, 'token, B>
+impl<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, R: Root, B: Borrow<SimulationAround> + Clone>
+    DerefMut for SimulationCtxWithToken<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, R, B>
 {
     fn deref_mut(&mut self) -> &mut Self::Target {
         self.builder_mut()
+    }
+}
+pub enum SimulationCtxWithTokenWithRootToken<
+    'a,
+    'b,
+    'brand,
+    'root_brand,
+    'root,
+    'c,
+    'token,
+    'd,
+    'root_token,
+    R: Root,
+    B: Borrow<SimulationAround> + Clone,
+> {
+    Normal {
+        ctx_with_token:
+            &'d mut SimulationCtxWithToken<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, R, B>,
+        root_token: &'root_token mut GhostToken<'root_brand>,
+    },
+}
+
+impl<
+    'a,
+    'b,
+    'brand,
+    'root_brand,
+    'root,
+    'c,
+    'token,
+    'd,
+    'root_token,
+    R: Root,
+    B: Borrow<SimulationAround> + Clone,
+>
+    SimulationCtxWithTokenWithRootToken<
+        'a,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        'c,
+        'token,
+        'd,
+        'root_token,
+        R,
+        B,
+    >
+{
+    pub fn root(&mut self) -> &mut R {
+        match self {
+            SimulationCtxWithTokenWithRootToken::Normal {
+                ctx_with_token,
+                root_token,
+            } => {
+                let root_cell = ctx_with_token.root_ref();
+                GhostCell::borrow_mut(root_cell, root_token)
+            }
+        }
+    }
+
+    pub fn module_mut<'r#ref>(&'r#ref mut self) -> &'r#ref mut Module {
+        self.root().module_mut()
+    }
+}
+
+impl<
+    'a,
+    'b,
+    'brand,
+    'root_brand,
+    'root,
+    'c,
+    'token,
+    'd,
+    'root_token,
+    R: Root,
+    B: Borrow<SimulationAround> + Clone,
+> Deref
+    for SimulationCtxWithTokenWithRootToken<
+        'a,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        'c,
+        'token,
+        'd,
+        'root_token,
+        R,
+        B,
+    >
+{
+    type Target = SimulationCtxWithToken<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, R, B>;
+
+    fn deref(&self) -> &Self::Target {
+        match self {
+            SimulationCtxWithTokenWithRootToken::Normal { ctx_with_token, .. } => ctx_with_token,
+        }
+    }
+}
+
+impl<
+    'a,
+    'b,
+    'brand,
+    'root_brand,
+    'root,
+    'c,
+    'token,
+    'd,
+    'root_token,
+    R: Root,
+    B: Borrow<SimulationAround> + Clone,
+> DerefMut
+    for SimulationCtxWithTokenWithRootToken<
+        'a,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        'c,
+        'token,
+        'd,
+        'root_token,
+        R,
+        B,
+    >
+{
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        match self {
+            SimulationCtxWithTokenWithRootToken::Normal { ctx_with_token, .. } => ctx_with_token,
+        }
     }
 }
 
@@ -506,7 +724,7 @@ impl SimulationAround {
         _builder: &mut FunctionBuilder,
         buffer: &[u8],
         elf: &Elf,
-        is_debug: bool,
+        debug: bool,
     ) -> anyhow::Result<Self> {
         // Create Linear Memory (64MB) using MemoryManager
         let mut memory_manager = MemoryManager::new(module);
@@ -585,7 +803,7 @@ impl SimulationAround {
             })
             .expect("free should be exported");
 
-        let dispatch_builder_id = Self::dispatch_builder(module, &cpu, &wasi_imports, is_debug);
+        let dispatch_builder_id = Self::dispatch_builder(module, &cpu, &wasi_imports, debug);
 
         Ok(Self {
             cpu,
@@ -594,7 +812,7 @@ impl SimulationAround {
             scratch_i64,
             scratch_i64_inner,
             wasi_imports,
-            is_debug,
+            debug,
         })
     }
 
@@ -603,11 +821,11 @@ impl SimulationAround {
         module: &mut Module,
         cpu: &SimulatedCpu,
         wasi: &WasiImports,
-        is_debug: bool,
+        debug: bool,
     ) -> FunctionId {
         use walrus::ValType::*;
         let log_type = module.types.add(&[I64, I64, I64, I64, I64, I64, I64], &[]);
-        let log_syscall = if is_debug {
+        let log_syscall = if debug {
             module.add_import_func("env", "log_syscall", log_type).0
         } else {
             // Dummy function that does nothing

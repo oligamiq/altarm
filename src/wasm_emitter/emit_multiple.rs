@@ -4,19 +4,22 @@ use ghost_cell::GhostToken;
 use relooper::*;
 use walrus::ir::*;
 
-use crate::wasm_emitter::cpu_utils::{SimulationAround, SimulationCtx};
+use crate::wasm_emitter::cpu_utils::{Root, SimulationAround, SimulationCtx};
 
 use super::WasmEmitter;
 
 impl<
     'a: 'b,
-    'cfg,
-    'brand,
     'b,
+    'brand,
+    'root_brand: 'root,
+    'root,
+    'cfg,
+    R: Root + 'root,
     B: Borrow<SimulationAround> + Clone,
-    C: Borrow<SimulationCtx<'a, 'brand, 'b, B>> + Clone,
+    C: Borrow<SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>> + Clone,
     H: Borrow<HashMap<u16, InstrSeqId>> + Clone,
-> WasmEmitter<'a, 'cfg, 'brand, 'b, B, C, H>
+> WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, H>
 {
     /// Emits Wasm instructions for a Relooper `MultipleBlock` (switch-like or multi-path).
     ///
@@ -25,7 +28,12 @@ impl<
     /// For most linear ARM code, this is rare; appears mainly for indirect/shared targets.
     ///
     /// # Arguments: (see `emit_simple` for meaning)
-    pub fn emit_multiple(&self, token: &mut GhostToken<'brand>, multi: &MultipleBlock<u64>) {
+    pub fn emit_multiple(
+        &self,
+        token: &mut GhostToken<'brand>,
+        root_token: &mut GhostToken<'root_brand>,
+        multi: &MultipleBlock<u64>,
+    ) {
         // Relooper 'Multiple' block usually corresponds to a switch or if-else chain.
         // Since we don't have a switch variable here (Relooper structure implies control flow handles it),
         // we just emit the handled blocks sequentially?
@@ -55,7 +63,7 @@ impl<
         //
         // Let's iterate and emit.
         for handled_block in &multi.handled {
-            self.emit_recursive(token, &handled_block.inner);
+            self.emit_recursive(token, root_token, &handled_block.inner);
         }
     }
 }

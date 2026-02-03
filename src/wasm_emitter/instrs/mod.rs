@@ -1,12 +1,15 @@
 use std::{borrow::Borrow, collections::HashMap};
 
 use ghost_cell::GhostToken;
-use walrus::ir::InstrSeqId;
+use walrus::{FunctionBuilder, ir::InstrSeqId};
 use yaxpeax_arm::armv8::a64::Opcode;
 
-use crate::wasm_emitter::{
-    cpu_utils::{SimulationAround, SimulationCtx},
-    opcode_utils::OpcodeContext,
+use crate::{
+    wasm_emitter::{
+        cpu_utils::{Root, SimulationAround, SimulationCtx},
+        opcode_utils::OpcodeContext,
+    },
+    with_builder_macro,
 };
 
 use super::WasmEmitter;
@@ -16,13 +19,16 @@ pub mod simd;
 
 impl<
     'a: 'b,
-    'cfg,
-    'brand,
     'b,
+    'brand,
+    'root_brand: 'root,
+    'root,
+    'cfg,
+    R: Root + 'root,
     B: Borrow<SimulationAround> + Clone,
-    C: Borrow<SimulationCtx<'a, 'brand, 'b, B>> + Clone,
+    C: Borrow<SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>> + Clone,
     H: Borrow<HashMap<u16, InstrSeqId>> + Clone,
-> WasmEmitter<'a, 'cfg, 'brand, 'b, B, C, H>
+> WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, H>
 {
     /// Emits the Wasm instruction sequence corresponding to a given ARM AArch64 instruction.
     ///
@@ -51,17 +57,47 @@ impl<
     pub fn emit_instruction(
         &self,
         token: &mut GhostToken<'brand>,
+        root_token: &mut GhostToken<'root_brand>,
         inst: &yaxpeax_arm::armv8::a64::Instruction,
         pc: u64,
     ) {
         let op = OpcodeContext::from(inst.opcode);
-        op.emit_instruction(self.ctx(), token, inst, pc);
+        // create a function which instruction in and call that if in debug mode
+        let ctx = self.ctx();
+        if ctx.debug() {
+            let func_name = format!("emit_{:?}", inst.opcode);
+            println!("Emitting instruction via function {func_name}");
+            let mut pass = ctx.pass(token);
+            let mut root_pass = pass.pass_root_token(root_token);
+            let module = root_pass.module_mut();
+            let mut f_builder = FunctionBuilder::new(&mut module.types, &[], &[]);
+            f_builder.name(func_name);
+            let mut instr_builder = f_builder.func_body();
+
+            ctx.with_builder_with_fn(&mut instr_builder, |ctx, token| {
+                op.emit_instruction(&ctx, token, inst, pc);
+            });
+
+            let func_id = f_builder.finish(vec![], &mut module.funcs);
+            pass.call(func_id);
+        } else {
+            op.emit_instruction(ctx, token, inst, pc);
+        }
     }
 }
+
 impl OpcodeContext {
-    pub fn emit_instruction<'a: 'b, 'brand, 'b, B: Borrow<SimulationAround> + Clone>(
+    pub fn emit_instruction<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
         &self,
-        ctx: &SimulationCtx<'a, 'brand, 'b, B>,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
         token: &mut GhostToken<'brand>,
         inst: &yaxpeax_arm::armv8::a64::Instruction,
         _pc: u64,

@@ -5,7 +5,7 @@ use walrus::ir::*;
 use yaxpeax_arm::armv8::a64::*;
 
 use crate::wasm_emitter::{
-    cpu_utils::{SimulationAround, SimulationCtx},
+    cpu_utils::{Root, SimulationAround, SimulationCtx},
     opcode_utils::OpcodeContext,
 };
 
@@ -17,9 +17,17 @@ impl OpcodeContext {
     /// * `builder` - Wasm instruction builder.
     /// * `inst` - ARM instruction.
     /// * `reg_globals` - Register globals array.
-    pub fn emit_add<'a: 'b, 'brand, 'b, B: Borrow<SimulationAround> + Clone>(
+    pub fn emit_add<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
         &self,
-        ctx: &SimulationCtx<'a, 'brand, 'b, B>,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
         token: &mut GhostToken<'brand>,
         inst: &Instruction,
     ) {
@@ -38,9 +46,17 @@ impl OpcodeContext {
     /// * `inst` - ARM instruction.
     /// * `reg_globals`, `flag_globals` - Register and flag global arrays.
     /// * `scratch_i64` - Scratch locals for (result, op1, op2).
-    pub fn emit_subs<'a: 'b, 'brand, 'b, B: Borrow<SimulationAround> + Clone>(
+    pub fn emit_subs<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
         &self,
-        ctx: &SimulationCtx<'a, 'brand, 'b, B>,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
         token: &mut GhostToken<'brand>,
         inst: &Instruction,
     ) {
@@ -70,9 +86,17 @@ impl OpcodeContext {
         self.set_nzcv_sub(ctx, token);
     }
 
-    pub fn set_nzcv_sub<'a: 'b, 'brand, 'b, B: Borrow<SimulationAround> + Clone>(
+    pub fn set_nzcv_sub<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
         &self,
-        ctx: &SimulationCtx<'a, 'brand, 'b, B>,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
         token: &mut GhostToken<'brand>,
     ) {
         // N flag: result < 0 (signed)
@@ -132,9 +156,17 @@ impl OpcodeContext {
     /// * `builder` - Wasm instruction builder.
     /// * `inst` - ARM instruction.
     /// * `reg_globals` - Register globals array.
-    pub fn emit_sub<'a: 'b, 'brand, 'b, B: Borrow<SimulationAround> + Clone>(
+    pub fn emit_sub<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
         &self,
-        ctx: &SimulationCtx<'a, 'brand, 'b, B>,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
         token: &mut GhostToken<'brand>,
         inst: &Instruction,
     ) {

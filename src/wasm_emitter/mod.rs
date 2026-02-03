@@ -1,11 +1,11 @@
 use ghost_cell::GhostToken;
 use relooper::{BranchMode, ShapedBlock, SimpleBlock};
-use std::{borrow::Borrow, collections::HashMap};
+use std::{borrow::Borrow, cell::UnsafeCell, collections::HashMap};
 use walrus::InstrSeqBuilder;
 
 use crate::{
     cfg::ControlFlowGraph,
-    wasm_emitter::cpu_utils::{SimulationAround, SimulationCtx, SimulationCtxWithToken},
+    wasm_emitter::cpu_utils::{Root, SimulationAround, SimulationCtx, SimulationCtxWithToken},
 };
 use walrus::ir::InstrSeqId;
 
@@ -20,28 +20,35 @@ pub mod wasi_imports;
 #[derive(Debug, Clone)]
 pub struct WasmEmitter<
     'a: 'b,
-    'cfg,
-    'brand,
     'b,
+    'brand,
+    'root_brand: 'root,
+    'root,
+    'cfg,
+    R: Root + 'root,
     B: Borrow<SimulationAround> + Clone,
-    C: Borrow<SimulationCtx<'a, 'brand, 'b, B>> + Clone,
+    C: Borrow<SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>> + Clone,
     H: Borrow<HashMap<u16, InstrSeqId>> + Clone = HashMap<u16, InstrSeqId>,
 > {
     cfg: &'cfg ControlFlowGraph,
     // Map Relooper LoopId (u16) to Walrus InstrSeqId (for loop continues)
     loop_map: H,
     ctx: C,
-    _marker: std::marker::PhantomData<(&'a (), &'brand (), &'b (), B)>,
+    _marker:
+        std::marker::PhantomData<(&'a (), &'b (), &'brand (), &'root_brand (), &'root (), R, B)>,
 }
 
 impl<
     'a: 'b,
-    'cfg,
-    'brand,
     'b,
+    'brand,
+    'root_brand: 'root,
+    'root,
+    'cfg,
+    R: Root + 'root,
     B: Borrow<SimulationAround> + Clone,
-    C: Borrow<SimulationCtx<'a, 'brand, 'b, B>> + Clone,
-> WasmEmitter<'a, 'cfg, 'brand, 'b, B, C>
+    C: Borrow<SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>> + Clone,
+> WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, HashMap<u16, InstrSeqId>>
 {
     /// Constructs a new `WasmEmitter` instance for translating AArch64 control flow into WebAssembly.
     pub fn new(cfg: &'cfg ControlFlowGraph, ctx: C) -> Self {
@@ -56,7 +63,7 @@ impl<
 
 #[macro_export]
 macro_rules! with_builder_macro {
-    ($sl:expr, $builder:expr, |$emitter:ident, $token:ident| $body:block) => {{
+    ($sl:expr, $builder:expr, |$emitter:ident, $token:ident, $root_token:ident| $body:block) => {{
         let ctx = $sl.ctx();
         ctx.with_builder_with_fn::<(), _>($builder, |ctx, $token| {
             #[allow(unused_mut)]
@@ -73,19 +80,22 @@ macro_rules! with_builder_macro {
 }
 
 impl<
-    'a,
-    'cfg,
-    'brand,
+    'a: 'b,
     'b,
+    'brand,
+    'root_brand: 'root,
+    'root,
+    'cfg,
+    R: Root + 'root,
     B: Borrow<SimulationAround> + Clone,
-    C: Borrow<SimulationCtx<'a, 'brand, 'b, B>> + Clone,
+    C: Borrow<SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>> + Clone,
     H: Borrow<HashMap<u16, InstrSeqId>> + Clone,
-> WasmEmitter<'a, 'cfg, 'brand, 'b, B, C, H>
+> WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, H>
 {
     pub fn with_loop_map<U: Borrow<HashMap<u16, InstrSeqId>> + Clone>(
         &self,
         loop_map: U,
-    ) -> WasmEmitter<'a, 'cfg, 'brand, 'b, B, C, U> {
+    ) -> WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, U> {
         WasmEmitter {
             cfg: self.cfg,
             loop_map,
@@ -94,11 +104,22 @@ impl<
         }
     }
 
+    #[deprecated(note = "Use `with_builder_macro`")]
     pub fn with_builder<'a2, 'b2>(
         &self,
         builder: &'b2 mut InstrSeqBuilder<'a2>,
-    ) -> WasmEmitter<'a2, 'cfg, 'brand, 'b2, B, std::rc::Rc<SimulationCtx<'a2, 'brand, 'b2, B>>, H>
-    {
+    ) -> WasmEmitter<
+        'a2,
+        'b2,
+        'brand,
+        'root_brand,
+        'root,
+        'cfg,
+        R,
+        B,
+        std::rc::Rc<SimulationCtx<'a2, 'b2, 'brand, 'root_brand, 'root, R, B>>,
+        H,
+    > {
         let ctx = self.ctx();
         let ctx = ctx.with_builder(builder);
         WasmEmitter {
@@ -110,24 +131,27 @@ impl<
     }
 
     #[deprecated(note = "Use `with_builder_macro`")]
-    pub fn with_builder_with_fn<'a2, 'builder, 'b2, R, F>(
+    pub fn with_builder_with_fn<'a2, 'builder, 'b2, Re, F>(
         &self,
         builder: &'b2 mut InstrSeqBuilder<'builder>,
         f: F,
-    ) -> R
+    ) -> Re
     where
         for<'token, 'u> F: FnOnce(
             WasmEmitter<
                 'builder,
-                'cfg,
-                'token,
                 'b2,
+                'token,
+                'root_brand,
+                'root,
+                'cfg,
+                R,
                 B,
-                std::rc::Rc<SimulationCtx<'builder, 'token, 'b2, B>>,
+                std::rc::Rc<SimulationCtx<'builder, 'b2, 'token, 'root_brand, 'root, R, B>>,
                 H,
             >,
             &'u mut GhostToken<'token>,
-        ) -> R,
+        ) -> Re,
     {
         let ctx = self.ctx();
         ctx.with_builder_with_fn(builder, |ctx, token| {
@@ -145,11 +169,11 @@ impl<
     pub fn pass<'c, 'token>(
         &'c self,
         token: &'token mut GhostToken<'brand>,
-    ) -> SimulationCtxWithToken<'a, 'brand, 'b, 'c, 'token, B> {
+    ) -> SimulationCtxWithToken<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, R, B> {
         self.ctx.borrow().pass(token)
     }
 
-    pub fn ctx<'s>(&'s self) -> &'s SimulationCtx<'a, 'brand, 'b, B> {
+    pub fn ctx<'s>(&'s self) -> &'s SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B> {
         self.ctx.borrow()
     }
 
@@ -164,8 +188,13 @@ impl<
     ///
     /// # Arguments
     /// * `shape` - Root `ShapedBlock` (from relooper) representing the function's structured control flow.
-    pub fn emit(&self, token: &mut GhostToken<'brand>, shape: &ShapedBlock<u64>) {
-        Self::emit_recursive(&self, token, shape);
+    pub fn emit(
+        &self,
+        token: &mut GhostToken<'brand>,
+        root_brand: &mut GhostToken<'root_brand>,
+        shape: &ShapedBlock<u64>,
+    ) {
+        Self::emit_recursive(&self, token, root_brand, shape);
     }
 
     // Static helper function that doesn't capture `self`
@@ -186,23 +215,39 @@ impl<
     /// * `dispatch_id` - Dispatcher function.
     /// * `loop_map` - Mapping from Relooper loop IDs to Wasm block IDs for breaks/continues.
     /// * `scratch_i64` - Scratch locals for intermediate computation.
-    fn emit_recursive(&self, token: &mut GhostToken<'brand>, shape: &ShapedBlock<u64>) {
+    fn emit_recursive(
+        &self,
+        token: &mut GhostToken<'brand>,
+        root_token: &mut GhostToken<'root_brand>,
+        shape: &ShapedBlock<u64>,
+    ) {
         match shape {
-            ShapedBlock::Simple(block) => Self::emit_simple(&self, token, block),
-            ShapedBlock::Loop(loop_block) => Self::emit_loop(&self, token, loop_block),
-            ShapedBlock::Multiple(multi) => Self::emit_multiple(&self, token, multi),
+            ShapedBlock::Simple(block) => {
+                self.emit_simple(token, root_token, block);
+            }
+            ShapedBlock::Loop(loop_block) => {
+                self.emit_loop(token, root_token, loop_block);
+            }
+            ShapedBlock::Multiple(multi) => {
+                self.emit_multiple(token, root_token, multi);
+            }
         }
     }
 
     fn emit_conditional_terminator<F>(
         &self,
         token: &mut GhostToken<'brand>,
+        root_token: &mut GhostToken<'root_brand>,
         block: &SimpleBlock<u64>,
         taken_addr: u64,
         fallthrough_addr: u64,
         cond_emitter: F,
     ) where
-        F: FnOnce(&SimulationCtx<'a, 'brand, 'b, B>, &mut GhostToken<'brand>),
+        F: FnOnce(
+            &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+            &mut GhostToken<'brand>,
+            &mut GhostToken<'root_brand>,
+        ),
     {
         // Generates:
         // if cond {
@@ -235,27 +280,37 @@ impl<
         //   |else| if let Some(m) = block.branches.get(&fallthrough_addr) { emit_branch(m) }
         // )
 
-        cond_emitter(self.ctx.borrow(), token);
+        cond_emitter(self.ctx.borrow(), token, root_token);
+
+        // root_token is captured by twice in closure below
+        // but this is exclusively called within a single pass
+        let root_token = &*UnsafeCell::from_mut(root_token);
+        let branch = |builder: &mut InstrSeqBuilder<'_>, addr| {
+            if let Some(mode) = block.branches.get(&addr) {
+                let root_token = unsafe { &mut *root_token.get() };
+                with_builder_macro!(self, builder, |emitter, token, root_token| {
+                    emitter.emit_branch_mode(token, root_token, &mode);
+                });
+            }
+        };
+
         self.pass(token).if_else(
             None,
             |then_builder| {
-                if let Some(mode) = block.branches.get(&taken_addr) {
-                    with_builder_macro!(self, then_builder, |emitter, token| {
-                        emitter.emit_branch_mode(token, &mode);
-                    });
-                }
+                branch(then_builder, taken_addr);
             },
             |else_builder| {
-                if let Some(mode) = block.branches.get(&fallthrough_addr) {
-                    with_builder_macro!(self, else_builder, |emitter, token| {
-                        emitter.emit_branch_mode(token, &mode);
-                    });
-                }
+                branch(else_builder, fallthrough_addr);
             },
         );
     }
 
-    fn emit_branch_mode(&self, token: &mut GhostToken<'brand>, mode: &BranchMode) {
+    fn emit_branch_mode(
+        &self,
+        token: &mut GhostToken<'brand>,
+        root_token: &mut GhostToken<'root_brand>,
+        mode: &BranchMode,
+    ) {
         match mode {
             BranchMode::LoopBreak(_id) => {
                 // To "break" a loop in Wasm, you `br` to the block *outside* the loop.

@@ -5,7 +5,7 @@ use walrus::ir::BinaryOp;
 use yaxpeax_arm::armv8::a64::{Instruction, Operand};
 
 use crate::wasm_emitter::{
-    cpu_utils::{SimulationAround, SimulationCtx},
+    cpu_utils::{Root, SimulationAround, SimulationCtx},
     opcode_utils::OpcodeContext,
 };
 
@@ -15,9 +15,17 @@ impl OpcodeContext {
     /// # Notes
     /// - Handles various ARM64 store addressing modes (base+offset, pre/post-indexed).
     /// - Emits stores from the register global to Wasm linear memory.
-    pub fn emit_str<'a: 'b, 'brand, 'b, B: Borrow<SimulationAround> + Clone>(
+    pub fn emit_str<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
         &self,
-        ctx: &SimulationCtx<'a, 'brand, 'b, B>,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
         token: &mut GhostToken<'brand>,
         inst: &Instruction,
     ) {
@@ -49,9 +57,17 @@ impl OpcodeContext {
         }
     }
 
-    pub fn emit_stp<'a: 'b, 'brand, 'b, B: Borrow<SimulationAround> + Clone>(
+    pub fn emit_stp<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
         &self,
-        ctx: &SimulationCtx<'a, 'brand, 'b, B>,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
         token: &mut GhostToken<'brand>,
         inst: &Instruction,
     ) {
@@ -140,9 +156,17 @@ impl OpcodeContext {
     }
 
     /// Emits Wasm code for the AArch64 `LDR` (Load Register) instruction.
-    pub fn emit_ldr<'a: 'b, 'brand, 'b, B: Borrow<SimulationAround> + Clone>(
+    pub fn emit_ldr<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
         &self,
-        ctx: &SimulationCtx<'a, 'brand, 'b, B>,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
         token: &mut GhostToken<'brand>,
         inst: &Instruction,
     ) {

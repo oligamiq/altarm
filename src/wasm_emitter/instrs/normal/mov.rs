@@ -5,7 +5,7 @@ use walrus::ir::BinaryOp;
 use yaxpeax_arm::armv8::a64::Instruction;
 
 use crate::wasm_emitter::{
-    cpu_utils::{SimulationAround, SimulationCtx},
+    cpu_utils::{Root, SimulationAround, SimulationCtx},
     opcode_utils::OpcodeContext,
 };
 
@@ -17,9 +17,17 @@ impl OpcodeContext {
     /// * `builder` - Wasm instruction builder.
     /// * `inst` - ARM instruction.
     /// * `reg_globals` - Register globals array.
-    pub fn emit_movz<'a: 'b, 'brand, 'b, B: Borrow<SimulationAround> + Clone>(
+    pub fn emit_movz<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
         &self,
-        ctx: &SimulationCtx<'a, 'brand, 'b, B>,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
         token: &mut GhostToken<'brand>,
         inst: &Instruction,
     ) {
@@ -28,9 +36,17 @@ impl OpcodeContext {
             .reg_operand_set(&inst.operands[0]);
     }
 
-    pub fn emit_movn<'a: 'b, 'brand, 'b, B: Borrow<SimulationAround> + Clone>(
+    pub fn emit_movn<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
         &self,
-        ctx: &SimulationCtx<'a, 'brand, 'b, B>,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
         token: &mut GhostToken<'brand>,
         inst: &Instruction,
     ) {
