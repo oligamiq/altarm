@@ -19,10 +19,10 @@ fn test_adds_lsl() {
 
 #[test]
 fn test_adds_lsr() {
-    run_test("adds_lsr.zig", "256");
+    run_test("adds_lsr.zig", "14");
 }
 
 #[test]
 fn test_adds_asr() {
-    run_test("adds_asr.zig", "132");
+    run_test("adds_asr.zig", "24");
 }

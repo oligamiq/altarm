@@ -61,6 +61,7 @@ impl<
         inst: &yaxpeax_arm::armv8::a64::Instruction,
         pc: u64,
     ) {
+        // println!("DEBUG: Opcode: {:?}", inst.opcode); // ENABLE DEBUG PRINT
         let op = OpcodeContext::from(inst.opcode);
         // create a function which instruction in and call that if in debug mode
         let ctx = self.ctx();
@@ -134,10 +135,9 @@ impl OpcodeContext {
             //     Self::emit_ldaxr(builder, inst, reg_globals, memory_id);
             // }
             // Opcode::STXR => Self::emit_stxr(builder, inst, reg_globals, memory_id),
-
-            // Opcode::SUBS => op.emit_subs(builder, inst, reg_globals, flag_globals, scratch_i64),
-            // Opcode::ADDS => op.emit_adds(builder, inst, reg_globals, flag_globals, scratch_i64),
-            // Opcode::ANDS => op.emit_ands(builder, inst, reg_globals, flag_globals, scratch_i64),
+            Opcode::SUBS => self.emit_subs(ctx, token, inst),
+            Opcode::ADDS => self.emit_adds(ctx, token, inst),
+            Opcode::ANDS => self.emit_ands(ctx, token, inst),
             Opcode::ADD => self.emit_add(ctx, token, inst),
             Opcode::SUB => self.emit_sub(ctx, token, inst),
             Opcode::AND => self.emit_and(ctx, token, inst),
@@ -154,7 +154,7 @@ impl OpcodeContext {
             // Opcode::LDP => Self::emit_ldp(builder, inst, reg_globals, memory_id, scratch_i64),
             Opcode::MOVN => self.emit_movn(ctx, token, inst),
             Opcode::LDUR => self.emit_ldr(ctx, token, inst),
-            Opcode::SUBS => self.emit_sub(ctx, token, inst),
+            Opcode::SUBS => self.emit_subs(ctx, token, inst),
             // Opcode::STURB => Self::emit_sturb(builder, inst, reg_globals, memory_id),
             // Opcode::UBFM => Self::emit_ubfm(builder, inst, reg_globals),
             // Opcode::EOR => Self::emit_eor(builder, inst, reg_globals),
@@ -162,6 +162,7 @@ impl OpcodeContext {
             // Opcode::ORN => Self::emit_orn(builder, inst, reg_globals),
             // Opcode::EON => Self::emit_eon(builder, inst, reg_globals),
             Opcode::CSEL => self.emit_csel(ctx, token, inst),
+            Opcode::CSINC => self.emit_csinc(ctx, token, inst),
             Opcode::CSNEG => self.emit_csneg(ctx, token, inst),
             Opcode::CCMP => self.emit_ccmp(ctx, token, inst),
             // Opcode::CMHS => Self::emit_cmhs(builder, inst, vreg_globals),

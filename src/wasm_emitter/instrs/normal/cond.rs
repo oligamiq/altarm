@@ -425,4 +425,48 @@ impl OpcodeContext {
             }
         }
     }
+
+    /// Emits Wasm code for the AArch64 `CSINC` instruction.
+    ///
+    /// CSINC <Xd>, <Xn>, <Xm>, <cond>
+    /// If condition is true, Xd = Xn, else Xd = Xm + 1.
+    pub fn emit_csinc<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        let dest = &inst.operands[0];
+        let src1 = &inst.operands[1];
+        let src2 = &inst.operands[2];
+        let cond = &inst.operands[3];
+
+        let cond_code = match cond {
+            Operand::ConditionCode(c) => *c as u8,
+            _ => panic!("Expected condition code for CSINC, got {:?}", cond),
+        };
+
+        // Select (src1, src2 + 1, cond_check)
+
+        ctx.pass(token).reg_operand(src1);
+
+        // src2 + 1
+        ctx.pass(token).reg_operand(src2);
+        ctx.pass(token).i64_const(1);
+        ctx.pass(token).binop(BinaryOp::I64Add);
+
+        self.emit_cond_check(ctx, token, cond_code);
+
+        ctx.pass(token).select(Some(ValType::I64));
+
+        ctx.pass(token).reg_operand_set(dest);
+    }
 }

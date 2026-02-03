@@ -64,7 +64,8 @@ impl<
                 if self.ctx().debug() {
                     println!(
                         "Emitting terminator instruction {:?} at 0x{:x}",
-                        term.opcode, start_pc + (bb.instructions.len() as u64 * 4)
+                        term.opcode,
+                        start_pc + (bb.instructions.len() as u64 * 4)
                     );
                 }
                 match term.opcode {
@@ -102,7 +103,9 @@ impl<
                                 fallthrough_addr,
                                 |b, token, _| {
                                     if debug {
-                                        println!("Emitting condition code check for B.cond: 0x{cond:x}");
+                                        println!(
+                                            "Emitting condition code check for B.cond: 0x{cond:x}"
+                                        );
                                     }
                                     match cond {
                                         0x0 => {

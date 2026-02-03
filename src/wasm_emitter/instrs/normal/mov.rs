@@ -1,8 +1,8 @@
 use std::borrow::Borrow;
 
 use ghost_cell::GhostToken;
-use walrus::ir::BinaryOp;
-use yaxpeax_arm::armv8::a64::Instruction;
+use walrus::ir::{BinaryOp, UnaryOp};
+use yaxpeax_arm::armv8::a64::{Instruction, Operand, SizeCode};
 
 use crate::wasm_emitter::{
     cpu_utils::{Root, SimulationAround, SimulationCtx},
@@ -31,9 +31,21 @@ impl OpcodeContext {
         token: &mut GhostToken<'brand>,
         inst: &Instruction,
     ) {
-        ctx.pass(token)
-            .imm_operand(&inst.operands[1])
-            .reg_operand_set(&inst.operands[0]);
+        ctx.pass(token).imm_operand(&inst.operands[1]);
+
+        let is_32bit = match inst.operands[0] {
+            Operand::Register(size, _) | Operand::RegisterOrSP(size, _) => {
+                matches!(size, SizeCode::W)
+            }
+            _ => false,
+        };
+
+        if is_32bit {
+            ctx.pass(token).unop(UnaryOp::I32WrapI64);
+            ctx.pass(token).unop(UnaryOp::I64ExtendUI32);
+        }
+
+        ctx.pass(token).reg_operand_set(&inst.operands[0]);
     }
 
     pub fn emit_movn<
@@ -54,6 +66,19 @@ impl OpcodeContext {
             .imm_operand(&inst.operands[1])
             .i64_const(-1)
             .binop(BinaryOp::I64Xor);
+
+        let is_32bit = match inst.operands[0] {
+            Operand::Register(size, _) | Operand::RegisterOrSP(size, _) => {
+                matches!(size, SizeCode::W)
+            }
+            _ => false,
+        };
+
+        if is_32bit {
+            ctx.pass(token).unop(UnaryOp::I32WrapI64);
+            ctx.pass(token).unop(UnaryOp::I64ExtendUI32);
+        }
+
         ctx.pass(token).reg_operand_set(&inst.operands[0]);
     }
 }

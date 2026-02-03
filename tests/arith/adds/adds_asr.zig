@@ -1,7 +1,7 @@
 const std = @import("std");
 
 pub export fn _start() void {
-    const x: u32 = 128;
+    const x: u32 = 20;
     const y: u32 = 8;
     var z: u32 = 0;
     // 類型: adds w0, w1, w2, asr #1

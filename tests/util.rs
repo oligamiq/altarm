@@ -32,10 +32,10 @@ pub struct TestConfig {
 mod r#macro {
     #[allow(unused)]
     macro_rules! IntTest {
-    (
-        $zig_name:literal,
-        $contains:expr
-    ) => {{
+        (
+            $zig_name:literal,
+            $contains:expr
+        ) => {{
             // check that the file exists at compile time
             const _: &str = include_str!($zig_name);
 
@@ -51,11 +51,11 @@ mod r#macro {
             )
         }};
 
-    (
+        (
         $zig_name:literal,
         $contains:expr,
         opt = $opt_level:expr
-    ) => {{
+        ) => {{
             const _: &str = include_str!($zig_name);
             let rs_file_path = file!();
             let test_dir = std::path::Path::new(rs_file_path)
@@ -70,10 +70,10 @@ mod r#macro {
             cfg
         }};
 
-    (
+        (
         $zig_name:expr,
         $contains:expr
-    ) => {{
+        ) => {{
             let rs_file_path = file!();
             let test_dir = std::path::Path::new(rs_file_path)
                 .parent()
@@ -86,11 +86,11 @@ mod r#macro {
             )
         }};
 
-    (
-        $zig_name:expr,
-        $contains:expr,
-        opt = $opt_level:expr
-    ) => {{
+        (
+            $zig_name:expr,
+            $contains:expr,
+            opt = $opt_level:expr
+        ) => {{
             let rs_file_path = file!();
             let test_dir = std::path::Path::new(rs_file_path)
                 .parent()
@@ -104,6 +104,7 @@ mod r#macro {
             cfg
         }};
     }
+
     pub(crate) use IntTest;
 }
 #[allow(unused)]
@@ -177,7 +178,11 @@ impl TestConfig {
         assert!(elf_output.exists(), "ELF file was not created by Zig");
 
         assert_cmd::cargo_bin_cmd!("altarm")
-            .args(&[elf_output.to_str().unwrap(), wasm_output.to_str().unwrap(), "--debug"])
+            .args(&[
+                elf_output.to_str().unwrap(),
+                wasm_output.to_str().unwrap(),
+                "--debug",
+            ])
             .current_dir(&project_root)
             .assert()
             .success();

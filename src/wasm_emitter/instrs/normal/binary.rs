@@ -1,7 +1,7 @@
 use std::borrow::Borrow;
 
 use ghost_cell::GhostToken;
-use walrus::ir::BinaryOp;
+use walrus::ir::{BinaryOp, UnaryOp};
 use yaxpeax_arm::armv8::a64::*;
 
 use crate::wasm_emitter::{
@@ -10,57 +10,98 @@ use crate::wasm_emitter::{
 };
 
 impl OpcodeContext {
-    // /// Emits Wasm code for the AArch64 `ANDS` (logical AND with flags) instruction.
-    // ///
-    // /// Updates destination register and sets NZ flags (Zero/Negative) using result.
-    // /// # Arguments
-    // /// * `builder` - Wasm instruction builder.
-    // /// * `inst` - ARM instruction.
-    // /// * `reg_globals`, `flag_globals` - Register and flag globals.
-    // /// * `scratch_i64` - Scratch locals for result.
-    // pub fn emit_ands(
-    //     &self,
-    //     builder: &mut InstrSeqBuilder,
-    //     inst: &yaxpeax_arm::armv8::a64::Instruction,
-    //     reg_globals: &[GlobalId],
-    //     flag_globals: &[GlobalId],
-    //     scratch_i64: &[walrus::LocalId],
-    // ) {
-    //     let get_reg_idx = |op: &Operand| -> Option<usize> {
-    //         match op {
-    //             Operand::Register(_, idx) => Some(*idx as usize),
-    //             _ => None,
-    //         }
-    //     };
+    /// Emits Wasm code for the AArch64 `ANDS` (logical AND with flags) instruction.
+    ///
+    /// Updates destination register and sets NZ flags (Zero/Negative) using result.
+    pub fn emit_ands<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        ctx.pass(token)
+            .reg_operand(&inst.operands[1])
+            .reg_or_imm_operand(&inst.operands[2])
+            .binop(BinaryOp::I64And);
 
-    //     if let (Some(dest), Some(src1)) = (
-    //         get_reg_idx(&inst.operands[0]),
-    //         get_reg_idx(&inst.operands[1]),
-    //     ) {
-    //         builder.global_get(Self::get_reg(reg_globals, src1));
+        ctx.pass(token).save_scratch(0);
 
-    //         match &inst.operands[2] {
-    //             Operand::Register(_, src2) => {
-    //                 builder.global_get(Self::get_reg(reg_globals, *src2 as usize));
-    //             }
-    //             Operand::Immediate(val) => {
-    //                 builder.i64_const(*val as i64);
-    //             }
-    //             Operand::Imm64(val) => {
-    //                 builder.i64_const(*val as i64);
-    //             }
-    //             _ => {
-    //                 builder.i64_const(0);
-    //             }
-    //         }
+        let is_32bit = match inst.operands[0] {
+            Operand::Register(size, _) | Operand::RegisterOrSP(size, _) => {
+                matches!(size, SizeCode::W)
+            }
+            _ => false,
+        };
 
-    //         builder.binop(walrus::ir::BinaryOp::I64And);
-    //         builder.local_tee(scratch_i64[0]); // Save result
-    //         builder.global_set(Self::get_reg(reg_globals, dest));
+        ctx.pass(token).load_scratch(0);
+        if is_32bit {
+            ctx.pass(token).unop(UnaryOp::I32WrapI64);
+            ctx.pass(token).unop(UnaryOp::I64ExtendUI32);
+        }
+        ctx.pass(token).reg_operand_set(&inst.operands[0]);
 
-    //         Self::set_nz_logical(builder, flag_globals, scratch_i64[0]);
-    //     }
-    // }
+        // Set Flags (ANDS only affects N and Z, clears C and V)
+        self.set_nz_logical(ctx, token, is_32bit);
+    }
+
+    pub fn set_nz_logical<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        is_32bit: bool,
+    ) {
+        if is_32bit {
+            // Z flag: result == 0 (32-bit)
+            ctx.pass(token).load_scratch(0);
+            ctx.pass(token).unop(UnaryOp::I32WrapI64);
+            ctx.pass(token).i32_const(0);
+            ctx.pass(token).binop(BinaryOp::I32Eq);
+            ctx.pass(token).flag_z_set();
+
+            // N flag: result < 0 (signed 32-bit)
+            ctx.pass(token).load_scratch(0);
+            ctx.pass(token).unop(UnaryOp::I32WrapI64);
+            ctx.pass(token).i32_const(0);
+            ctx.pass(token).binop(BinaryOp::I32LtS);
+            ctx.pass(token).flag_n_set();
+        } else {
+            // Z flag: result == 0
+            ctx.pass(token).load_scratch(0);
+            ctx.pass(token).i64_const(0);
+            ctx.pass(token).binop(BinaryOp::I64Eq);
+            ctx.pass(token).flag_z_set();
+
+            // N flag: result < 0 (signed)
+            ctx.pass(token).load_scratch(0);
+            ctx.pass(token).i64_const(0);
+            ctx.pass(token).binop(BinaryOp::I64LtS);
+            ctx.pass(token).flag_n_set();
+        }
+
+        // C and V flags are cleared by ANDS/BICS/EORS etc?
+        // AArch64 manual: ANDS clears C and V.
+        ctx.pass(token).i32_const(0);
+        ctx.pass(token).flag_c_set();
+
+        ctx.pass(token).i32_const(0);
+        ctx.pass(token).flag_v_set();
+    }
 
     /// Emits Wasm code for the AArch64 `AND` logical instruction (register or immediate forms).
     ///
@@ -85,6 +126,19 @@ impl OpcodeContext {
             .reg_operand(&inst.operands[1])
             .reg_or_imm_operand(&inst.operands[2])
             .binop(BinaryOp::I64And);
+
+        let is_32bit = match inst.operands[0] {
+            Operand::Register(size, _) | Operand::RegisterOrSP(size, _) => {
+                matches!(size, SizeCode::W)
+            }
+            _ => false,
+        };
+
+        if is_32bit {
+            ctx.pass(token).unop(UnaryOp::I32WrapI64);
+            ctx.pass(token).unop(UnaryOp::I64ExtendUI32);
+        }
+
         ctx.pass(token).reg_operand_set(&inst.operands[0]);
     }
 
@@ -110,6 +164,19 @@ impl OpcodeContext {
             .reg_operand(&inst.operands[1])
             .reg_or_imm_operand(&inst.operands[2])
             .binop(BinaryOp::I64Or);
+
+        let is_32bit = match inst.operands[0] {
+            Operand::Register(size, _) | Operand::RegisterOrSP(size, _) => {
+                matches!(size, SizeCode::W)
+            }
+            _ => false,
+        };
+
+        if is_32bit {
+            ctx.pass(token).unop(UnaryOp::I32WrapI64);
+            ctx.pass(token).unop(UnaryOp::I64ExtendUI32);
+        }
+
         ctx.pass(token).reg_operand_set(&inst.operands[0]);
     }
 
