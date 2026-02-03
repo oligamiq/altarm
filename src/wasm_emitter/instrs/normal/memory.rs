@@ -29,30 +29,56 @@ impl OpcodeContext {
         token: &mut GhostToken<'brand>,
         inst: &Instruction,
     ) {
-        // todo!();
-        // Is this correct? using sp is difficult
-        ctx.pass(token).reg_operand(&inst.operands[0]);
+        let src_reg = &inst.operands[0];
+        let mem_operand = &inst.operands[1];
 
-        match &inst.operands[1] {
+        match mem_operand {
             Operand::RegPreIndex(base, offset, write_back) => {
-                if *write_back {
-                    ctx.pass(token)
-                        .reg_operand(&inst.operands[0])
-                        .i64_const(*offset as i64)
-                        .binop(BinaryOp::I64Add);
-                    ctx.pass(token)
-                        .twice()
-                        .reg_operand_set_by_idx(*base as usize)
-                        .store_mem();
-                } else {
-                    ctx.pass(token)
-                        .i64_const(*offset as i64)
-                        .binop(BinaryOp::I64Add);
-                    ctx.pass(token).store_mem();
+                let base_idx = *base as usize;
+                let offset = *offset as i64;
+
+                // Addr = Base + Offset
+                ctx.pass(token).reg_with_sp(base_idx);
+                if offset != 0 {
+                    ctx.pass(token).i64_const(offset);
+                    ctx.pass(token).binop(BinaryOp::I64Add);
                 }
+
+                if *write_back {
+                    // Update Base reg
+                    ctx.pass(token).twice();
+                    ctx.pass(token).reg_with_sp_set(base_idx);
+                }
+
+                // Stack: [Addr]
+                // Store Op at [Addr]
+                ctx.pass(token).reg_operand(src_reg);
+                ctx.pass(token).store_mem();
+            }
+            Operand::RegPostIndex(base, offset) => {
+                let base_idx = *base as usize;
+                let offset = *offset as i64;
+
+                // Addr = Base
+                ctx.pass(token).reg_with_sp(base_idx);
+
+                // Stack: [Addr]
+
+                // Prepare for store and update: [Addr, Addr]
+                ctx.pass(token).twice();
+
+                // Store Op at [Addr]
+                ctx.pass(token).reg_operand(src_reg);
+                ctx.pass(token).store_mem();
+                // Stack: [Addr]
+
+                // Update Base = Addr + Offset
+                ctx.pass(token).i64_const(offset);
+                ctx.pass(token).binop(BinaryOp::I64Add);
+                ctx.pass(token).reg_with_sp_set(base_idx);
             }
             _ => {
-                panic!("Unsupported STR operand: {:?}", inst.operands[1]);
+                panic!("Unsupported STR operand: {:?}", mem_operand);
             }
         }
     }
