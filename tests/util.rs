@@ -183,6 +183,12 @@ impl TestConfig {
             .success();
         assert!(wasm_output.exists(), "Wasm file was not created");
 
+        assert_cmd::Command::new("wasm-tools")
+            .args(&["validate", wasm_output.to_str().unwrap()])
+            .current_dir(&project_root)
+            .assert()
+            .success();
+
         let output = assert_cmd::cargo_bin_cmd!("run_wasmi")
             .args(&[wasm_output.to_str().unwrap()])
             .current_dir(&project_root)
