@@ -75,6 +75,8 @@ cargo test
 
 ## Debug
 You use `wasm-tools print <wasm-file>` to inspect the generated Wasm module for debugging purposes.
+You can use `llvm-objdump -d <elf-file>` to disassemble the original ELF binary for debugging purposes.
+You can use `wasm-tools validate <wasm-file>` to validate the generated Wasm module for debugging purposes.
 You can read https://github.com/bjorn3/browser_wasi_shim/blob/main/src/wasi.ts for learning implementation of WASIp1 ABI in TypeScript.
 You can read `https://arm64.syscall.sh/` for learning AArch64 Linux syscalls.
 You can read `manuals/*`.
