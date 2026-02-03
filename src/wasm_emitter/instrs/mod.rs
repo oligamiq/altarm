@@ -143,7 +143,7 @@ impl OpcodeContext {
             Opcode::AND => self.emit_and(ctx, token, inst),
             Opcode::ORR => self.emit_orr(ctx, token, inst),
             Opcode::MOVZ => self.emit_movz(ctx, token, inst),
-            // Opcode::MOVK => Self::emit_movk(builder, inst, reg_globals),
+            Opcode::MOVK => self.emit_movk(ctx, token, inst),
             // Opcode::ADRP => Self::emit_adrp(builder, inst, pc, reg_globals),
             // Opcode::ADR => Self::emit_adr(builder, inst, pc, reg_globals),
             Opcode::STR => self.emit_str(ctx, token, inst),

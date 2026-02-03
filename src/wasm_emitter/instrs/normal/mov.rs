@@ -117,4 +117,52 @@ impl OpcodeContext {
         // Write to destination register
         ctx.pass(token).reg_operand_set(&inst.operands[0]);
     }
+
+    pub fn emit_movk<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        use yaxpeax_arm::armv8::a64::{Operand, SizeCode};
+        // Operand[0]: dst reg
+        // Operand[1]: imm or ImmShift
+        let dst = &inst.operands[0];
+        let (imm16, shift) = match &inst.operands[1] {
+            Operand::ImmShift(imm, shift) => (*imm as u64, *shift as u32),
+            Operand::Immediate(imm) => (*imm as u64, 0u32),
+            op => panic!("Unsupported MOVK immediate operand: {:?}", op),
+        };
+        // Step 1: Load old value
+        ctx.pass(token).reg_operand(dst);
+        // Step 2: Mask to zero out relevant 16 bits
+        let mask = !(0xffffu64 << shift);
+        ctx.pass(token).i64_const(mask as i64);
+        ctx.pass(token).binop(BinaryOp::I64And);
+        // Step 3: Create (imm16 << shift)
+        let newval = imm16 << shift;
+        ctx.pass(token).i64_const(newval as i64);
+        ctx.pass(token).binop(BinaryOp::I64Or);
+        // Step 4: If W register, truncate/zero-extend to 32bit
+        let is_32bit = match dst {
+            Operand::Register(size, _) | Operand::RegisterOrSP(size, _) => {
+                matches!(size, SizeCode::W)
+            }
+            _ => false,
+        };
+        if is_32bit {
+            ctx.pass(token).unop(UnaryOp::I32WrapI64);
+            ctx.pass(token).unop(UnaryOp::I64ExtendUI32);
+        }
+        // Step 5: store back
+        ctx.pass(token).reg_operand_set(dst);
+    }
 }
