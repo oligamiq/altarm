@@ -177,7 +177,7 @@ impl TestConfig {
         assert!(elf_output.exists(), "ELF file was not created by Zig");
 
         assert_cmd::cargo_bin_cmd!("altarm")
-            .args(&[elf_output.to_str().unwrap(), wasm_output.to_str().unwrap()])
+            .args(&[elf_output.to_str().unwrap(), wasm_output.to_str().unwrap(), "--debug"])
             .current_dir(&project_root)
             .assert()
             .success();
