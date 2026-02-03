@@ -101,7 +101,7 @@ impl OpcodeContext {
         ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
         token: &mut GhostToken<'brand>,
         inst: &yaxpeax_arm::armv8::a64::Instruction,
-        _pc: u64,
+        pc: u64,
     ) {
         let mut passed = ctx.pass(token);
         match self.code() {
@@ -154,6 +154,7 @@ impl OpcodeContext {
             // Opcode::LDP => Self::emit_ldp(builder, inst, reg_globals, memory_id, scratch_i64),
             Opcode::MOVN => self.emit_movn(ctx, token, inst),
             Opcode::LDUR => self.emit_ldr(ctx, token, inst),
+            Opcode::ADR => self.emit_adr(ctx, token, inst, pc),
             Opcode::SUBS => self.emit_subs(ctx, token, inst),
             // Opcode::STURB => Self::emit_sturb(builder, inst, reg_globals, memory_id),
             // Opcode::UBFM => Self::emit_ubfm(builder, inst, reg_globals),

@@ -1,7 +1,6 @@
 pub export fn _start() void {
     asm volatile ("nop");
-    asm volatile (
-        \ svc #0
+    asm volatile ("svc #0"
         :
         : [number] "{x8}" (93),
           [code] "{x0}" (42),

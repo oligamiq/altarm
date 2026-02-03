@@ -52,6 +52,9 @@ impl OpcodeContext {
 
                 // Stack: [Addr]
                 // Store Op at [Addr]
+                // Wrap address to i32 for Wasm store
+                ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
+
                 ctx.pass(token).reg_operand(src_reg);
                 ctx.pass(token).store_mem();
             }
@@ -68,6 +71,9 @@ impl OpcodeContext {
                 ctx.pass(token).twice();
 
                 // Store Op at [Addr]
+                // Wrap address for store
+                ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
+
                 ctx.pass(token).reg_operand(src_reg);
                 ctx.pass(token).store_mem();
                 // Stack: [Addr]
@@ -125,12 +131,18 @@ impl OpcodeContext {
                 ctx.pass(token).twice();
 
                 // Store Op1 at [Addr]
+                // Wrap address for store
+                ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
+
                 ctx.pass(token).reg_operand(op1);
-                ctx.pass(token).store_mem(); // Consumes Addr, Op1
+                ctx.pass(token).store_mem(); // Consumes Addr(i32), Op1
 
                 // Stack: [Addr]
 
                 // Store Op2 at [Addr + 8]
+                // Wrap address for store
+                ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
+
                 ctx.pass(token).reg_operand(op2);
                 ctx.pass(token).store_mem_offset(8); // true for i64
             }
@@ -148,11 +160,17 @@ impl OpcodeContext {
                 ctx.pass(token).twice(); // [Addr, Addr, Addr]
 
                 // Store Op1
+                // Wrap address for store
+                ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
+
                 ctx.pass(token).reg_operand(op1);
                 ctx.pass(token).store_mem();
                 // Stack: [Addr, Addr]
 
                 // Store Op2
+                // Wrap address for store
+                ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
+
                 ctx.pass(token).reg_operand(op2);
                 ctx.pass(token).store_mem_offset(8);
                 // Stack: [Addr]
@@ -214,6 +232,9 @@ impl OpcodeContext {
                 }
 
                 // Stack: [Addr]
+                // Wrap address for load
+                ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
+
                 ctx.pass(token).load_mem();
                 ctx.pass(token).reg_operand_set(dest);
             }
@@ -225,6 +246,9 @@ impl OpcodeContext {
                 // Stack: [Addr]
 
                 ctx.pass(token).twice(); // [Addr, Addr]
+                                         // Wrap address for load
+                ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
+
                 ctx.pass(token).load_mem();
                 ctx.pass(token).reg_operand_set(dest);
 
