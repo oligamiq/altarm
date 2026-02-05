@@ -209,4 +209,3 @@ pub enum ExpectedResult {
 
 #[allow(unused_imports)]
 pub(crate) use IntTest;
-use wasmi_wasi::file;

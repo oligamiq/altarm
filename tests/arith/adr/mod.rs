@@ -1,13 +1,9 @@
-fn run_test(zig_source_name: &str, expected_result: &str) {
-    crate::util::IntTest!(zig_source_name, expected_result, "adr").run_test();
-}
-
 #[test]
 fn test_adr_pc() {
-    run_test("adr_pc.zig", "42");
+    crate::util::IntTest!("adr_pc.zig", "42", "adr").run_test();
 }
 
 #[test]
 fn test_adr_label() {
-    run_test("adr_label.zig", "42");
+    crate::util::IntTest!("adr_label.zig", "42", "adr").run_test();
 }
