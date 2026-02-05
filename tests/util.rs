@@ -1,4 +1,9 @@
 #[allow(unused_macros)]
+/// Macro to create an IntTest configuration.
+/// The first argument should contain only the filename.
+/// However, it must be located in the same directory.
+/// The second argument should contain the expected output upon successful execution.
+/// The third argument should contain the Opcode array that should be present when using objdump.
 macro_rules! IntTest {
     ($zig_name:expr, $contains:expr $(,)?) => {
         $crate::util::IntTest!($zig_name, $contains, [])
