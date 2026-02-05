@@ -72,21 +72,26 @@ impl TestConfig {
         }
     }
 
-    pub fn run_test(&self, _optional: Option<&str>) {
+    pub fn run_test(&self) {
         // Step 1: Compile Zig file to ELF binary.
         let path = std::path::Path::new(&self.input_file)
             .canonicalize()
             .expect("Failed to canonicalize path.");
 
+        let current_dir = path.parent().unwrap();
+
+        let file_name_with_zig = path.file_name().unwrap().to_str().unwrap();
+        let file_name = path.file_stem().unwrap().to_str().unwrap();
+
         let release = format!("-O{}", self.zig_optimization_level.to_str());
         let mut args = vec![
             "build-exe",
-            path.file_name().unwrap().to_str().unwrap(),
+            file_name_with_zig,
             "-target",
             "aarch64-linux-musl",
             &release,
             "--name",
-            path.file_stem().unwrap().to_str().unwrap(),
+            file_name,
         ];
 
         if self.fno_entry {
@@ -94,7 +99,7 @@ impl TestConfig {
         }
 
         let output = std::process::Command::new("zig")
-            .current_dir(path.parent().unwrap())
+            .current_dir(current_dir)
             .args(&args)
             .output()
             .expect("Failed to compile Zig file.");
@@ -107,9 +112,9 @@ impl TestConfig {
         }
 
         // Step 2: Run objdump on the generated binary and verify the instructions.
-        let binary_path = self.input_file.trim_end_matches(".zig"); // Adjust for platform if necessary
         let objdump_output = std::process::Command::new("llvm-objdump")
-            .args(["-d", &binary_path])
+            .args(["-d", file_name])
+            .current_dir(current_dir)
             .output()
             .expect("Failed to run objdump.");
 
@@ -137,26 +142,26 @@ impl TestConfig {
             }
         }
 
-        let project_root = std::env!("CARGO_MANIFEST_DIR");
-        let wasm_output = format!("{binary_path}.wasm");
+        let wasm_output = format!("{file_name}.wasm");
         assert_cmd::cargo_bin_cmd!("altarm")
-            .args(&[binary_path, &wasm_output, "--debug"])
-            .current_dir(&project_root)
+            .args(&[file_name, &wasm_output, "--debug"])
+            .current_dir(current_dir)
             .assert()
             .success();
 
         assert!(
-            std::path::Path::new(&wasm_output).exists(),
+            current_dir.join(&wasm_output).exists(),
             "Wasm file was not created"
         );
 
         assert_cmd::Command::new("wasm-tools")
             .args(&["validate", &wasm_output])
+            .current_dir(current_dir)
             .assert()
             .success();
         let output = assert_cmd::cargo_bin_cmd!("run_wasmi")
             .args(&[&wasm_output, "--debug"])
-            .current_dir(&project_root)
+            .current_dir(current_dir)
             .output()
             .expect("Failed to run wasm runner");
 
@@ -189,7 +194,10 @@ impl TestConfig {
         }
 
         // rm the generated binary after test
-        let _ = std::fs::remove_file(binary_path);
+        let _ = std::fs::remove_file(current_dir.join(file_name));
+
+        // rm the generated wasm file after test
+        let _ = std::fs::remove_file(current_dir.join(&wasm_output));
     }
 }
 
@@ -201,3 +209,4 @@ pub enum ExpectedResult {
 
 #[allow(unused_imports)]
 pub(crate) use IntTest;
+use wasmi_wasi::file;

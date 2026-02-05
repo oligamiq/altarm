@@ -6,7 +6,7 @@ macro_rules! define_integration_test {
     ($name:ident) => {
         #[test]
         pub fn $name() {
-            $crate::util::IntTest!(concat!(stringify!($name), ".zig"), "42", "sub").run_test(None);
+            $crate::util::IntTest!(concat!(stringify!($name), ".zig"), "42", "sub").run_test();
         }
     };
 }
@@ -224,7 +224,7 @@ fn run_generated_test(
         .join(&file_name);
     fs::write(&file_path, &content).expect("Failed to write generated zig file");
 
-    IntTest!(&file_name, "42", ["sub"]).run_test(Some("sub"));
+    IntTest!(&file_name, "42", ["sub"]).run_test();
     let _ = fs::remove_file(file_path);
 }
 

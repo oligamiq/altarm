@@ -1,38 +1,38 @@
 #[test]
 fn test_add_reg_i64() {
-    crate::util::IntTest!("add_reg_i64.zig", "42", "add").run_test(Some("add"));
+    crate::util::IntTest!("add_reg_i64.zig", "42", "add").run_test();
 }
 #[test]
 fn test_add_zero_rhs_i64() {
-    crate::util::IntTest!("add_zero_rhs_i64.zig", "42", "add").run_test(Some("add"));
+    crate::util::IntTest!("add_zero_rhs_i64.zig", "42", "add").run_test();
 }
 #[test]
 fn test_add_zero_lhs_i64() {
-    crate::util::IntTest!("add_zero_lhs_i64.zig", "42", "add").run_test(None);
+    crate::util::IntTest!("add_zero_lhs_i64.zig", "42", "add").run_test();
 }
 #[test]
 fn test_add_overflow_i64() {
-    crate::util::IntTest!("add_overflow_i64.zig", "42", "add").run_test(None);
+    crate::util::IntTest!("add_overflow_i64.zig", "42", "add").run_test();
 }
 #[test]
 fn test_add_self_i64() {
-    crate::util::IntTest!("add_self_i64.zig", "42", "add").run_test(None);
+    crate::util::IntTest!("add_self_i64.zig", "42", "add").run_test();
 }
 #[test]
 fn test_add_imm_small_i64() {
-    crate::util::IntTest!("add_imm_small_i64.zig", "42", "add").run_test(None);
+    crate::util::IntTest!("add_imm_small_i64.zig", "42", "add").run_test();
 }
 #[test]
 fn test_add_imm_max_i64() {
-    crate::util::IntTest!("add_imm_max_i64.zig", "42", "add").run_test(None);
+    crate::util::IntTest!("add_imm_max_i64.zig", "42", "add").run_test();
 }
 #[test]
 fn test_add_max_plus_one_i64() {
-    crate::util::IntTest!("add_max_plus_one_i64.zig", "42", "add").run_test(None);
+    crate::util::IntTest!("add_max_plus_one_i64.zig", "42", "add").run_test();
 }
 #[test]
 fn test_add_minvalue_i64() {
-    crate::util::IntTest!("add_minvalue_i64.zig", "42", "add").run_test(None);
+    crate::util::IntTest!("add_minvalue_i64.zig", "42", "add").run_test();
 }
 
 // ==========================================
@@ -245,8 +245,9 @@ fn run_generated_test(
     test_prefix: &str,
     replacements: &[(&str, &str)],
 ) {
-    let test_name = format!("gen_{}_{}", test_prefix, type_name);
-    let file_name = format!("{}.zig", test_name);
+    let test_name = format!("gen_{test_prefix}_{type_name}");
+    let file_name = format!("{test_name}.zig");
+
     let file_path_str = format!("tests/arith/add/{}", file_name);
     let file_path = Path::new(&file_path_str);
 
@@ -254,11 +255,13 @@ fn run_generated_test(
     for (key, val) in replacements {
         content = content.replace(key, val);
     }
+    let file_path = std::path::Path::new(file!())
+        .parent()
+        .unwrap()
+        .join(&file_name);
+    fs::write(&file_path, &content).expect("Failed to write generated zig file");
 
-    fs::write(file_path, &content).expect("Failed to write generated zig file");
-
-    IntTest!(&file_path_str, "42", ["add"]).run_test(Some("add"));
-
+    IntTest!(&file_name, "42", ["add"]).run_test();
     let _ = fs::remove_file(file_path);
 }
 
