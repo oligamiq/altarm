@@ -6,7 +6,7 @@ macro_rules! define_integration_test {
     ($name:ident) => {
         #[test]
         pub fn $name() {
-            $crate::util::IntTest!(concat!(stringify!($name), ".zig"), "42").run_test();
+            $crate::util::IntTest!(concat!(stringify!($name), ".zig"), "42", "sub").run_test(None);
         }
     };
 }
@@ -20,6 +20,8 @@ define_integration_test!(sub_min_max_i64);
 
 use std::fs;
 use std::path::Path;
+
+use crate::util::IntTest;
 
 const TYPES: &[&str] = &["i64", "i32", "i16", "i8", "u64", "u32", "u16", "u8"];
 
@@ -79,7 +81,7 @@ pub export fn _start() void {
 
     var exit_code: u64 = 1;
     const expected: {type} = 0 -% @as({type}, 42);
-    
+
     if (z == expected) {
         exit_code = 42;
     }
@@ -123,7 +125,7 @@ pub export fn _start() void {
 
     var exit_code: u64 = 1;
     const expected: {type} = std.math.maxInt({type});
-    
+
     if (z == expected) {
         exit_code = 42;
     }
@@ -143,14 +145,14 @@ pub export fn _start() void {
     const y: {type} = 2;
     const x_ptr: *const volatile {type} = &x;
     const y_ptr: *const volatile {type} = &y;
-    
+
     const shift: u6 = {shift};
-    
+
     const x_u: u64 = if (@bitSizeOf({type}) == 64) @bitCast(x_ptr.*) else @as(u64, @as(std.meta.Int(.unsigned, @bitSizeOf({type})), @bitCast(x_ptr.*)));
     const y_u: u64 = if (@bitSizeOf({type}) == 64) @bitCast(y_ptr.*) else @as(u64, @as(std.meta.Int(.unsigned, @bitSizeOf({type})), @bitCast(y_ptr.*)));
 
     const res_wide: u64 = x_u -% (y_u << shift);
-    
+
     const U = std.meta.Int(.unsigned, @bitSizeOf({type}));
     const z_bits: U = @truncate(res_wide);
     const z: {type} = @bitCast(z_bits);
@@ -179,10 +181,10 @@ const std = @import("std");
 pub export fn _start() void {
     const x: {type} = 10;
     const x_ptr: *const volatile {type} = &x;
-    
+
     const x_u: u64 = if (@bitSizeOf({type}) == 64) @bitCast(x_ptr.*) else @as(u64, @as(std.meta.Int(.unsigned, @bitSizeOf({type})), @bitCast(x_ptr.*)));
     const res_wide: u64 = x_u -% (1 << 12);
-    
+
     const U = std.meta.Int(.unsigned, @bitSizeOf({type}));
     const z_bits: U = @truncate(res_wide);
     const z: {type} = @bitCast(z_bits);
@@ -209,24 +211,20 @@ fn run_generated_test(
     test_prefix: &str,
     replacements: &[(&str, &str)],
 ) {
-    let test_name = format!("gen_{}_{}", test_prefix, type_name);
-    let file_name = format!("{}.zig", test_name);
-    let file_path_str = format!("tests/arith/sub/{}", file_name);
-    let file_path = Path::new(&file_path_str);
+    let test_name = format!("gen_{test_prefix}_{type_name}");
+    let file_name = format!("{test_name}.zig");
 
     let mut content = template.replace("{type}", type_name);
     for (key, val) in replacements {
         content = content.replace(key, val);
     }
+    let file_path = std::path::Path::new(file!())
+        .parent()
+        .unwrap()
+        .join(&file_name);
+    fs::write(&file_path, &content).expect("Failed to write generated zig file");
 
-    fs::write(file_path, &content).expect("Failed to write generated zig file");
-
-    let cfg = crate::util::TestConfig::new(
-        &file_path_str,
-        crate::util::ExpectedResult::Contains("42".to_string()),
-    );
-    cfg.run_test();
-
+    IntTest!(&file_name, "42", ["sub"]).run_test(Some("sub"));
     let _ = fs::remove_file(file_path);
 }
 

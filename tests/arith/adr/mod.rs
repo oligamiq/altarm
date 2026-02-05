@@ -1,5 +1,5 @@
 fn run_test(zig_source_name: &str, expected_result: &str) {
-    crate::util::IntTest!(zig_source_name, expected_result).run_test();
+    crate::util::IntTest!(zig_source_name, expected_result, "adr").run_test(Some("adr"));
 }
 
 #[test]

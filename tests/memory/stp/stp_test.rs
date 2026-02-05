@@ -1,23 +1,19 @@
-fn run_test(zig_source_name: &str, expected_result: &str) {
-    crate::util::IntTest!(zig_source_name, expected_result).run_test();
-}
-
 #[test]
 fn test_stp_basic() {
-    run_test("stp_basic.zig", "30");
+    crate::util::IntTest!("stp_basic.zig", "30", "stp").run_test(None);
 }
 
 #[test]
 fn test_stp_pre_index() {
-    run_test("stp_pre_index.zig", "42");
+    crate::util::IntTest!("stp_pre_index.zig", "42", "stp").run_test(None);
 }
 
 #[test]
 fn test_stp_post_index() {
-    run_test("stp_post_index.zig", "42");
+    crate::util::IntTest!("stp_post_index.zig", "42", "stp").run_test(None);
 }
 
 #[test]
 fn test_stp_offset() {
-    run_test("stp_offset.zig", "42");
+    crate::util::IntTest!("stp_offset.zig", "42", "stp").run_test(None);
 }

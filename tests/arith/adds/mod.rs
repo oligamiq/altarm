@@ -1,28 +1,24 @@
-fn run_test(zig_source_name: &str, expected_result: &str) {
-    crate::util::IntTest!(zig_source_name, expected_result).run_test();
-}
-
 #[test]
 fn test_adds_reg() {
-    run_test("adds_reg.zig", "42");
+    crate::util::IntTest!("adds_reg.zig", "42", "adds").run_test(None);
 }
 
 #[test]
 fn test_adds_imm() {
-    run_test("adds_imm.zig", "52");
+    crate::util::IntTest!("adds_imm.zig", "52", "adds").run_test(None);
 }
 
 #[test]
 fn test_adds_lsl() {
-    run_test("adds_lsl.zig", "16");
+    crate::util::IntTest!("adds_lsl.zig", "16", "adds").run_test(None);
 }
 
 #[test]
 fn test_adds_lsr() {
-    run_test("adds_lsr.zig", "14");
+    crate::util::IntTest!("adds_lsr.zig", "14", "adds").run_test(None);
 }
 
 #[test]
 fn test_adds_asr() {
-    run_test("adds_asr.zig", "24");
+    crate::util::IntTest!("adds_asr.zig", "24", "adds").run_test(None);
 }

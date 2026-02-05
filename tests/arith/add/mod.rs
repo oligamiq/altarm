@@ -1,38 +1,38 @@
 #[test]
 fn test_add_reg_i64() {
-    crate::util::IntTest!("add_reg_i64.zig", "42").run_test();
+    crate::util::IntTest!("add_reg_i64.zig", "42", "add").run_test(Some("add"));
 }
 #[test]
 fn test_add_zero_rhs_i64() {
-    crate::util::IntTest!("add_zero_rhs_i64.zig", "42").run_test();
+    crate::util::IntTest!("add_zero_rhs_i64.zig", "42", "add").run_test(Some("add"));
 }
 #[test]
 fn test_add_zero_lhs_i64() {
-    crate::util::IntTest!("add_zero_lhs_i64.zig", "42").run_test();
+    crate::util::IntTest!("add_zero_lhs_i64.zig", "42", "add").run_test(None);
 }
 #[test]
 fn test_add_overflow_i64() {
-    crate::util::IntTest!("add_overflow_i64.zig", "42").run_test();
+    crate::util::IntTest!("add_overflow_i64.zig", "42", "add").run_test(None);
 }
 #[test]
 fn test_add_self_i64() {
-    crate::util::IntTest!("add_self_i64.zig", "42").run_test();
+    crate::util::IntTest!("add_self_i64.zig", "42", "add").run_test(None);
 }
 #[test]
 fn test_add_imm_small_i64() {
-    crate::util::IntTest!("add_imm_small_i64.zig", "42").run_test();
+    crate::util::IntTest!("add_imm_small_i64.zig", "42", "add").run_test(None);
 }
 #[test]
 fn test_add_imm_max_i64() {
-    crate::util::IntTest!("add_imm_max_i64.zig", "42").run_test();
+    crate::util::IntTest!("add_imm_max_i64.zig", "42", "add").run_test(None);
 }
 #[test]
 fn test_add_max_plus_one_i64() {
-    crate::util::IntTest!("add_max_plus_one_i64.zig", "42").run_test();
+    crate::util::IntTest!("add_max_plus_one_i64.zig", "42", "add").run_test(None);
 }
 #[test]
 fn test_add_minvalue_i64() {
-    crate::util::IntTest!("add_minvalue_i64.zig", "42").run_test();
+    crate::util::IntTest!("add_minvalue_i64.zig", "42", "add").run_test(None);
 }
 
 // ==========================================
@@ -41,6 +41,8 @@ fn test_add_minvalue_i64() {
 
 use std::fs;
 use std::path::Path;
+
+use crate::util::IntTest;
 
 const TYPES: &[&str] = &["i64", "i32", "i16", "i8", "u64", "u32", "u16", "u8"];
 
@@ -192,7 +194,7 @@ pub export fn _start() void {
     const val_y: u64 = 2;
     const shift: u6 = {shift};
     const res_wide: u64 = val_x +% (val_y << shift);
-    
+
     const U = std.meta.Int(.unsigned, @bitSizeOf({type}));
     const bits: U = if (@bitSizeOf({type}) == 64) res_wide else @truncate(res_wide);
     const expected: {type} = @bitCast(bits);
@@ -222,7 +224,7 @@ pub export fn _start() void {
 
     var exit_code: u64 = 1;
     const res_wide: u64 = @as(u64, 10) + 4096;
-    
+
     const U = std.meta.Int(.unsigned, @bitSizeOf({type}));
     const bits: U = if (@bitSizeOf({type}) == 64) res_wide else @truncate(res_wide);
     const expected: {type} = @bitCast(bits);
@@ -255,11 +257,7 @@ fn run_generated_test(
 
     fs::write(file_path, &content).expect("Failed to write generated zig file");
 
-    let cfg = crate::util::TestConfig::new(
-        &file_path_str,
-        crate::util::ExpectedResult::Contains("42".to_string()),
-    );
-    cfg.run_test();
+    IntTest!(&file_path_str, "42", ["add"]).run_test(Some("add"));
 
     let _ = fs::remove_file(file_path);
 }

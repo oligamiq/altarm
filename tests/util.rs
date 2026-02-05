@@ -1,10 +1,44 @@
-use std::{fs, path::Path, process};
+#[allow(unused_macros)]
+macro_rules! IntTest {
+    ($zig_name:expr, $contains:expr $(,)?) => {
+        $crate::util::IntTest!($zig_name, $contains, [])
+    };
+
+    ($zig_name:expr, $contains:expr, [$($instruction_pattern:expr),*] $(,)?) => {{
+        let rs_file_path = file!();
+        let test_dir = std::path::Path::new(rs_file_path)
+            .parent()
+            .expect("Invalid parent path.");
+        let full_path = test_dir.join($zig_name);
+        $crate::util::TestConfig::new(
+            full_path.to_str().unwrap(),
+            $crate::util::ExpectedResult::Contains($contains.to_string()),
+            $crate::util::ExpectedResult::ContainsAll(vec![$($instruction_pattern.to_string()),*]),
+        )
+    }};
+
+    ($zig_name:expr, $contains:expr, $instruction_pattern:expr $(,)?) => {
+        $crate::util::IntTest!($zig_name, $contains, [$instruction_pattern])
+    };
+}
+
+// Define TestConfig structure
+pub struct TestConfig {
+    fno_entry: bool,
+    zig_optimization_level: ZigOptimizationLevel,
+    input_file: String,
+    expected: ExpectedResult,
+    dump_expected: ExpectedResult,
+}
 
 #[derive(Debug, PartialEq, strum::EnumString, strum::AsRefStr)]
 pub enum ZigOptimizationLevel {
-    None,  // -O Debug
+    #[strum(serialize = "Debug")]
+    None, // -O Debug
+    #[strum(serialize = "ReleaseFast")]
     Speed, // -O ReleaseFast
-    Size,  // -O ReleaseSmall
+    #[strum(serialize = "ReleaseSmall")]
+    Size, // -O ReleaseSmall
 }
 
 impl ZigOptimizationLevel {
@@ -17,99 +51,6 @@ impl ZigOptimizationLevel {
     }
 }
 
-pub enum ExpectedResult {
-    Contains(String),
-}
-
-pub struct TestConfig {
-    fno_entry: bool,
-    zig_optimization_level: ZigOptimizationLevel,
-    test_name: String,
-    source_name: String,
-    expected_result: ExpectedResult,
-}
-
-mod r#macro {
-    #[allow(unused)]
-    macro_rules! IntTest {
-        (
-            $zig_name:literal,
-            $contains:expr
-        ) => {{
-            // check that the file exists at compile time
-            const _: &str = include_str!($zig_name);
-
-            let rs_file_path = file!();
-            let test_dir = std::path::Path::new(rs_file_path)
-                .parent()
-                .expect("Failed to get parent directory of test file");
-            let zig_source_path = test_dir.join($zig_name);
-
-            $crate::util::TestConfig::new(
-                zig_source_path.to_str().unwrap(),
-                $crate::util::ExpectedResult::Contains($contains.to_string()),
-            )
-        }};
-
-        (
-        $zig_name:literal,
-        $contains:expr,
-        opt = $opt_level:expr
-        ) => {{
-            const _: &str = include_str!($zig_name);
-            let rs_file_path = file!();
-            let test_dir = std::path::Path::new(rs_file_path)
-                .parent()
-                .expect("Failed to get parent directory of test file");
-            let zig_source_path = test_dir.join($zig_name);
-            let mut cfg = $crate::util::TestConfig::new(
-                zig_source_path.to_str().unwrap(),
-                $crate::util::ExpectedResult::Contains($contains.to_string()),
-            );
-            cfg.zig_opt($opt_level);
-            cfg
-        }};
-
-        (
-        $zig_name:expr,
-        $contains:expr
-        ) => {{
-            let rs_file_path = file!();
-            let test_dir = std::path::Path::new(rs_file_path)
-                .parent()
-                .expect("Failed to get parent directory of test file");
-            let zig_source_path = test_dir.join($zig_name);
-
-            $crate::util::TestConfig::new(
-                zig_source_path.to_str().unwrap(),
-                $crate::util::ExpectedResult::Contains($contains.to_string()),
-            )
-        }};
-
-        (
-            $zig_name:expr,
-            $contains:expr,
-            opt = $opt_level:expr
-        ) => {{
-            let rs_file_path = file!();
-            let test_dir = std::path::Path::new(rs_file_path)
-                .parent()
-                .expect("Failed to get parent directory of test file");
-            let zig_source_path = test_dir.join($zig_name);
-            let mut cfg = $crate::util::TestConfig::new(
-                zig_source_path.to_str().unwrap(),
-                $crate::util::ExpectedResult::Contains($contains.to_string()),
-            );
-            cfg.zig_opt($opt_level);
-            cfg
-        }};
-    }
-
-    pub(crate) use IntTest;
-}
-#[allow(unused)]
-pub(crate) use r#macro::IntTest;
-
 impl TestConfig {
     pub fn zig_opt(&mut self, lev: impl Into<ZigOptimizationLevel>) -> &mut Self {
         self.zig_optimization_level = lev.into();
@@ -121,81 +62,100 @@ impl TestConfig {
         self
     }
 
-    pub fn new(src_name: &str, expected_result: ExpectedResult) -> Self {
+    pub fn new(input_file: &str, expected: ExpectedResult, dump_expected: ExpectedResult) -> Self {
         Self {
-            fno_entry: true,
+            fno_entry: false,
             zig_optimization_level: ZigOptimizationLevel::Size,
-            source_name: src_name.to_string(),
-            test_name: Path::new(src_name)
-                .file_stem()
-                .unwrap()
-                .to_str()
-                .unwrap()
-                .to_string(),
-            expected_result,
+            input_file: input_file.to_string(),
+            expected,
+            dump_expected,
         }
     }
 
-    pub fn run_test(&self) {
-        let Self {
-            test_name,
-            source_name,
-            expected_result,
-            ..
-        } = self;
-
-        let project_root = Path::new(std::env!("CARGO_MANIFEST_DIR"))
+    pub fn run_test(&self, _optional: Option<&str>) {
+        // Step 1: Compile Zig file to ELF binary.
+        let path = std::path::Path::new(&self.input_file)
             .canonicalize()
-            .unwrap();
-        let zig_source = project_root.join(source_name);
-        let elf_output = project_root.join(test_name);
-        let wasm_output = project_root.join(format!("{test_name}.wasm"));
+            .expect("Failed to canonicalize path.");
 
-        let status = process::Command::new("cargo")
-            .args(&["build"])
-            .current_dir(&project_root)
-            .status()
-            .expect("Failed to build cargo project");
-        assert!(status.success(), "Cargo build failed");
+        let release = format!("-O{}", self.zig_optimization_level.to_str());
+        let mut args = vec![
+            "build-exe",
+            path.file_name().unwrap().to_str().unwrap(),
+            "-target",
+            "aarch64-linux-musl",
+            &release,
+            "--name",
+            path.file_stem().unwrap().to_str().unwrap(),
+        ];
 
-        let status = process::Command::new("zig")
-            .args(&[
-                "build-exe",
-                zig_source.to_str().unwrap(),
-                "-target",
-                "aarch64-linux-musl",
-                "-O",
-                self.zig_optimization_level.to_str(),
-                "-fno-entry",
-                "--name",
-                test_name,
-            ])
-            .current_dir(&project_root)
-            .status()
-            .expect("Failed to run zig compiler");
-        assert!(status.success(), "Zig compilation failed");
+        if self.fno_entry {
+            args.push("-fno-entry");
+        }
 
-        assert!(elf_output.exists(), "ELF file was not created by Zig");
+        let output = std::process::Command::new("zig")
+            .current_dir(path.parent().unwrap())
+            .args(&args)
+            .output()
+            .expect("Failed to compile Zig file.");
 
+        if !output.status.success() {
+            panic!(
+                "Zig compilation failed: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+
+        // Step 2: Run objdump on the generated binary and verify the instructions.
+        let binary_path = self.input_file.trim_end_matches(".zig"); // Adjust for platform if necessary
+        let objdump_output = std::process::Command::new("llvm-objdump")
+            .args(["-d", &binary_path])
+            .output()
+            .expect("Failed to run objdump.");
+
+        if !objdump_output.status.success() {
+            panic!(
+                "Objdump failed: {}",
+                String::from_utf8_lossy(&objdump_output.stderr)
+            );
+        }
+
+        let objdump_result = String::from_utf8_lossy(&objdump_output.stdout);
+
+        match &self.dump_expected {
+            ExpectedResult::Contains(instruction) => {
+                if !objdump_result.contains(instruction) {
+                    panic!("Expected instruction '{instruction}' not found in objdump output.",);
+                }
+            }
+            ExpectedResult::ContainsAll(instructions) => {
+                for instruction in instructions {
+                    if !objdump_result.contains(instruction) {
+                        panic!("Expected instruction '{instruction}' not found in objdump output.",);
+                    }
+                }
+            }
+        }
+
+        let project_root = std::env!("CARGO_MANIFEST_DIR");
+        let wasm_output = format!("{binary_path}.wasm");
         assert_cmd::cargo_bin_cmd!("altarm")
-            .args(&[
-                elf_output.to_str().unwrap(),
-                wasm_output.to_str().unwrap(),
-                "--debug",
-            ])
+            .args(&[binary_path, &wasm_output, "--debug"])
             .current_dir(&project_root)
             .assert()
             .success();
-        assert!(wasm_output.exists(), "Wasm file was not created");
+
+        assert!(
+            std::path::Path::new(&wasm_output).exists(),
+            "Wasm file was not created"
+        );
 
         assert_cmd::Command::new("wasm-tools")
-            .args(&["validate", wasm_output.to_str().unwrap()])
-            .current_dir(&project_root)
+            .args(&["validate", &wasm_output])
             .assert()
             .success();
-
         let output = assert_cmd::cargo_bin_cmd!("run_wasmi")
-            .args(&[wasm_output.to_str().unwrap()])
+            .args(&[&wasm_output, "--debug"])
             .current_dir(&project_root)
             .output()
             .expect("Failed to run wasm runner");
@@ -207,22 +167,37 @@ impl TestConfig {
             println!("Wasm Runner Stdout:\n{stdout}");
             println!("Wasm Runner Stderr:\n{stderr}");
         }
+        assert!(
+            output.status.success(),
+            "Wasm runner failed with stderr:\n{}",
+            stderr
+        );
 
-        assert!(output.status.success(), "Wasm runner failed");
-
-        println!("Wasm Runner Output for {test_name}:\n{stdout}");
-
-        match expected_result {
-            ExpectedResult::Contains(s) => assert!(
-                stdout.contains(s),
-                "Output did not contain the result '{}' (stdout: {})",
-                s,
-                stdout
-            ),
+        match &self.expected {
+            ExpectedResult::Contains(expected_str) => {
+                if !stdout.contains(expected_str) {
+                    panic!("Expected output '{expected_str}' not found in wasm runner output.",);
+                }
+            }
+            ExpectedResult::ContainsAll(expected_strs) => {
+                for expected_str in expected_strs {
+                    if !stdout.contains(expected_str) {
+                        panic!("Expected output '{expected_str}' not found in wasm runner output.",);
+                    }
+                }
+            }
         }
 
-        let _ = fs::remove_file(elf_output);
-        let _ = fs::remove_file(&wasm_output);
-        let _ = fs::remove_file(project_root.join(format!("{test_name}.o")));
+        // rm the generated binary after test
+        let _ = std::fs::remove_file(binary_path);
     }
 }
+
+// Define ExpectedResult enum
+pub enum ExpectedResult {
+    Contains(String),
+    ContainsAll(Vec<String>),
+}
+
+#[allow(unused_imports)]
+pub(crate) use IntTest;
