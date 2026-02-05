@@ -4,6 +4,7 @@
         "getset",
         "instrs",
         "movz",
+        "objdump",
         "Relooper",
         "syscall",
         "syscalls",

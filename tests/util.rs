@@ -5,11 +5,28 @@
 /// The second argument should contain the expected output upon successful execution.
 /// The third argument should contain the Opcode array that should be present when using objdump.
 macro_rules! IntTest {
-    ($zig_name:expr, $contains:expr $(,)?) => {
+    ($zig_name:literal, $contains:expr $(,)?) => {
+        {
+            const _: &'static str = include_str!($zig_name);
+            $crate::util::IntTest!(@non_literal $zig_name, $contains, [])
+        }
+    };
+
+    ($zig_name:literal, $contains:expr, [$($instruction_pattern:expr),*] $(,)?) => {{
+        const _: &'static str = include_str!($zig_name);
+        $crate::util::IntTest!(@non_literal $zig_name, $contains, [$($instruction_pattern),*])
+    }};
+
+    ($zig_name:literal, $contains:expr, $instruction_pattern:expr $(,)?) => {{
+        const _: &'static str = include_str!($zig_name);
+        $crate::util::IntTest!(@non_literal $zig_name, $contains, [$instruction_pattern])
+    }};
+
+    ($(@non_literal)? $zig_name:expr, $contains:expr $(,)?) => {
         $crate::util::IntTest!($zig_name, $contains, [])
     };
 
-    ($zig_name:expr, $contains:expr, [$($instruction_pattern:expr),*] $(,)?) => {{
+    ($(@non_literal)? $zig_name:expr, $contains:expr, [$($instruction_pattern:expr),*] $(,)?) => {{
         let rs_file_path = file!();
         let test_dir = std::path::Path::new(rs_file_path)
             .parent()
@@ -22,7 +39,7 @@ macro_rules! IntTest {
         )
     }};
 
-    ($zig_name:expr, $contains:expr, $instruction_pattern:expr $(,)?) => {
+    ($(@non_literal)? $zig_name:expr, $contains:expr, $instruction_pattern:expr $(,)?) => {
         $crate::util::IntTest!($zig_name, $contains, [$instruction_pattern])
     };
 }

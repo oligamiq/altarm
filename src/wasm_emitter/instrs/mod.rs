@@ -155,7 +155,6 @@ impl OpcodeContext {
             Opcode::MOVN => self.emit_movn(ctx, token, inst),
             Opcode::LDUR => self.emit_ldr(ctx, token, inst),
             Opcode::ADR => self.emit_adr(ctx, token, inst, pc),
-            Opcode::SUBS => self.emit_subs(ctx, token, inst),
             // Opcode::STURB => Self::emit_sturb(builder, inst, reg_globals, memory_id),
             // Opcode::UBFM => Self::emit_ubfm(builder, inst, reg_globals),
             // Opcode::EOR => Self::emit_eor(builder, inst, reg_globals),
