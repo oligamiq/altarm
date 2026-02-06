@@ -35,6 +35,12 @@ fn test_add_minvalue_i64() {
     crate::util::IntTest!("add_minvalue_i64.zig", "42", "add").run_test();
 }
 
+#[test]
+fn test_addition_runtime() {
+    // Tests runtime addition (10 + 20 = 30).
+    crate::util::IntTest!("zig_add_runtime.zig", "30", ["add"]).run_test();
+}
+
 // ==========================================
 // Abstract Test Generation System
 // ==========================================

@@ -1,5 +1,8 @@
-// Placeholder IntegrationTest
-pub struct IntegrationTest;
+#[test]
+fn test_subtraction_runtime() {
+    // Tests runtime subtraction (30 - 10 = 20) or equivalent.
+    crate::util::IntTest!("zig_sub_runtime.zig", "30", ["sub"]).run_test();
+}
 
 // Complete macro for `define_integration_test!`
 macro_rules! define_integration_test {
