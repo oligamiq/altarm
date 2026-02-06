@@ -252,7 +252,7 @@ fn run_generated_test(
     replacements: &[(&str, &str)],
 ) {
     let test_name = format!("gen_{test_prefix}_{type_name}");
-    let file_name = format!("{test_name}.zig");
+    let file_name = format!("__gen_{test_name}.zig");
 
     let file_path_str = format!("tests/arith/add/{}", file_name);
     let file_path = Path::new(&file_path_str);

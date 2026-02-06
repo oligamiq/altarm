@@ -103,17 +103,17 @@ impl TestConfig {
         let current_dir = path.parent().unwrap();
 
         let file_name_with_zig = path.file_name().unwrap().to_str().unwrap();
-        let file_name = path.file_stem().unwrap().to_str().unwrap();
+        let file_name = format!("__gen_{}", path.file_stem().unwrap().to_str().unwrap());
 
         let release = format!("-O{}", self.zig_optimization_level.to_str());
         let mut args = vec![
             "build-exe",
-            file_name_with_zig,
+            &file_name_with_zig,
             "-target",
             "aarch64-linux-musl",
             &release,
             "--name",
-            file_name,
+            &file_name,
         ];
 
         if self.fno_entry {
@@ -135,7 +135,7 @@ impl TestConfig {
 
         // Step 2: Run objdump on the generated binary and verify the instructions.
         let objdump_output = std::process::Command::new("llvm-objdump")
-            .args(["-d", file_name])
+            .args(["-d", &file_name])
             .current_dir(current_dir)
             .output()
             .expect("Failed to run objdump.");
@@ -164,9 +164,9 @@ impl TestConfig {
             }
         }
 
-        let wasm_output = format!("{file_name}.wasm");
+        let wasm_output = format!("__gen_{file_name}.wasm");
         assert_cmd::cargo_bin_cmd!("altarm")
-            .args(&[file_name, &wasm_output, "--debug"])
+            .args(&[&file_name, &wasm_output, "--debug"])
             .current_dir(current_dir)
             .assert()
             .success();
@@ -216,10 +216,10 @@ impl TestConfig {
         }
 
         // rm the generated binary after test
-        let _ = std::fs::remove_file(current_dir.join(file_name));
+        let _ = std::fs::remove_file(current_dir.join(&file_name));
 
         // rm the generated wasm file after test
-        let _ = std::fs::remove_file(current_dir.join(&wasm_output));
+        let _ = std::fs::remove_file(current_dir.join(wasm_output));
     }
 }
 
