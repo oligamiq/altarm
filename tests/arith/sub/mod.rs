@@ -19,7 +19,6 @@ define_integration_test!(sub_min_max_i64);
 // ==========================================
 
 use std::fs;
-use std::path::Path;
 
 use crate::util::IntTest;
 
