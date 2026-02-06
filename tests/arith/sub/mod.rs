@@ -214,7 +214,7 @@ fn run_generated_test(
     replacements: &[(&str, &str)],
 ) {
     let test_name = format!("gen_{test_prefix}_{type_name}");
-    let file_name = format!("{test_name}.zig");
+    let file_name = format!("__gen_{test_name}.zig");
 
     let mut content = template.replace("{type}", type_name);
     for (key, val) in replacements {
