@@ -2,3 +2,5 @@
 
 /zig_hello
 /test_integration_hello*
+
+**/__gen_*
