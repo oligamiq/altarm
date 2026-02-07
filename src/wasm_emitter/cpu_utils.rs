@@ -816,10 +816,11 @@ impl SimulationAround {
         _builder: &mut FunctionBuilder,
         buffer: &[u8],
         elf: &Elf,
+        heap_size: u32,
         debug: bool,
     ) -> anyhow::Result<Self> {
-        // Create Linear Memory (64MB) using MemoryManager
-        let mut memory_manager = MemoryManager::new(module);
+        // Create Linear Memory using MemoryManager
+        let memory_manager = MemoryManager::new(module, elf, buffer, heap_size);
         let memory_id = memory_manager.id();
 
         let reg: [GlobalId; 31] = std::array::from_fn(|_| {
@@ -876,31 +877,6 @@ impl SimulationAround {
         };
 
         let wasi_imports = WasiImports::new(module);
-
-        // Load Segments into Wasm Memory
-        memory_manager.load_elf_segments(module, &elf, &buffer)?;
-        memory_manager.inject_allocator(module);
-
-        // ... (malloc/free lookups) ...
-        let _malloc_id = module
-            .exports
-            .iter()
-            .find(|e| e.name == "malloc")
-            .map(|e| match e.item {
-                walrus::ExportItem::Function(id) => id,
-                _ => panic!("malloc is not a function"),
-            })
-            .expect("malloc should be exported");
-
-        let _free_id = module
-            .exports
-            .iter()
-            .find(|e| e.name == "free")
-            .map(|e| match e.item {
-                walrus::ExportItem::Function(id) => id,
-                _ => panic!("free is not a function"),
-            })
-            .expect("free should be exported");
 
         let dispatch_builder_id = Self::dispatch_builder(module, &cpu, &wasi_imports, debug);
 

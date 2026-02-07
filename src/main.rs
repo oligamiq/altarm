@@ -114,7 +114,8 @@ fn main() -> Result<()> {
 
         let mut builder = FunctionBuilder::new(&mut module.types, &[], &[]);
 
-        let sim_around = SimulationAround::new(&mut module, &mut builder, &buffer, &elf, debug)?;
+        const DEFAULT_HEAP_SIZE: u32 = 256 * 1024 * 1024; // 256 MB
+        let sim_around = SimulationAround::new(&mut module, &mut builder, &buffer, &elf, DEFAULT_HEAP_SIZE, debug)?;
         let mut seq = builder.func_body();
         GhostToken::new(|mut root_token| {
             let root = NormalRoot::new(&mut module).wrap_ghost();
