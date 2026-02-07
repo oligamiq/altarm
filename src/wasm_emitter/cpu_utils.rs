@@ -597,7 +597,10 @@ impl<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, R: Root, B: Borrow<Simulati
         self.builder_mut().load(
             mem_id,
             LoadKind::V128,
-            MemArg { align: 0, offset: 0 },
+            MemArg {
+                align: 0,
+                offset: 0,
+            },
         );
         self
     }
@@ -825,17 +828,20 @@ impl SimulationAround {
                 .add_local(ValType::I64, true, InitExpr::Value(ir::Value::I64(0)))
         });
 
-        let sp = module
-            .globals
-            .add_local(ValType::I64, true, InitExpr::Value(ir::Value::I64(0x10000)));
+        let sp =
+            module
+                .globals
+                .add_local(ValType::I64, true, InitExpr::Value(ir::Value::I64(0x10000)));
 
-        let zero_reg = module
-            .globals
-            .add_local(ValType::I64, true, InitExpr::Value(ir::Value::I64(0)));
+        let zero_reg =
+            module
+                .globals
+                .add_local(ValType::I64, true, InitExpr::Value(ir::Value::I64(0)));
 
-        let tpidr_el0 = module
-            .globals
-            .add_local(ValType::I64, true, InitExpr::Value(ir::Value::I64(0)));
+        let tpidr_el0 =
+            module
+                .globals
+                .add_local(ValType::I64, true, InitExpr::Value(ir::Value::I64(0)));
 
         let mut gen_flag = || {
             module

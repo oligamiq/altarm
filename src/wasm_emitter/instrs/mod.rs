@@ -42,6 +42,7 @@ impl<
     /// * `builder` - The Wasm instruction sequence builder to emit into
     /// * `inst` - The parsed ARM instruction to translate
     /// * `pc` - The program counter of the instruction (used e.g. for ADR/ADRP)
+
     /// * `reg_globals` - All ARM general-purpose registers as Wasm globals (X0-X30, X31=ZR/SP)
     /// * `flag_globals` - Processor flags (N, Z, C, V) as Wasm globals
     /// * `tpidr_el0_global` - Special global for thread pointer register (TPIDR_EL0)
@@ -145,7 +146,7 @@ impl OpcodeContext {
             Opcode::ORR => self.emit_orr(ctx, token, inst),
             Opcode::MOVZ => self.emit_movz(ctx, token, inst),
             Opcode::MOVK => self.emit_movk(ctx, token, inst),
-            // Opcode::ADRP => Self::emit_adrp(builder, inst, pc, reg_globals),
+            Opcode::ADRP => self.emit_adrp(ctx, token, inst, pc),
             // Opcode::ADR => Self::emit_adr(builder, inst, pc, reg_globals),
             Opcode::STR => self.emit_str(ctx, token, inst),
             Opcode::LDR => self.emit_ldr(ctx, token, inst),

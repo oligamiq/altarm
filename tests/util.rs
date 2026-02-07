@@ -173,7 +173,10 @@ impl TestConfig {
             }
             ExpectedResult::ContainsAll(instructions) => {
                 for instruction in instructions {
-                    if !extracted_instructions.iter().any(|&inst| inst.contains(instruction)) {
+                    if !extracted_instructions
+                        .iter()
+                        .any(|&inst| inst.contains(instruction))
+                    {
                         panic!("Expected instruction '{instruction}' not found in objdump output.",);
                     }
                 }

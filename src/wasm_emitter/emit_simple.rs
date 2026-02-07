@@ -10,17 +10,17 @@ use crate::wasm_emitter::cpu_utils::{Root, SimulationAround, SimulationCtx};
 use super::WasmEmitter;
 
 impl<
-        'a: 'b,
-        'b,
-        'brand,
-        'root_brand: 'root,
-        'root,
-        'cfg,
-        R: Root + 'root,
-        B: Borrow<SimulationAround> + Clone,
-        C: Borrow<SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>> + Clone,
-        H: Borrow<HashMap<u16, InstrSeqId>> + Clone,
-    > WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, H>
+    'a: 'b,
+    'b,
+    'brand,
+    'root_brand: 'root,
+    'root,
+    'cfg,
+    R: Root + 'root,
+    B: Borrow<SimulationAround> + Clone,
+    C: Borrow<SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>> + Clone,
+    H: Borrow<HashMap<u16, InstrSeqId>> + Clone,
+> WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, H>
 {
     /// Emits Wasm instructions for a single "simple" relooper block.
     ///
