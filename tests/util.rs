@@ -227,8 +227,8 @@ impl TestConfig {
         let stdout = String::from_utf8_lossy(&output.stdout);
         let stderr = String::from_utf8_lossy(&output.stderr);
 
+        println!("Wasm Runner Stdout:\n{stdout}");
         if !output.status.success() {
-            println!("Wasm Runner Stdout:\n{stdout}");
             println!("Wasm Runner Stderr:\n{stderr}");
         }
         assert!(

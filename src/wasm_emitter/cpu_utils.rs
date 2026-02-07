@@ -820,7 +820,7 @@ impl SimulationAround {
         debug: bool,
     ) -> anyhow::Result<Self> {
         // Create Linear Memory using MemoryManager
-        let memory_manager = MemoryManager::new(module, elf, buffer, heap_size);
+        let memory_manager = MemoryManager::new(module, elf, buffer, heap_size, debug);
         let memory_id = memory_manager.id();
 
         let reg: [GlobalId; 31] = std::array::from_fn(|_| {

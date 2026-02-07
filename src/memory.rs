@@ -36,7 +36,7 @@ pub struct MemoryManager {
 }
 
 impl MemoryManager {
-    pub fn new(module: &mut Module, elf: &Elf, buffer: &[u8], heap_size: u32) -> Self {
+    pub fn new(module: &mut Module, elf: &Elf, buffer: &[u8], heap_size: u32, debug: bool) -> Self {
         // Calculate section ends
         let mut text_end = None;
         let mut ro_data_end = None;
@@ -78,6 +78,17 @@ impl MemoryManager {
         let stack_end = heap_end + 0x100000; // 1MB for stack
         let abi_reserved_end = stack_end + 0x100000; // 1MB for ABI reserved
 
+        if debug {
+            println!("Memory Layout:");
+            println!("  .text end:        0x{:08x}", text_end);
+            println!("  .rodata end:      0x{:08x}", ro_data_end);
+            println!("  .data end:        0x{:08x}", data_end);
+            println!("  .bss end:         0x{:08x}", bss_end);
+            println!("  heap end:         0x{:08x}", heap_end);
+            println!("  stack end:        0x{:08x}", stack_end);
+            println!("  abi reserved end: 0x{:08x}", abi_reserved_end);
+        }
+
         // Create Linear Memory (64MB)
         let memory_id = module.memories.add_local(false, abi_reserved_end / 65536, Some(abi_reserved_end / 65536));
         module.exports.add("memory", memory_id);
@@ -99,6 +110,13 @@ impl MemoryManager {
                     }),
                     segment_data.to_vec(),
                 );
+                if debug {
+                    println!(
+                        "Loaded segment at 0x{:08x} (size: {} bytes)",
+                        memory_offset,
+                        segment_data.len()
+                    );
+                }
             }
         }
 
