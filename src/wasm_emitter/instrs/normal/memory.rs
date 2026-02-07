@@ -84,7 +84,8 @@ impl OpcodeContext {
                 ctx.pass(token).reg_with_sp_set(base_idx);
             }
             _ => {
-                panic!("Unsupported STR operand: {:?}", mem_operand);
+                println!("STR Debug: Operand Details = {:?}", mem_operand);
+                panic!("Unsupported STR operand encountered.");
             }
         }
     }
@@ -192,10 +193,14 @@ impl OpcodeContext {
                 //
                 // Actually, let's look at `RegPreIndex` usage. It has `offset` and `write_back`.
                 // If offset is 0 and write_back is false, it's `[base]`.
-                panic!("Unsupported STP operand (Register?): {:?}", mem_operand)
+                println!("STP Debug (Register?): Operand = {:?}", mem_operand);
+                panic!("Unsupported STP operand encountered.");
             }
 
-            _ => panic!("Unsupported STP operand: {:?}", mem_operand),
+            _ => {
+                println!("STP Debug: Operand Details = {:?}", mem_operand);
+                panic!("Unsupported STP operand encountered.");
+            }
         }
     }
 

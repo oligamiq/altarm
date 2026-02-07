@@ -218,7 +218,7 @@ impl<
     fn emit_recursive(
         &self,
         token: &mut GhostToken<'brand>,
-        root_token: &mut GhostToken<'root_brand>,
+        root_token: &mut GhostToken<'root_brand>, // Restored to avoid name mismatch
         shape: &ShapedBlock<u64>,
     ) {
         match shape {

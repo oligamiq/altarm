@@ -1,15 +1,16 @@
 use std::{borrow::Borrow, collections::HashMap};
 
 use ghost_cell::GhostToken;
-use walrus::{FunctionBuilder, ir::InstrSeqId};
-use yaxpeax_arm::armv8::a64::Opcode;
+use walrus::{
+    FunctionBuilder,
+    InstrSeqBuilder,
+    ir::InstrSeqId, // Removed unused imports 'Const' and 'Value'
+};
+use yaxpeax_arm::armv8::a64::{Opcode, Operand};
 
-use crate::{
-    wasm_emitter::{
-        cpu_utils::{Root, SimulationAround, SimulationCtx},
-        opcode_utils::OpcodeContext,
-    },
-    with_builder_macro,
+use crate::wasm_emitter::{
+    cpu_utils::{Root, SimulationAround, SimulationCtx},
+    opcode_utils::OpcodeContext,
 };
 
 use super::WasmEmitter;
@@ -216,7 +217,9 @@ impl OpcodeContext {
             Opcode::B => {
                 unreachable!("B should be handled in emit_simple after instruction emission");
             }
-            // Opcode::MOVI => {
+            Opcode::MOVI => {
+                self.emit_movi(ctx, token, inst);
+            }
             //     MOVI implementation above
             // }
             _ => {
