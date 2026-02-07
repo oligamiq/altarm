@@ -32,6 +32,12 @@ impl OpcodeContext {
         let src_reg = &inst.operands[0];
         let mem_operand = &inst.operands[1];
 
+        let size = match src_reg {
+            Operand::Register(SizeCode::X, _) | Operand::RegisterOrSP(SizeCode::X, _) => 8,
+            Operand::Register(SizeCode::W, _) | Operand::RegisterOrSP(SizeCode::W, _) => 4,
+            _ => 8,
+        };
+
         match mem_operand {
             Operand::RegPreIndex(base, offset, write_back) => {
                 let base_idx = *base as usize;
@@ -56,7 +62,13 @@ impl OpcodeContext {
                 ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
 
                 ctx.pass(token).reg_operand(src_reg);
-                ctx.pass(token).store_mem();
+                if size == 4 {
+                    // Truncate i64 reg value to i32 for storage
+                    ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
+                    ctx.pass(token).store_mem_i32();
+                } else {
+                    ctx.pass(token).store_mem();
+                }
             }
             Operand::RegPostIndex(base, offset) => {
                 let base_idx = *base as usize;
@@ -75,7 +87,12 @@ impl OpcodeContext {
                 ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
 
                 ctx.pass(token).reg_operand(src_reg);
-                ctx.pass(token).store_mem();
+                if size == 4 {
+                    ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
+                    ctx.pass(token).store_mem_i32();
+                } else {
+                    ctx.pass(token).store_mem();
+                }
                 // Stack: [Addr]
 
                 // Update Base = Addr + Offset
@@ -150,6 +167,10 @@ impl OpcodeContext {
                     } else {
                         panic!("STP: Expected SIMD register for vector op1");
                     }
+                } else if size == 4 {
+                    ctx.pass(token).reg_operand(op1);
+                    ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
+                    ctx.pass(token).store_mem_i32();
                 } else {
                     ctx.pass(token).reg_operand(op1);
                     ctx.pass(token).store_mem(); // Consumes Addr(i32), Op1
@@ -168,6 +189,10 @@ impl OpcodeContext {
                     } else {
                         panic!("STP: Expected SIMD register for vector op2");
                     }
+                } else if size == 4 {
+                    ctx.pass(token).reg_operand(op2);
+                    ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
+                    ctx.pass(token).store_mem_offset_i32(4);
                 } else {
                     ctx.pass(token).reg_operand(op2);
                     ctx.pass(token).store_mem_offset(8); // true for i64
@@ -197,6 +222,10 @@ impl OpcodeContext {
                     } else {
                         panic!("STP: Expected SIMD register for vector op1");
                     }
+                } else if size == 4 {
+                    ctx.pass(token).reg_operand(op1);
+                    ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
+                    ctx.pass(token).store_mem_i32();
                 } else {
                     ctx.pass(token).reg_operand(op1);
                     ctx.pass(token).store_mem();
@@ -214,6 +243,10 @@ impl OpcodeContext {
                     } else {
                         panic!("STP: Expected SIMD register for vector op2");
                     }
+                } else if size == 4 {
+                    ctx.pass(token).reg_operand(op2);
+                    ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
+                    ctx.pass(token).store_mem_offset_i32(4);
                 } else {
                     ctx.pass(token).reg_operand(op2);
                     ctx.pass(token).store_mem_offset(8);
@@ -266,6 +299,12 @@ impl OpcodeContext {
         let dest = &inst.operands[0];
         let mem_operand = &inst.operands[1];
 
+        let size = match dest {
+            Operand::Register(SizeCode::X, _) | Operand::RegisterOrSP(SizeCode::X, _) => 8,
+            Operand::Register(SizeCode::W, _) | Operand::RegisterOrSP(SizeCode::W, _) => 4,
+            _ => 8,
+        };
+
         match mem_operand {
             Operand::RegPreIndex(base, offset, write_back) => {
                 let base_idx = *base as usize;
@@ -284,7 +323,12 @@ impl OpcodeContext {
                 // Wrap address for load
                 ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
 
-                ctx.pass(token).load_mem();
+                if size == 4 {
+                    ctx.pass(token).load_mem_i32();
+                    ctx.pass(token).unop(walrus::ir::UnaryOp::I64ExtendUI32);
+                } else {
+                    ctx.pass(token).load_mem();
+                }
                 ctx.pass(token).reg_operand_set(dest);
             }
             Operand::RegPostIndex(base, offset) => {
@@ -295,10 +339,15 @@ impl OpcodeContext {
                 // Stack: [Addr]
 
                 ctx.pass(token).twice(); // [Addr, Addr]
-                // Wrap address for load
+                                         // Wrap address for load
                 ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
 
-                ctx.pass(token).load_mem();
+                if size == 4 {
+                    ctx.pass(token).load_mem_i32();
+                    ctx.pass(token).unop(walrus::ir::UnaryOp::I64ExtendUI32);
+                } else {
+                    ctx.pass(token).load_mem();
+                }
                 ctx.pass(token).reg_operand_set(dest);
 
                 // Stack: [Addr] (Old base)
@@ -369,6 +418,10 @@ impl OpcodeContext {
                     } else {
                         panic!("LDP: Expected SIMD register for vector dest1");
                     }
+                } else if size == 4 {
+                    ctx.pass(token).load_mem_i32();
+                    ctx.pass(token).unop(walrus::ir::UnaryOp::I64ExtendUI32);
+                    ctx.pass(token).reg_operand_set(dest1);
                 } else {
                     ctx.pass(token).load_mem();
                     ctx.pass(token).reg_operand_set(dest1);
@@ -386,6 +439,10 @@ impl OpcodeContext {
                     } else {
                         panic!("LDP: Expected SIMD register for vector dest2");
                     }
+                } else if size == 4 {
+                    ctx.pass(token).load_mem_offset_i32(4);
+                    ctx.pass(token).unop(walrus::ir::UnaryOp::I64ExtendUI32);
+                    ctx.pass(token).reg_operand_set(dest2);
                 } else {
                     ctx.pass(token).load_mem_offset(8);
                     ctx.pass(token).reg_operand_set(dest2);
@@ -414,6 +471,10 @@ impl OpcodeContext {
                     } else {
                         panic!("LDP: Expected SIMD register for vector dest1");
                     }
+                } else if size == 4 {
+                    ctx.pass(token).load_mem_i32();
+                    ctx.pass(token).unop(walrus::ir::UnaryOp::I64ExtendUI32);
+                    ctx.pass(token).reg_operand_set(dest1);
                 } else {
                     ctx.pass(token).load_mem();
                     ctx.pass(token).reg_operand_set(dest1);
@@ -430,6 +491,10 @@ impl OpcodeContext {
                     } else {
                         panic!("LDP: Expected SIMD register for vector dest2");
                     }
+                } else if size == 4 {
+                    ctx.pass(token).load_mem_offset_i32(4);
+                    ctx.pass(token).unop(walrus::ir::UnaryOp::I64ExtendUI32);
+                    ctx.pass(token).reg_operand_set(dest2);
                 } else {
                     ctx.pass(token).load_mem_offset(8);
                     ctx.pass(token).reg_operand_set(dest2);

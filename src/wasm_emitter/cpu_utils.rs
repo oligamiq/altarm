@@ -597,10 +597,7 @@ impl<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, R: Root, B: Borrow<Simulati
         self.builder_mut().load(
             mem_id,
             LoadKind::V128,
-            MemArg {
-                align: 0,
-                offset: 0,
-            },
+            MemArg { align: 0, offset: 0 },
         );
         self
     }
@@ -609,6 +606,52 @@ impl<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, R: Root, B: Borrow<Simulati
         let mem_id = self.mem_id();
         self.builder_mut()
             .load(mem_id, LoadKind::V128, MemArg { align: 0, offset });
+        self
+    }
+
+    pub fn store_mem_i32(&mut self) -> &mut Self {
+        let mem_id = self.mem_id();
+        self.builder_mut().store(
+            mem_id,
+            StoreKind::I32 { atomic: false },
+            MemArg {
+                align: 0,
+                offset: 0,
+            },
+        );
+        self
+    }
+
+    pub fn store_mem_offset_i32(&mut self, offset: u32) -> &mut Self {
+        let mem_id = self.mem_id();
+        self.builder_mut().store(
+            mem_id,
+            StoreKind::I32 { atomic: false },
+            MemArg { align: 0, offset },
+        );
+        self
+    }
+
+    pub fn load_mem_i32(&mut self) -> &mut Self {
+        let mem_id = self.mem_id();
+        self.builder_mut().load(
+            mem_id,
+            LoadKind::I32 { atomic: false },
+            MemArg {
+                align: 0,
+                offset: 0,
+            },
+        );
+        self
+    }
+
+    pub fn load_mem_offset_i32(&mut self, offset: u32) -> &mut Self {
+        let mem_id = self.mem_id();
+        self.builder_mut().load(
+            mem_id,
+            LoadKind::I32 { atomic: false },
+            MemArg { align: 0, offset },
+        );
         self
     }
 }
@@ -776,19 +819,23 @@ impl SimulationAround {
         let mut memory_manager = MemoryManager::new(module);
         let memory_id = memory_manager.id();
 
-        let mut gen_reg = |val: i64| {
+        let reg: [GlobalId; 31] = std::array::from_fn(|_| {
             module
                 .globals
-                .add_local(ValType::I64, true, InitExpr::Value(ir::Value::I64(val)))
-        };
+                .add_local(ValType::I64, true, InitExpr::Value(ir::Value::I64(0)))
+        });
 
-        let reg: [GlobalId; 31] = std::array::from_fn(|_| gen_reg(0));
+        let sp = module
+            .globals
+            .add_local(ValType::I64, true, InitExpr::Value(ir::Value::I64(0x10000)));
 
-        let sp = gen_reg(0x10000);
+        let zero_reg = module
+            .globals
+            .add_local(ValType::I64, true, InitExpr::Value(ir::Value::I64(0)));
 
-        let zero_reg = gen_reg(0);
-
-        let tpidr_el0 = gen_reg(0);
+        let tpidr_el0 = module
+            .globals
+            .add_local(ValType::I64, true, InitExpr::Value(ir::Value::I64(0)));
 
         let mut gen_flag = || {
             module

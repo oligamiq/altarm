@@ -23,6 +23,18 @@ pub export fn _start() void {
         if (buffer[2] != 66) {
             asm volatile ("mov x0, #2; mov x8, #93; svc #0");
         }
+        if (buffer[2] != 0) {
+            asm volatile ("mov x0, %[val]; mov x8, #93; svc #0"
+                :
+                : [val] "r" (buffer[2]),
+            );
+        }
+        if (buffer[2] != 66) {
+            asm volatile ("mov x0, %[val]; mov x8, #93; svc #0"
+                :
+                : [val] "r" (buffer[2]),
+            );
+        }
     }
 
     // Success

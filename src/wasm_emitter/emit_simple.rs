@@ -10,17 +10,17 @@ use crate::wasm_emitter::cpu_utils::{Root, SimulationAround, SimulationCtx};
 use super::WasmEmitter;
 
 impl<
-    'a: 'b,
-    'b,
-    'brand,
-    'root_brand: 'root,
-    'root,
-    'cfg,
-    R: Root + 'root,
-    B: Borrow<SimulationAround> + Clone,
-    C: Borrow<SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>> + Clone,
-    H: Borrow<HashMap<u16, InstrSeqId>> + Clone,
-> WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, H>
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand: 'root,
+        'root,
+        'cfg,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+        C: Borrow<SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>> + Clone,
+        H: Borrow<HashMap<u16, InstrSeqId>> + Clone,
+    > WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, H>
 {
     /// Emits Wasm instructions for a single "simple" relooper block.
     ///
@@ -112,56 +112,56 @@ impl<
                                             // EQ: Z == 1
                                             b.pass(token)
                                                 .flag_z()
-                                                .i64_const(1)
+                                                .i32_const(1)
                                                 .binop(walrus::ir::BinaryOp::I32Eq);
                                         }
                                         0x1 => {
                                             // NE: Z == 0
                                             b.pass(token)
                                                 .flag_z()
-                                                .i64_const(0)
+                                                .i32_const(0)
                                                 .binop(walrus::ir::BinaryOp::I32Eq);
                                         }
                                         0x2 => {
                                             // CS/HS: C == 1
                                             b.pass(token)
                                                 .flag_c()
-                                                .i64_const(1)
+                                                .i32_const(1)
                                                 .binop(walrus::ir::BinaryOp::I32Eq);
                                         }
                                         0x3 => {
                                             // CC/LO: C == 0
                                             b.pass(token)
                                                 .flag_c()
-                                                .i64_const(0)
+                                                .i32_const(0)
                                                 .binop(walrus::ir::BinaryOp::I32Eq);
                                         }
                                         0x4 => {
                                             // MI: N == 1
                                             b.pass(token)
                                                 .flag_n()
-                                                .i64_const(1)
+                                                .i32_const(1)
                                                 .binop(walrus::ir::BinaryOp::I32Eq);
                                         }
                                         0x5 => {
                                             // PL: N == 0
                                             b.pass(token)
                                                 .flag_n()
-                                                .i64_const(0)
+                                                .i32_const(0)
                                                 .binop(walrus::ir::BinaryOp::I32Eq);
                                         }
                                         0x6 => {
                                             // VS: V == 1
                                             b.pass(token)
                                                 .flag_v()
-                                                .i64_const(1)
+                                                .i32_const(1)
                                                 .binop(walrus::ir::BinaryOp::I32Eq);
                                         }
                                         0x7 => {
                                             // VC: V == 0
                                             b.pass(token)
                                                 .flag_v()
-                                                .i64_const(0)
+                                                .i32_const(0)
                                                 .binop(walrus::ir::BinaryOp::I32Eq);
                                         }
                                         0x8 => {
@@ -180,11 +180,11 @@ impl<
                                             // LS: C==0 || Z==1
                                             b.pass(token)
                                                 .flag_c()
-                                                .i64_const(0)
+                                                .i32_const(0)
                                                 .binop(walrus::ir::BinaryOp::I32Eq);
                                             b.pass(token)
                                                 .flag_z()
-                                                .i64_const(1)
+                                                .i32_const(1)
                                                 .binop(walrus::ir::BinaryOp::I32Eq);
                                             b.pass(token).binop(walrus::ir::BinaryOp::I32Or);
                                         }
@@ -206,7 +206,7 @@ impl<
                                             // GT: Z==0 && N==V
                                             b.pass(token)
                                                 .flag_z()
-                                                .i64_const(0)
+                                                .i32_const(0)
                                                 .binop(walrus::ir::BinaryOp::I32Eq);
                                             b.pass(token)
                                                 .flag_n()
@@ -218,7 +218,7 @@ impl<
                                             // LE: Z==1 || N!=V
                                             b.pass(token)
                                                 .flag_z()
-                                                .i64_const(1)
+                                                .i32_const(1)
                                                 .binop(walrus::ir::BinaryOp::I32Eq);
                                             b.pass(token)
                                                 .flag_n()
