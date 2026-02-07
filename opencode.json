@@ -1,0 +1,13 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "permission": {
+    "bash": {
+        "git commit *": "ask",
+        "git push *": "ask",
+        "rm *": "deny",
+        "grep *": "allow"
+    },
+    "webfetch": "allow",
+    "websearch": "allow"
+  }
+}
