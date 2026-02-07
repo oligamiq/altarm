@@ -155,6 +155,7 @@ impl TestConfig {
         let binding = String::from_utf8_lossy(&objdump_output.stdout);
         let extracted_instructions: Vec<&str> = binding
             .lines()
+            .filter(|s| !s.contains("elf64-littleaarch64"))
             .filter_map(|line| {
                 let parts: Vec<&str> = line.split('\t').collect();
                 if parts.len() >= 2 {
