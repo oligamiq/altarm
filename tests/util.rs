@@ -147,17 +147,33 @@ impl TestConfig {
             );
         }
 
-        let objdump_result = String::from_utf8_lossy(&objdump_output.stdout);
+        println!(
+            "Objdump Output:\n{}",
+            String::from_utf8_lossy(&objdump_output.stdout)
+        );
+
+        let binding = String::from_utf8_lossy(&objdump_output.stdout);
+        let extracted_instructions: Vec<&str> = binding
+            .lines()
+            .filter_map(|line| {
+                let parts: Vec<&str> = line.split('\t').collect();
+                if parts.len() >= 2 {
+                    Some(parts[1].trim())
+                } else {
+                    None
+                }
+            })
+            .collect();
 
         match &self.dump_expected {
             ExpectedResult::Contains(instruction) => {
-                if !objdump_result.contains(instruction) {
+                if !extracted_instructions.contains(&instruction.as_str()) {
                     panic!("Expected instruction '{instruction}' not found in objdump output.",);
                 }
             }
             ExpectedResult::ContainsAll(instructions) => {
                 for instruction in instructions {
-                    if !objdump_result.contains(instruction) {
+                    if !extracted_instructions.iter().any(|&inst| inst.contains(instruction)) {
                         panic!("Expected instruction '{instruction}' not found in objdump output.",);
                     }
                 }

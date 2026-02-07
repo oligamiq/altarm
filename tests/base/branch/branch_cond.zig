@@ -1,14 +1,15 @@
-pub export fn _start() void {
-    var x: u64 = 10;
-    if (x == 10) {
-        x = 42;
-    } else {
-        x = 0;
-    }
+var ga: i32 = 10;
 
-    if (x == 42) {
+pub export fn _start() void {
+    // 最適化対策
+    const a = @as(*volatile i32, &ga).*;
+
+    if (a == 10) {
+        // return 42; // 成功
         asm volatile ("mov x0, #42; mov x8, #93; svc #0");
+        // return 42;
     } else {
+        // return 1; // 失敗
         asm volatile ("mov x0, #1; mov x8, #93; svc #0");
     }
 }
