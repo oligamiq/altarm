@@ -152,7 +152,7 @@ impl OpcodeContext {
             // Opcode::STRB => Self::emit_strb(builder, inst, reg_globals, memory_id),
             // Opcode::LDRB => Self::emit_ldrb(builder, inst, reg_globals, memory_id),
             Opcode::STP => self.emit_stp(ctx, token, inst),
-            // Opcode::LDP => Self::emit_ldp(builder, inst, reg_globals, memory_id, scratch_i64),
+            Opcode::LDP => self.emit_ldp(ctx, token, inst),
             Opcode::MOVN => self.emit_movn(ctx, token, inst),
             Opcode::LDUR => self.emit_ldr(ctx, token, inst),
             Opcode::ADR => self.emit_adr(ctx, token, inst, pc),

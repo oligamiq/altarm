@@ -181,14 +181,30 @@ impl OpcodeContext {
         token: &mut GhostToken<'brand>,
         inst: &Instruction,
     ) {
-        // Decode immediate value as a 64-bit constant for compatibility
-        let imm: i64 = 0x10204080;
+        let dest = &inst.operands[0];
+        let imm_op = &inst.operands[1];
 
-        // Simulate the loading of an immediate into memory-compatible operand
-        ctx.pass(token).i64_const(imm);
-        // Set the destination register with the immediate value
-        ctx.pass(token).reg_operand_set(&inst.operands[0]);
+        let val: u128 = match imm_op {
+            Operand::Immediate(imm) => *imm as u128,
+            Operand::ImmShift(imm, shift) => (*imm as u128) << shift,
+            _ => 0, // Fallback
+        };
 
-        // Integration under memory handling follows context's existing fixed patterns
+        ctx.pass(token)
+            .builder_mut()
+            .const_(walrus::ir::Value::V128(val));
+
+        match dest {
+            Operand::Register(_, idx) => {
+                ctx.pass(token).vreg_set(*idx as usize);
+            }
+            Operand::SIMDRegister(_, idx) => {
+                ctx.pass(token).vreg_set(*idx as usize);
+            }
+            Operand::SIMDRegisterElements(_, idx, _) => {
+                ctx.pass(token).vreg_set(*idx as usize);
+            }
+            _ => panic!("Expected register operand for MOVI dest: {:?}", dest),
+        }
     }
 }

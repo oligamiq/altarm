@@ -28,8 +28,8 @@ const STP_REG_TEMPLATE: &str = r#"const std = @import("std");
 pub export fn _start() void {
     var memory: [64]u8 = [_]u8{0} ** 64;
     const ptr = &memory;
-    const x1: {type} = 0x123456789abcdef0;
-    const x2: {type} = 0xfedcba9876543210;
+    const x1: {type} = 0x1111222233334444;
+    const x2: {type} = 0x5555666677778888;
     const addr = ptr[8..].ptr;
     asm volatile (
         "stp %[r1], %[r2], [%[addr]]"
