@@ -1,0 +1,54 @@
+use std::{borrow::Borrow, collections::HashMap};
+
+use ghost_cell::GhostToken;
+use relooper::*;
+use walrus::ir::*;
+use yaxpeax_arm::armv8::a64::{Opcode, Operand};
+
+use crate::{
+    wasm_emitter::cpu_utils::{Root, SimulationAround, SimulationCtx},
+};
+
+use super::WasmEmitter;
+
+impl<
+    'a: 'b,
+    'b,
+    'brand,
+    'root_brand: 'root,
+    'root,
+    'cfg,
+    R: Root + 'root,
+    B: Borrow<SimulationAround> + Clone,
+    C: Borrow<SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>> + Clone,
+    H: Borrow<HashMap<u16, InstrSeqId>> + Clone,
+> WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, H>
+{
+    pub fn emit_bb(
+        &self,
+        token: &mut GhostToken<'brand>,
+        root_token: &mut GhostToken<'root_brand>,
+        start_pc: u64,
+        bb: &super::super::cfg::BasicBlock,
+    ) -> u64 {
+        // Calculate PC for each instruction. AArch64 instructions are 4 bytes.
+
+        for (i, inst) in bb.instructions.iter().enumerate() {
+            let pc = start_pc + (i as u64 * 4);
+
+            // Special handling for B and RET to allow `emit_instruction` to handle them?
+            // `emit_instruction` currently handles RET but does nothing for B.
+            // We handle branching logic *after* the instruction loop based on `term`.
+            // However, `term` IS the last instruction in `bb.instructions` usually?
+            // Let's check `BasicBlock` construction in `Lifter`.
+            // Ah, `bb.terminator` is separate from `bb.instructions`.
+            // `bb.instructions` contains body, `bb.terminator` contains the branch/ret.
+
+            self.emit_instruction(token, root_token, inst, pc);
+        }
+
+        let term_pc = start_pc + (bb.instructions.len() as u64 * 4);
+
+        return term_pc;
+    }
+}

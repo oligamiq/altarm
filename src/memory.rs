@@ -89,7 +89,11 @@ impl MemoryManager {
         }
 
         // Create Linear Memory (64MB)
-        let memory_id = module.memories.add_local(false, abi_reserved_end / 65536, Some(abi_reserved_end / 65536));
+        let memory_id = module.memories.add_local(
+            false,
+            abi_reserved_end / 65536,
+            Some(abi_reserved_end / 65536),
+        );
         module.exports.add("memory", memory_id);
 
         // create ro_data, data in memory

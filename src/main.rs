@@ -109,17 +109,28 @@ fn main() -> Result<()> {
         println!("CFG built with {} blocks", cfg.blocks.len());
 
         if debug {
-            println!("Control Flow Graph: {:?}", cfg);
+            println!("Control Flow Graph: {cfg:?}");
         }
 
         // 2. Reloop
         let shape = relooper_adapter::run_relooper(&cfg);
         println!("Relooper finished");
 
+        if debug {
+            println!("Relooper Shape: {shape:?}");
+        }
+
         let mut builder = FunctionBuilder::new(&mut module.types, &[], &[]);
 
         const DEFAULT_HEAP_SIZE: u32 = 256 * 1024 * 1024; // 256 MB
-        let sim_around = SimulationAround::new(&mut module, &mut builder, &buffer, &elf, DEFAULT_HEAP_SIZE, debug)?;
+        let sim_around = SimulationAround::new(
+            &mut module,
+            &mut builder,
+            &buffer,
+            &elf,
+            DEFAULT_HEAP_SIZE,
+            debug,
+        )?;
         let mut seq = builder.func_body();
         GhostToken::new(|mut root_token| {
             let root = NormalRoot::new(&mut module).wrap_ghost();

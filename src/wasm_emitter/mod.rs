@@ -1,7 +1,7 @@
 use ghost_cell::GhostToken;
 use relooper::{BranchMode, ShapedBlock, SimpleBlock};
 use std::{borrow::Borrow, cell::UnsafeCell, collections::HashMap};
-use walrus::InstrSeqBuilder;
+use walrus::{FunctionId, InstrSeqBuilder};
 
 use crate::{
     cfg::ControlFlowGraph,
@@ -10,12 +10,20 @@ use crate::{
 use walrus::ir::InstrSeqId;
 
 pub mod cpu_utils;
+pub mod emit_bb;
 pub mod emit_loop;
 pub mod emit_multiple;
 pub mod emit_simple;
+pub mod emit_terminator;
 pub mod instrs;
 pub mod opcode_utils;
 pub mod wasi_imports;
+
+#[derive(Debug, Clone)]
+pub enum FunctionInfo {
+    Root,
+    Function(FunctionId),
+}
 
 #[derive(Debug, Clone)]
 pub struct WasmEmitter<
@@ -33,6 +41,7 @@ pub struct WasmEmitter<
     cfg: &'cfg ControlFlowGraph,
     // Map Relooper LoopId (u16) to Walrus InstrSeqId (for loop continues)
     loop_map: H,
+    current_function: FunctionInfo,
     ctx: C,
     _marker:
         std::marker::PhantomData<(&'a (), &'b (), &'brand (), &'root_brand (), &'root (), R, B)>,
@@ -55,6 +64,7 @@ impl<
         Self {
             cfg,
             loop_map: HashMap::new(),
+            current_function: FunctionInfo::Root,
             ctx,
             _marker: std::marker::PhantomData,
         }
@@ -70,6 +80,7 @@ macro_rules! with_builder_macro {
             let mut $emitter = WasmEmitter {
                 cfg: $sl.cfg,
                 loop_map: $sl.loop_map.clone(),
+                current_function: $sl.current_function.clone(),
                 ctx: &ctx,
                 _marker: std::marker::PhantomData,
             };
@@ -99,6 +110,20 @@ impl<
         WasmEmitter {
             cfg: self.cfg,
             loop_map,
+            current_function: self.current_function.clone(),
+            ctx: self.ctx.clone(),
+            _marker: std::marker::PhantomData,
+        }
+    }
+
+    pub fn with_current_function(
+        &self,
+        current_function: FunctionInfo,
+    ) -> WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, H> {
+        WasmEmitter {
+            cfg: self.cfg,
+            loop_map: self.loop_map.clone(),
+            current_function,
             ctx: self.ctx.clone(),
             _marker: std::marker::PhantomData,
         }
@@ -126,6 +151,7 @@ impl<
             cfg: self.cfg,
             loop_map: self.loop_map.clone(),
             ctx: std::rc::Rc::new(ctx),
+            current_function: self.current_function.clone(),
             _marker: std::marker::PhantomData,
         }
     }
@@ -158,6 +184,7 @@ impl<
             let emitter = WasmEmitter {
                 cfg: self.cfg,
                 loop_map: self.loop_map.clone(),
+                current_function: self.current_function.clone(),
                 ctx: std::rc::Rc::new(ctx),
                 _marker: std::marker::PhantomData,
             };
@@ -194,7 +221,7 @@ impl<
         root_brand: &mut GhostToken<'root_brand>,
         shape: &ShapedBlock<u64>,
     ) {
-        Self::emit_recursive(&self, token, root_brand, shape);
+        self.emit_recursive(token, root_brand, shape);
     }
 
     // Static helper function that doesn't capture `self`
@@ -221,6 +248,7 @@ impl<
         root_token: &mut GhostToken<'root_brand>, // Restored to avoid name mismatch
         shape: &ShapedBlock<u64>,
     ) {
+        println!("Emitting recursive shape: {:?}", shape);
         match shape {
             ShapedBlock::Simple(block) => {
                 self.emit_simple(token, root_token, block);
@@ -238,7 +266,7 @@ impl<
         &self,
         token: &mut GhostToken<'brand>,
         root_token: &mut GhostToken<'root_brand>,
-        block: &SimpleBlock<u64>,
+        branches: &fnv::FnvHashMap<u64, BranchMode>,
         taken_addr: u64,
         fallthrough_addr: u64,
         cond_emitter: F,
@@ -282,16 +310,33 @@ impl<
 
         cond_emitter(self.ctx.borrow(), token, root_token);
 
+        println!(
+            "address taken: 0x{:x}, fallthrough: 0x{:x}",
+            taken_addr, fallthrough_addr
+        );
+
         // root_token is captured by twice in closure below
         // but this is exclusively called within a single pass
         let root_token = &*UnsafeCell::from_mut(root_token);
         let branch = |builder: &mut InstrSeqBuilder<'_>, addr| {
-            if let Some(mode) = block.branches.get(&addr) {
-                let root_token = unsafe { &mut *root_token.get() };
+            let root_token = unsafe { &mut *root_token.get() };
+            if let Some(mode) = branches.get(&addr) {
                 with_builder_macro!(self, builder, |emitter, token, root_token| {
                     emitter.emit_branch_mode(token, root_token, &mode);
                 });
+            } else if let Some(block) = self.cfg.blocks.get(&addr) {
+                with_builder_macro!(self, builder, |emitter, token, root_token| {
+                    emitter.emit_bb(token, root_token, addr, block);
+                });
+            } else {
+                // No explicit branch needed (natural flow)
+                panic!(
+                    "emit_conditional_terminator: No branch mode for address 0x{:x}",
+                    addr
+                );
             }
+
+            println!("Branch to address: 0x{:x}", addr);
         };
 
         self.pass(token).if_else(

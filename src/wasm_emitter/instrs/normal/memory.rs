@@ -339,7 +339,7 @@ impl OpcodeContext {
                 // Stack: [Addr]
 
                 ctx.pass(token).twice(); // [Addr, Addr]
-                                         // Wrap address for load
+                // Wrap address for load
                 ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
 
                 if size == 4 {
@@ -549,7 +549,6 @@ impl OpcodeContext {
         ctx.pass(token).reg_operand_set(&inst.operands[0]);
     }
 
-
     /// Emits Wasm code for the AArch64 ADRP instruction.
     ///
     /// ADRP computes a page-aligned address from PC and an offset, setting Xd.
@@ -575,9 +574,12 @@ impl OpcodeContext {
             Operand::PCOffset(imm) => imm,
             _ => panic!("Unexpected operand for ADRP: {:?}", inst.operands[1]),
         };
-        let pc_page = pc & !0xfff;
-        let target = (pc_page as i64).wrapping_add((offset << 12) as i64) as u64;
-        ctx.pass(token).i64_const(target as i64);
+        let page_base = (pc as i64) & !0xfff;
+        let target_addr = (page_base.wrapping_add(offset)) as u64;
+        // Push target address (u64 -> i64 for Wasm)
+        ctx.pass(token).i64_const(target_addr as i64);
+
+        // Write to destination register
         ctx.pass(token).reg_operand_set(&inst.operands[0]);
     }
 }

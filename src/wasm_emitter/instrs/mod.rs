@@ -2,8 +2,8 @@ use std::{borrow::Borrow, collections::HashMap};
 
 use ghost_cell::GhostToken;
 use walrus::{
-    ir::InstrSeqId, // Removed unused imports 'Const' and 'Value'
     FunctionBuilder,
+    ir::InstrSeqId, // Removed unused imports 'Const' and 'Value'
 };
 use yaxpeax_arm::armv8::a64::Opcode;
 
@@ -18,17 +18,17 @@ pub mod normal;
 pub mod simd;
 
 impl<
-        'a: 'b,
-        'b,
-        'brand,
-        'root_brand: 'root,
-        'root,
-        'cfg,
-        R: Root + 'root,
-        B: Borrow<SimulationAround> + Clone,
-        C: Borrow<SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>> + Clone,
-        H: Borrow<HashMap<u16, InstrSeqId>> + Clone,
-    > WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, H>
+    'a: 'b,
+    'b,
+    'brand,
+    'root_brand: 'root,
+    'root,
+    'cfg,
+    R: Root + 'root,
+    B: Borrow<SimulationAround> + Clone,
+    C: Borrow<SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>> + Clone,
+    H: Borrow<HashMap<u16, InstrSeqId>> + Clone,
+> WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, H>
 {
     /// Emits the Wasm instruction sequence corresponding to a given ARM AArch64 instruction.
     ///

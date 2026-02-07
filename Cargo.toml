@@ -21,6 +21,7 @@ wasmi_wasi = "1.0.7"
 relooper = "0.1.0"
 ghost-cell = "0.2.6"
 getset = "0.1.6"
+fnv = "1.0.7"
 
 [dev-dependencies]
 assert_cmd = "2.1.2"
