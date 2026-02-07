@@ -27,7 +27,7 @@ const TYPES: &[&str] = &["i64", "u64", "i32", "u32"];
 const STP_REG_TEMPLATE: &str = r#"const std = @import("std");
 pub export fn _start() void {
     var memory: [64]u8 = [_]u8{0} ** 64;
-    const ptr: [*:64]u8 = &memory;
+    const ptr = &memory;
     const x1: {type} = 0x123456789abcdef0;
     const x2: {type} = 0xfedcba9876543210;
     const addr = ptr[8..].ptr;
@@ -38,8 +38,8 @@ pub export fn _start() void {
         : .{ .memory = true }
     );
     var result: bool = true;
-    if (@bitCast({type}, ptr[8..(8+@sizeOf({type}))]) != x1) result = false;
-    if (@bitCast({type}, ptr[(8+@sizeOf({type}))..(8+2*@sizeOf({type}))]) != x2) result = false;
+    if (std.mem.readInt({type}, ptr[8..(8+@sizeOf({type}))], .little) != x1) result = false;
+    if (std.mem.readInt({type}, ptr[(8+@sizeOf({type}))..(8+2*@sizeOf({type}))], .little) != x2) result = false;
     const exit_code: u64 = if (result) 42 else 1;
     asm volatile (
         "mov x8, #93\nmov x0, %[code]\nsvc #0"
@@ -53,7 +53,7 @@ pub export fn _start() void {
 const STP_ZERO_TEMPLATE: &str = r#"const std = @import("std");
 pub export fn _start() void {
     var memory: [64]u8 = [_]u8{0} ** 64;
-    const ptr: [*:64]u8 = &memory;
+    const ptr = &memory;
     const x1: {type} = 0;
     const x2: {type} = 0;
     const addr = ptr[16..].ptr;
@@ -64,8 +64,8 @@ pub export fn _start() void {
         : .{ .memory = true }
     );
     var result: bool = true;
-    if (@bitCast({type}, ptr[16..(16+@sizeOf({type}))]) != x1) result = false;
-    if (@bitCast({type}, ptr[(16+@sizeOf({type}))..(16+2*@sizeOf({type}))]) != x2) result = false;
+    if (std.mem.readInt({type}, ptr[16..(16+@sizeOf({type}))], .little) != x1) result = false;
+    if (std.mem.readInt({type}, ptr[(16+@sizeOf({type}))..(16+2*@sizeOf({type}))], .little) != x2) result = false;
     const exit_code: u64 = if (result) 42 else 1;
     asm volatile (
         "mov x8, #93\nmov x0, %[code]\nsvc #0"
@@ -79,7 +79,7 @@ pub export fn _start() void {
 const STP_MAX_MIN_TEMPLATE: &str = r#"const std = @import("std");
 pub export fn _start() void {
     var memory: [64]u8 = [_]u8{0} ** 64;
-    const ptr: [*:64]u8 = &memory;
+    const ptr = &memory;
     const x1: {type} = std.math.maxInt({type});
     const x2: {type} = std.math.minInt({type});
     const addr = ptr[24..].ptr;
@@ -90,8 +90,8 @@ pub export fn _start() void {
         : .{ .memory = true }
     );
     var result: bool = true;
-    if (@bitCast({type}, ptr[24..(24+@sizeOf({type}))]) != x1) result = false;
-    if (@bitCast({type}, ptr[(24+@sizeOf({type}))..(24+2*@sizeOf({type}))]) != x2) result = false;
+    if (std.mem.readInt({type}, ptr[24..(24+@sizeOf({type}))], .little) != x1) result = false;
+    if (std.mem.readInt({type}, ptr[(24+@sizeOf({type}))..(24+2*@sizeOf({type}))], .little) != x2) result = false;
     const exit_code: u64 = if (result) 42 else 1;
     asm volatile (
         "mov x8, #93\nmov x0, %[code]\nsvc #0"
@@ -105,7 +105,7 @@ pub export fn _start() void {
 const STP_OFFSET_TEMPLATE: &str = r#"const std = @import("std");
 pub export fn _start() void {
     var memory: [64]u8 = [_]u8{0} ** 64;
-    const ptr: [*:64]u8 = &memory;
+    const ptr = &memory;
     const x1: {type} = 0x13579bdf02468ace;
     const x2: {type} = 0xeeca6842fd9b7531;
     const addr = ptr[0..].ptr;
@@ -117,8 +117,8 @@ pub export fn _start() void {
         : .{ .memory = true }
     );
     var result: bool = true;
-    if (@bitCast({type}, ptr[ofs..(ofs+@sizeOf({type}))]) != x1) result = false;
-    if (@bitCast({type}, ptr[(ofs+@sizeOf({type}))..(ofs+2*@sizeOf({type}))]) != x2) result = false;
+    if (std.mem.readInt({type}, ptr[ofs..(ofs+@sizeOf({type}))], .little) != x1) result = false;
+    if (std.mem.readInt({type}, ptr[(ofs+@sizeOf({type}))..(ofs+2*@sizeOf({type}))], .little) != x2) result = false;
     const exit_code: u64 = if (result) 42 else 1;
     asm volatile (
         "mov x8, #93\nmov x0, %[code]\nsvc #0"
@@ -144,8 +144,8 @@ fn run_generated_test(
     type_name: &str,
     replacements: &[(&str, &str)],
 ) {
-    let test_name = format!("gen_{}_{}", test_prefix, type_name);
-    let file_name = format!("{}.zig", test_name);
+    let test_name = format!("__gen_{test_prefix}_{type_name}");
+    let file_name = format!("__gen_{test_name}.zig");
     let mut content = template.replace("{type}", type_name);
     for (key, val) in replacements {
         content = content.replace(key, val);

@@ -251,12 +251,8 @@ fn run_generated_test(
     test_prefix: &str,
     replacements: &[(&str, &str)],
 ) {
-    let test_name = format!("gen_{test_prefix}_{type_name}");
+    let test_name = format!("__gen_{test_prefix}_{type_name}");
     let file_name = format!("__gen_{test_name}.zig");
-
-    let file_path_str = format!("tests/arith/add/{}", file_name);
-    let file_path = Path::new(&file_path_str);
-
     let mut content = template.replace("{type}", type_name);
     for (key, val) in replacements {
         content = content.replace(key, val);
