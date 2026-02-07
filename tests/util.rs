@@ -165,11 +165,29 @@ impl TestConfig {
         }
 
         let wasm_output = format!("__gen_{file_name}.wasm");
-        assert_cmd::cargo_bin_cmd!("altarm")
+        let output = assert_cmd::cargo_bin_cmd!("altarm")
             .args(&[&file_name, &wasm_output, "--debug"])
             .current_dir(current_dir)
-            .assert()
-            .success();
+            .output()
+            .expect("Failed to run altarm");
+
+        if !output.status.success() {
+            println!(
+                "Altarm Stdout:\n{}",
+                String::from_utf8_lossy(&output.stdout)
+            );
+            println!(
+                "Altarm Stderr:\n{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            panic!("altarm failed");
+        } else {
+            // Show stdout for debugging
+            println!(
+                "Altarm Stdout:\n{}",
+                String::from_utf8_lossy(&output.stdout)
+            );
+        }
 
         assert!(
             current_dir.join(&wasm_output).exists(),

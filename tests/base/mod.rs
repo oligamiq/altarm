@@ -3,5 +3,6 @@ pub mod control_flow {
     pub mod ret_test;
 }
 
+pub mod branch;
 pub mod hints;
 pub mod logic;
