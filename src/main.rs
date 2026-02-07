@@ -108,6 +108,10 @@ fn main() -> Result<()> {
         let cfg = Lifter::lift(code, base_addr, entry_addr);
         println!("CFG built with {} blocks", cfg.blocks.len());
 
+        if debug {
+            println!("Control Flow Graph: {:?}", cfg);
+        }
+
         // 2. Reloop
         let shape = relooper_adapter::run_relooper(&cfg);
         println!("Relooper finished");

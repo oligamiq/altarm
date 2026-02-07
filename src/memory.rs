@@ -1,6 +1,5 @@
-use anyhow::Result;
 use goblin::elf::Elf;
-use walrus::{FunctionBuilder, InstrSeqBuilder, Module, ValType, ir::Value};
+use walrus::Module;
 
 // Memory layout in elf file
 // [ text ]    RX   ← .text

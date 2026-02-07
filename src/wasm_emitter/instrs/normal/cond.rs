@@ -181,6 +181,8 @@ impl OpcodeContext {
         let imm_nzcv = &inst.operands[2];
         let cond = &inst.operands[3];
 
+        println!("CCMP Operands: {:?}", inst.operands);
+
         let cond_code = match cond {
             Operand::ConditionCode(c) => *c as u8,
             _ => panic!("Expected condition code for CCMP, got {:?}", cond),
@@ -213,11 +215,24 @@ impl OpcodeContext {
         ctx.pass(token).unop(walrus::ir::UnaryOp::I64ExtendUI32);
         ctx.pass(token).save_scratch(3); // cond_result (0 or 1)
 
+        let is_32bit = match op1 {
+            Operand::Register(size, _) | Operand::RegisterOrSP(size, _) => {
+                matches!(size, SizeCode::W)
+            }
+            _ => false,
+        };
+
         // --- N Flag ---
         // CMP_N: result < 0
         ctx.pass(token).load_scratch(2);
-        ctx.pass(token).i64_const(0);
-        ctx.pass(token).binop(BinaryOp::I64LtS); // 0 or 1 (i32)
+        if is_32bit {
+            ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
+            ctx.pass(token).i32_const(0);
+            ctx.pass(token).binop(BinaryOp::I32LtS);
+        } else {
+            ctx.pass(token).i64_const(0);
+            ctx.pass(token).binop(BinaryOp::I64LtS); // 0 or 1 (i32)
+        }
 
         // Imm_N: (nzcv >> 3) & 1
         let imm_n = (nzcv_val >> 3) & 1;
@@ -235,8 +250,14 @@ impl OpcodeContext {
         // --- Z Flag ---
         // CMP_Z: result == 0
         ctx.pass(token).load_scratch(2);
-        ctx.pass(token).i64_const(0);
-        ctx.pass(token).binop(BinaryOp::I64Eq);
+        if is_32bit {
+            ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
+            ctx.pass(token).i32_const(0);
+            ctx.pass(token).binop(BinaryOp::I32Eq);
+        } else {
+            ctx.pass(token).i64_const(0);
+            ctx.pass(token).binop(BinaryOp::I64Eq);
+        }
 
         let imm_z = (nzcv_val >> 2) & 1;
         ctx.pass(token).i32_const(imm_z as i32);
@@ -249,8 +270,16 @@ impl OpcodeContext {
         // --- C Flag ---
         // CMP_C: !borrow (op1 >= op2 unsigned)
         ctx.pass(token).load_scratch(0);
+        if is_32bit {
+            ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
+        }
         ctx.pass(token).load_scratch(1);
-        ctx.pass(token).binop(BinaryOp::I64GeU);
+        if is_32bit {
+            ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
+            ctx.pass(token).binop(BinaryOp::I32GeU);
+        } else {
+            ctx.pass(token).binop(BinaryOp::I64GeU);
+        }
 
         let imm_c = (nzcv_val >> 1) & 1;
         ctx.pass(token).i32_const(imm_c as i32);
@@ -265,17 +294,38 @@ impl OpcodeContext {
         // V = ((op1 ^ op2) & (op1 ^ result)) < 0
 
         ctx.pass(token).load_scratch(0);
+        if is_32bit {
+            ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
+        }
         ctx.pass(token).load_scratch(1);
-        ctx.pass(token).binop(BinaryOp::I64Xor);
+        if is_32bit {
+            ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
+            ctx.pass(token).binop(BinaryOp::I32Xor);
+        } else {
+            ctx.pass(token).binop(BinaryOp::I64Xor);
+        }
 
         ctx.pass(token).load_scratch(0);
+        if is_32bit {
+            ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
+        }
         ctx.pass(token).load_scratch(2);
-        ctx.pass(token).binop(BinaryOp::I64Xor);
+        if is_32bit {
+            ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
+            ctx.pass(token).binop(BinaryOp::I32Xor);
 
-        ctx.pass(token).binop(BinaryOp::I64And);
+            ctx.pass(token).binop(BinaryOp::I32And);
 
-        ctx.pass(token).i64_const(0);
-        ctx.pass(token).binop(BinaryOp::I64LtS);
+            ctx.pass(token).i32_const(0);
+            ctx.pass(token).binop(BinaryOp::I32LtS);
+        } else {
+            ctx.pass(token).binop(BinaryOp::I64Xor);
+
+            ctx.pass(token).binop(BinaryOp::I64And);
+
+            ctx.pass(token).i64_const(0);
+            ctx.pass(token).binop(BinaryOp::I64LtS);
+        }
 
         let imm_v = nzcv_val & 1;
         ctx.pass(token).i32_const(imm_v as i32);
