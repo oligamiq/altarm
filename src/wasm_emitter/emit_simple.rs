@@ -50,10 +50,6 @@ impl<
             }
         }
 
-        // if let Some(immediate) = &block.immediate {
-        //     self.emit_recursive(token, root_token, immediate);
-        // }
-
         if let Some(next) = &block.next {
             self.emit_recursive(token, root_token, next);
         }

@@ -384,6 +384,11 @@ impl<
                 // MergedBranch implies the flow merges into the next block naturally
                 // or is handled by the enclosing structure. We don't need an explicit branch.
             }
+            BranchMode::MergedBranchIntoMulti => {
+                // MergedBranchIntoMulti implies the flow merges into a Multiple block.
+                // Since it is a unit variant, we don't have a target ID.
+                // We assume natural flow handles this (fallthrough to the Multiple container).
+            }
             _ => {
                 // Other branch modes (e.g., Direct) are handled by Relooper structure.
                 // We don't need to emit anything here.

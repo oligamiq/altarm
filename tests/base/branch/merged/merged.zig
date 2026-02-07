@@ -1,23 +1,21 @@
 pub export fn _start() void {
-    // A structure likely to produce MergedBranch
-    // Two paths merging, then diverging again, then merging?
-    var x: u64 = 10;
+    var v: u64 = 10;
+    asm volatile (""
+        : [v] "+r" (v),
+    );
 
-    // Block A
-    if (x == 10) {
-        x = 20; // Block B
-    } else {
-        x = 30; // Block C
+    switch (v) {
+        1 => {
+            asm volatile ("mov x0, #1; mov x8, #93; svc #0");
+        },
+        2 => {
+            asm volatile ("mov x0, #2; mov x8, #93; svc #0");
+        },
+        3 => {
+            asm volatile ("mov x0, #3; mov x8, #93; svc #0");
+        },
+        else => {
+            asm volatile ("mov x0, #42; mov x8, #93; svc #0");
+        },
     }
-    // Merge at Block D
-
-    // Now branch again
-    if (x == 20) {
-        // Block E
-        asm volatile ("mov x0, #42; mov x8, #93; svc #0");
-    }
-
-    // Fallthrough from D or E?
-    // If x was 30 (from C), we come here.
-    asm volatile ("mov x0, #1; mov x8, #93; svc #0");
 }
