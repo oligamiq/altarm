@@ -2,11 +2,10 @@ use std::{borrow::Borrow, collections::HashMap};
 
 use ghost_cell::GhostToken;
 use walrus::{
-    FunctionBuilder,
-    InstrSeqBuilder,
     ir::InstrSeqId, // Removed unused imports 'Const' and 'Value'
+    FunctionBuilder,
 };
-use yaxpeax_arm::armv8::a64::{Opcode, Operand};
+use yaxpeax_arm::armv8::a64::Opcode;
 
 use crate::wasm_emitter::{
     cpu_utils::{Root, SimulationAround, SimulationCtx},
@@ -19,17 +18,17 @@ pub mod normal;
 pub mod simd;
 
 impl<
-    'a: 'b,
-    'b,
-    'brand,
-    'root_brand: 'root,
-    'root,
-    'cfg,
-    R: Root + 'root,
-    B: Borrow<SimulationAround> + Clone,
-    C: Borrow<SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>> + Clone,
-    H: Borrow<HashMap<u16, InstrSeqId>> + Clone,
-> WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, H>
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand: 'root,
+        'root,
+        'cfg,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+        C: Borrow<SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>> + Clone,
+        H: Borrow<HashMap<u16, InstrSeqId>> + Clone,
+    > WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, H>
 {
     /// Emits the Wasm instruction sequence corresponding to a given ARM AArch64 instruction.
     ///
@@ -147,7 +146,6 @@ impl OpcodeContext {
             Opcode::MOVZ => self.emit_movz(ctx, token, inst),
             Opcode::MOVK => self.emit_movk(ctx, token, inst),
             Opcode::ADRP => self.emit_adrp(ctx, token, inst, pc),
-            // Opcode::ADR => Self::emit_adr(builder, inst, pc, reg_globals),
             Opcode::STR => self.emit_str(ctx, token, inst),
             Opcode::LDR => self.emit_ldr(ctx, token, inst),
             // Opcode::STRB => Self::emit_strb(builder, inst, reg_globals, memory_id),

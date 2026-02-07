@@ -339,7 +339,7 @@ impl OpcodeContext {
                 // Stack: [Addr]
 
                 ctx.pass(token).twice(); // [Addr, Addr]
-                // Wrap address for load
+                                         // Wrap address for load
                 ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
 
                 if size == 4 {
@@ -511,5 +511,73 @@ impl OpcodeContext {
             }
             _ => panic!("Unsupported LDP operand details: {:?}", mem_operand),
         }
+    }
+
+    pub fn emit_adr<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+        pc: u64,
+    ) {
+        // ADR <Xd>, <label>
+        // Calculates address of label (PC + offset), writes to Xd.
+        // Operand[0] is destination register.
+        // Operand[1] is the PC-relative offset (immediate).
+
+        // Calculate Target Address: PC + Offset
+        let offset = if let Operand::PCOffset(imm) = inst.operands[1] {
+            imm
+        } else {
+            panic!("Unexpected operand for ADR: {:?}", inst.operands[1]);
+        };
+
+        let target_addr = (pc as i64).wrapping_add(offset as i64) as u64;
+
+        // Push target address (u64 -> i64 for Wasm)
+        ctx.pass(token).i64_const(target_addr as i64);
+
+        // Write to destination register
+        ctx.pass(token).reg_operand_set(&inst.operands[0]);
+    }
+
+
+    /// Emits Wasm code for the AArch64 ADRP instruction.
+    ///
+    /// ADRP computes a page-aligned address from PC and an offset, setting Xd.
+    /// Target = (PC & !0xfff) + (offset << 12)
+    pub fn emit_adrp<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+        pc: u64,
+    ) {
+        // Operand 0: destination register (Xd)
+        // Operand 1: PC-relative offset, in pages
+        let offset = match inst.operands[1] {
+            Operand::PCOffset(imm) => imm,
+            _ => panic!("Unexpected operand for ADRP: {:?}", inst.operands[1]),
+        };
+        let pc_page = pc & !0xfff;
+        let target = (pc_page as i64).wrapping_add((offset << 12) as i64) as u64;
+        ctx.pass(token).i64_const(target as i64);
+        ctx.pass(token).reg_operand_set(&inst.operands[0]);
     }
 }

@@ -1008,59 +1008,6 @@ impl<
     //     }
     // }
 
-    // fn emit_adrp(
-    //     builder: &mut InstrSeqBuilder,
-    //     inst: &yaxpeax_arm::armv8::a64::Instruction,
-    //     pc: u64,
-    //     reg_globals: &[GlobalId],
-    // ) {
-    //     let get_reg_idx = |op: &Operand| -> Option<usize> {
-    //         match op {
-    //             Operand::Register(_, idx) => Some(*idx as usize),
-    //             _ => None,
-    //         }
-    //     };
-    //     // Use PCOffset which usually contains the raw bytes offset or decoded value?
-    //     // In main.rs we assumed PCOffset holds the offset.
-    //     let offset_val = match &inst.operands[1] {
-    //         Operand::Imm64(v) => Some(*v as i64),
-    //         Operand::Immediate(v) => Some(*v as i64),
-    //         Operand::PCOffset(v) => Some(*v as i64),
-    //         _ => None,
-    //     };
-
-    //     if let (Some(dest), Some(imm)) = (get_reg_idx(&inst.operands[0]), offset_val) {
-    //         let page_pc = (pc as i64) & !0xFFF;
-    //         let target_addr = page_pc + imm;
-    //         builder.i64_const(target_addr);
-    //         builder.global_set(Self::get_reg(reg_globals, dest));
-    //     }
-    // }
-
-    // fn emit_adr(
-    //     builder: &mut InstrSeqBuilder,
-    //     inst: &yaxpeax_arm::armv8::a64::Instruction,
-    //     pc: u64,
-    //     reg_globals: &[GlobalId],
-    // ) {
-    //     let get_reg_idx = |op: &Operand| -> Option<usize> {
-    //         match op {
-    //             Operand::Register(_, idx) => Some(*idx as usize),
-    //             _ => None,
-    //         }
-    //     };
-    //     let offset_val = match &inst.operands[1] {
-    //         Operand::PCOffset(imm) => Some(*imm as i64),
-    //         _ => None,
-    //     };
-
-    //     if let (Some(dest), Some(rel_offset)) = (get_reg_idx(&inst.operands[0]), offset_val) {
-    //         let target_addr = (pc as i64) + rel_offset;
-    //         builder.i64_const(target_addr);
-    //         builder.global_set(Self::get_reg(reg_globals, dest));
-    //     }
-    // }
-
     // fn emit_strb(
     //     builder: &mut InstrSeqBuilder,
     //     inst: &yaxpeax_arm::armv8::a64::Instruction,

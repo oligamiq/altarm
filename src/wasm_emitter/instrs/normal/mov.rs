@@ -82,42 +82,6 @@ impl OpcodeContext {
         ctx.pass(token).reg_operand_set(&inst.operands[0]);
     }
 
-    pub fn emit_adr<
-        'a: 'b,
-        'b,
-        'brand,
-        'root_brand,
-        'root,
-        R: Root + 'root,
-        B: Borrow<SimulationAround> + Clone,
-    >(
-        &self,
-        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
-        token: &mut GhostToken<'brand>,
-        inst: &Instruction,
-        pc: u64,
-    ) {
-        // ADR <Xd>, <label>
-        // Calculates address of label (PC + offset), writes to Xd.
-        // Operand[0] is destination register.
-        // Operand[1] is the PC-relative offset (immediate).
-
-        // Calculate Target Address: PC + Offset
-        let offset = if let Operand::PCOffset(imm) = inst.operands[1] {
-            imm
-        } else {
-            panic!("Unexpected operand for ADR: {:?}", inst.operands[1]);
-        };
-
-        let target_addr = (pc as i64).wrapping_add(offset as i64) as u64;
-
-        // Push target address (u64 -> i64 for Wasm)
-        ctx.pass(token).i64_const(target_addr as i64);
-
-        // Write to destination register
-        ctx.pass(token).reg_operand_set(&inst.operands[0]);
-    }
-
     pub fn emit_movk<
         'a: 'b,
         'b,
