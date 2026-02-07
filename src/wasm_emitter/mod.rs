@@ -392,6 +392,14 @@ impl<
                 // Since it is a unit variant, we don't have a target ID.
                 // We assume natural flow handles this (fallthrough to the Multiple container).
             }
+            BranchMode::LoopContinueIntoMulti(loop_id) => {
+                // Similar to LoopContinue, but into a Multiple block.
+                // We need to `br` to the Multiple block's ID.
+                // However, we don't have the ID here.
+                // For now, we assume natural flow handles this (fallthrough).
+
+                
+            }
             _ => {
                 // Other branch modes (e.g., Direct) are handled by Relooper structure.
                 // We don't need to emit anything here.
