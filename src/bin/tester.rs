@@ -45,10 +45,10 @@ fn main() -> anyhow::Result<()> {
         .args(["-d", file_name])
         .output()?;
 
-    println!(
-        "Objdump Output:\n{}",
-        String::from_utf8_lossy(&objdump_output.stdout)
-    );
+    // println!(
+    //     "Objdump Output:\n{}",
+    //     String::from_utf8_lossy(&objdump_output.stdout)
+    // );
 
     if !objdump_output.status.success() {
         anyhow::bail!(
@@ -84,7 +84,7 @@ fn main() -> anyhow::Result<()> {
         .arg(format!("{file_name}.wasm"))
         .output()?;
 
-    println!("Wat Output:\n{}", String::from_utf8_lossy(&output.stdout));
+    // println!("Wat Output:\n{}", String::from_utf8_lossy(&output.stdout));
     if !output.status.success() {
         anyhow::bail!(
             "Wat generation failed: {}",

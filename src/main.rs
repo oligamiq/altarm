@@ -117,7 +117,7 @@ fn main() -> Result<()> {
         println!("Relooper finished");
 
         if debug {
-            println!("Relooper Shape: {shape:?}");
+            println!("Relooper Shape: {shape:#?}");
         }
 
         let mut builder = FunctionBuilder::new(&mut module.types, &[], &[]);

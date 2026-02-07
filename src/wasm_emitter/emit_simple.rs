@@ -42,6 +42,7 @@ impl<
         block: &SimpleBlock<u64>,
     ) {
         println!("Emitting simple block at label: {:?}", block.label);
+        // println!("Emitting simple block at label: {:?}", block);
         if let Some(bb) = self.cfg.blocks.get(&block.label) {
             let pc = self.emit_bb(token, root_token, block.label, bb);
 

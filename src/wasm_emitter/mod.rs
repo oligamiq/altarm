@@ -326,7 +326,10 @@ impl<
                 });
             } else if let Some(block) = self.cfg.blocks.get(&addr) {
                 with_builder_macro!(self, builder, |emitter, token, root_token| {
-                    emitter.emit_bb(token, root_token, addr, block);
+                    let pc = emitter.emit_bb(token, root_token, addr, block);
+                    if let Some(term) = &block.terminator {
+                        emitter.emit_terminator(token, root_token, pc, term, branches);
+                    }
                 });
             } else {
                 // No explicit branch needed (natural flow)
