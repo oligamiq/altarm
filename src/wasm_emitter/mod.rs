@@ -25,6 +25,7 @@ pub mod opcode_utils;
 pub mod shaped_block_display;
 pub mod wasi_imports;
 pub mod get_label;
+pub mod collect_branches;
 
 #[derive(Debug, Clone)]
 pub enum FunctionInfo {
@@ -1689,3 +1690,4 @@ impl<
     //     }
     // }
 }
+
