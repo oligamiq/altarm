@@ -149,22 +149,22 @@ impl MemoryManager {
 
     pub fn with<'a>(&'a self, sp: walrus::GlobalId, locals: [walrus::LocalId; 2]) -> MemoryManagerWithSP<'a> {
         MemoryManagerWithSP {
-            abi_sp_global: sp,
-            abi_locals: locals,
+            sp_global: sp,
+            tmp: locals,
             memory_manager: self,
         }
     }
 }
 
 pub struct MemoryManagerWithSP<'a> {
-    abi_sp_global: walrus::GlobalId,
-    abi_locals: [walrus::LocalId; 2],
+    sp_global: walrus::GlobalId,
+    tmp: [walrus::LocalId; 2],
     memory_manager: &'a MemoryManager,
 }
 
 impl MemoryManagerWithSP<'_> {
     pub fn abi_sp_global(&self) -> walrus::GlobalId {
-        self.abi_sp_global
+        self.sp_global
     }
 
     pub fn memory_manager(&self) -> &MemoryManager {
@@ -172,25 +172,19 @@ impl MemoryManagerWithSP<'_> {
     }
 
     pub fn reserve(&mut self, builder: &mut walrus::InstrSeqBuilder, size: u32) {
-        let local_old_sp = self.abi_locals[0];
-        let local_new_sp = self.abi_locals[1];
+        // Decrement SP by size
+        builder.global_get(self.sp_global);
+        builder.i32_const(-(size as i32));
+        builder.binop(walrus::ir::BinaryOp::I32Add);
+        builder.global_set(self.sp_global);
+    }
 
-        // old_sp = abi_sp
-        builder.global_get(self.abi_sp_global)
-            .local_tee(local_old_sp);
-
-        // new_sp = old_sp - size
-        builder.local_get(local_old_sp)
-            .i32_const(size as i32)
-            .binop(walrus::ir::BinaryOp::I32Sub)
-            .local_tee(local_new_sp);
-
-        // abi_sp = new_sp
-        builder.local_get(local_new_sp)
-            .global_set(self.abi_sp_global);
-
-        // return old_sp
-        builder.local_get(local_old_sp);
+    pub fn free(&mut self, builder: &mut walrus::InstrSeqBuilder, size: u32) {
+        // Increment SP by size
+        builder.global_get(self.sp_global);
+        builder.i32_const(size as i32);
+        builder.binop(walrus::ir::BinaryOp::I32Add);
+        builder.global_set(self.sp_global);
     }
 }
 
