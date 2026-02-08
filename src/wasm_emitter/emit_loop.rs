@@ -103,7 +103,9 @@ impl<
             ShapedBlock::Multiple(multi_block) => {
                 // self.pass(token)
                 //     .br_table(blocks, default)
-                unimplemented!("emit_loop_inner: handling MultipleBlock inside Loop is not yet implemented");
+                unimplemented!(
+                    "emit_loop_inner: handling MultipleBlock inside Loop is not yet implemented"
+                );
             }
         }
     }

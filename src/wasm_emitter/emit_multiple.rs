@@ -261,7 +261,8 @@ impl<
                     };
 
                     // Emit the true block.
-                    self.pass(token).if_else(None,
+                    self.pass(token).if_else(
+                        None,
                         |seq_builder| {
                             branch(seq_builder, &true_block.inner);
                         },

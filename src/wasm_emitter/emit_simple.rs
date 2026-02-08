@@ -5,7 +5,10 @@ use relooper::*;
 use walrus::ir::*;
 
 use crate::{
-    wasm_emitter::{cpu_utils::{Root, SimulationAround, SimulationCtx}, get_label::GetLabel as _},
+    wasm_emitter::{
+        cpu_utils::{Root, SimulationAround, SimulationCtx},
+        get_label::GetLabel as _,
+    },
     with_builder_macro,
 };
 

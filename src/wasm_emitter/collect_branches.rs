@@ -5,7 +5,11 @@ pub trait CollectMultiTargets {
     fn collect_multi_targets<F: FnMut(&BranchMode) -> bool>(&self, f: &mut F) -> Vec<u64>;
 }
 
-fn collect_from_branches<F: FnMut(&BranchMode) -> bool>(branches: &FnvHashMap<u64, BranchMode>, targets: &mut Vec<u64>, f: &mut F) {
+fn collect_from_branches<F: FnMut(&BranchMode) -> bool>(
+    branches: &FnvHashMap<u64, BranchMode>,
+    targets: &mut Vec<u64>,
+    f: &mut F,
+) {
     for (addr, mode) in branches {
         if f(&mode) {
             targets.push(*addr);

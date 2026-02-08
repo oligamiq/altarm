@@ -14,18 +14,18 @@ use crate::{
 };
 use walrus::ir::InstrSeqId;
 
+pub mod collect_branches;
 pub mod cpu_utils;
 pub mod emit_bb;
 pub mod emit_loop;
 pub mod emit_multiple;
 pub mod emit_simple;
 pub mod emit_terminator;
+pub mod get_label;
 pub mod instrs;
 pub mod opcode_utils;
 pub mod shaped_block_display;
 pub mod wasi_imports;
-pub mod get_label;
-pub mod collect_branches;
 
 #[derive(Debug, Clone)]
 pub enum FunctionInfo {
@@ -1690,4 +1690,3 @@ impl<
     //     }
     // }
 }
-
