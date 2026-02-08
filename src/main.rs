@@ -5,10 +5,12 @@ pub mod relooper_adapter;
 pub mod wasm_emitter;
 
 use crate::wasm_emitter::shaped_block_display::ShapedBlockDisplay as _;
+use altarm::wasm_emitter::collect_branches::CollectBranches;
 use anyhow::{Context, Result};
 use ghost_cell::GhostToken;
 use goblin::elf::Elf;
 use lifter::Lifter;
+use relooper::BranchMode;
 use std::env;
 use std::fs;
 use walrus::{FunctionBuilder, Module, ModuleConfig};
@@ -117,6 +119,21 @@ fn main() -> Result<()> {
         let shape = relooper_adapter::run_relooper(&cfg);
         println!("Relooper finished");
 
+        // LoopContinue: すでに loop 内にいるので br でループ
+        // LoopBreak | MergedBranch: 抜けるためのbrの対象となる blockが外側に必要
+        // MergedBranchIntoMulti | LoopContinueIntoMulti | LoopBreakIntoMulti: 対象の multiple block のすべてに飛ぶことが可能でなければならない。
+        let merged_branches = shape.collect_branches(|branch| {
+            matches!(branch, BranchMode::MergedBranch | BranchMode::LoopBreak(_))
+        });
+        let multi_targets = shape.collect_branches(|branch| {
+            matches!(
+                branch,
+                BranchMode::MergedBranchIntoMulti
+                    | BranchMode::LoopContinueIntoMulti(_)
+                    | BranchMode::LoopBreakIntoMulti(_)
+            )
+        });
+
         if debug {
             println!("Relooper Shape:{}", shape.display_tree(2));
         }
@@ -130,6 +147,8 @@ fn main() -> Result<()> {
             &buffer,
             &elf,
             DEFAULT_HEAP_SIZE,
+            merged_branches,
+            multi_targets,
             debug,
         )?;
         let mut seq = builder.func_body();

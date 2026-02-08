@@ -12,7 +12,7 @@ use walrus::{
 use yaxpeax_arm::armv8::a64::{Operand, ShiftStyle};
 
 use crate::{
-    memory::{self, MemoryManager, MemoryManagerWithSP},
+    memory::{MemoryManager, MemoryManagerWithSP},
     wasm_emitter::{
         opcode_utils::{Calculator as _, ImmOperand, RegOperand},
         wasi_imports::WasiImports,
@@ -73,6 +73,10 @@ pub struct SimulationAround {
     /// Debug mode flag
     #[getset(get_copy = "pub")]
     debug: bool,
+    #[getset(get = "pub")]
+    merged_branches: Vec<u64>,
+    #[getset(get = "pub")]
+    into_multi_branches: Vec<u64>,
 }
 
 pub struct NormalRoot<M: BorrowMut<Module>> {
@@ -817,6 +821,8 @@ impl SimulationAround {
         buffer: &[u8],
         elf: &Elf,
         heap_size: u32,
+        merged_branches: Vec<u64>,
+        into_multi_branches: Vec<u64>,
         debug: bool,
     ) -> anyhow::Result<Self> {
         // Create Linear Memory using MemoryManager
@@ -843,7 +849,7 @@ impl SimulationAround {
 
         let abi_locals: [LocalId; 2] = std::array::from_fn(|_| module.locals.add(ValType::I64));
 
-        let mut memory_manager = memory_manager.with(sp, abi_locals);
+        let mut memory_manager = memory_manager.with(abi_sp, abi_locals);
 
         let zero_reg =
             module
@@ -889,15 +895,8 @@ impl SimulationAround {
 
         let wasi_imports = WasiImports::new(module);
 
-        let dispatch_builder_id = Self::dispatch_builder(
-            module,
-            &cpu,
-            abi_sp,
-            abi_locals,
-            &mut memory_manager,
-            &wasi_imports,
-            debug,
-        );
+        let dispatch_builder_id =
+            Self::dispatch_builder(module, &cpu, &mut memory_manager, &wasi_imports, debug);
 
         Ok(Self {
             cpu,
@@ -907,6 +906,8 @@ impl SimulationAround {
             scratch_i64_inner,
             wasi_imports,
             debug,
+            merged_branches,
+            into_multi_branches,
         })
     }
 
@@ -914,8 +915,6 @@ impl SimulationAround {
     fn dispatch_builder(
         module: &mut Module,
         cpu: &SimulatedCpu,
-        abi_sp: walrus::GlobalId,
-        abi_locals: [walrus::LocalId; 2],
         memory_manager: &mut MemoryManagerWithSP,
         wasi: &WasiImports,
         debug: bool,
