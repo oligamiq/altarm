@@ -1,5 +1,5 @@
 use goblin::elf::Elf;
-use walrus::Module;
+use walrus::{GlobalId, Module};
 
 // Memory layout in elf file
 // [ text ]    RX   ← .text
@@ -35,6 +35,14 @@ pub struct MemoryManager {
 }
 
 impl MemoryManager {
+    pub fn initial_stack_pointer(&self) -> u32 {
+        self.stack_end
+    }
+
+    pub fn abi_stack_base(&self) -> u32 {
+        self.stack_end
+    }
+
     pub fn new(module: &mut Module, elf: &Elf, buffer: &[u8], heap_size: u32, debug: bool) -> Self {
         // Calculate section ends
         let mut text_end = None;
@@ -138,7 +146,54 @@ impl MemoryManager {
     pub fn id(&self) -> walrus::MemoryId {
         self.memory_id
     }
+
+    pub fn with<'a>(&'a self, sp: walrus::GlobalId, locals: [walrus::LocalId; 2]) -> MemoryManagerWithSP<'a> {
+        MemoryManagerWithSP {
+            abi_sp_global: sp,
+            abi_locals: locals,
+            memory_manager: self,
+        }
+    }
 }
+
+pub struct MemoryManagerWithSP<'a> {
+    abi_sp_global: walrus::GlobalId,
+    abi_locals: [walrus::LocalId; 2],
+    memory_manager: &'a MemoryManager,
+}
+
+impl MemoryManagerWithSP<'_> {
+    pub fn abi_sp_global(&self) -> walrus::GlobalId {
+        self.abi_sp_global
+    }
+
+    pub fn memory_manager(&self) -> &MemoryManager {
+        self.memory_manager
+    }
+
+    pub fn reserve(&mut self, builder: &mut walrus::InstrSeqBuilder, size: u32) {
+        let local_old_sp = self.abi_locals[0];
+        let local_new_sp = self.abi_locals[1];
+
+        // old_sp = abi_sp
+        builder.global_get(self.abi_sp_global)
+            .local_tee(local_old_sp);
+
+        // new_sp = old_sp - size
+        builder.local_get(local_old_sp)
+            .i32_const(size as i32)
+            .binop(walrus::ir::BinaryOp::I32Sub)
+            .local_tee(local_new_sp);
+
+        // abi_sp = new_sp
+        builder.local_get(local_new_sp)
+            .global_set(self.abi_sp_global);
+
+        // return old_sp
+        builder.local_get(local_old_sp);
+    }
+}
+
 
 // #[derive(Debug, Clone)]
 // pub struct MemoryManager {

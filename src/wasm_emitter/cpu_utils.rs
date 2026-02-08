@@ -12,7 +12,7 @@ use walrus::{
 use yaxpeax_arm::armv8::a64::{Operand, ShiftStyle};
 
 use crate::{
-    memory::MemoryManager,
+    memory::{self, MemoryManager, MemoryManagerWithSP},
     wasm_emitter::{
         opcode_utils::{Calculator as _, ImmOperand, RegOperand},
         wasi_imports::WasiImports,
@@ -829,10 +829,23 @@ impl SimulationAround {
                 .add_local(ValType::I64, true, InitExpr::Value(ir::Value::I64(0)))
         });
 
-        let sp =
-            module
-                .globals
-                .add_local(ValType::I64, true, InitExpr::Value(ir::Value::I64(0x10000)));
+        let sp = module.globals.add_local(
+            ValType::I64,
+            true,
+            InitExpr::Value(ir::Value::I64(memory_manager.initial_stack_pointer() as i64)),
+        );
+
+        let abi_sp = module.globals.add_local(
+            ValType::I64,
+            true,
+            InitExpr::Value(ir::Value::I64(memory_manager.abi_stack_base() as i64)),
+        );
+
+        let abi_locals: [LocalId; 2] = std::array::from_fn(|_| {
+            module.locals.add(ValType::I64)
+        });
+
+        let memory_manager = memory_manager.with(sp, abi_locals);
 
         let zero_reg =
             module
@@ -878,7 +891,8 @@ impl SimulationAround {
 
         let wasi_imports = WasiImports::new(module);
 
-        let dispatch_builder_id = Self::dispatch_builder(module, &cpu, &wasi_imports, debug);
+        let dispatch_builder_id =
+            Self::dispatch_builder(module, &cpu, abi_sp, abi_locals, &memory_manager, &wasi_imports, debug);
 
         Ok(Self {
             cpu,
@@ -895,6 +909,9 @@ impl SimulationAround {
     fn dispatch_builder(
         module: &mut Module,
         cpu: &SimulatedCpu,
+        abi_sp: walrus::GlobalId,
+        abi_locals: [walrus::LocalId; 2],
+        memory_manager: &MemoryManagerWithSP,
         wasi: &WasiImports,
         debug: bool,
     ) -> FunctionId {
@@ -941,101 +958,16 @@ impl SimulationAround {
             |_| {},
         );
 
-        // // Check for write (64)
-        // b.global_get(cpu.get_reg(8));
-        // b.i64_const(64);
-        // b.binop(walrus::ir::BinaryOp::I64Eq);
-        // b.if_else(
-        //     None,
-        //     |then| {
-        //         // Use stack (SP) for iovec allocation
-        //         // We need 16 bytes: 8 for iovec {ptr, len}, 4 for nwritten, 4 padding/alignment
-
-        //         // 1. Decrement SP by 16
-        //         then.global_get(cpu.get_reg(31)); // SP
-        //         then.i64_const(16);
-        //         then.binop(walrus::ir::BinaryOp::I64Sub);
-        //         then.global_set(cpu.get_reg(31));
-
-        //         // 2. Capture SP as i32 for local use
-        //         then.global_get(cpu.get_reg(31));
-        //         then.unop(walrus::ir::UnaryOp::I32WrapI64);
-        //         then.local_tee(_local_i); // _local_i = SP
-
-        //         // 3. Store iov.ptr (x1) at SP+0
-        //         // then.local_get(_local_i) is already on stack from tee? No, tee leaves value.
-        //         // Stack: [SP_i32]
-        //         then.global_get(cpu.get_reg(1)); // x1
-        //         then.unop(walrus::ir::UnaryOp::I32WrapI64);
-        //         then.store(
-        //             memory_id,
-        //             walrus::ir::StoreKind::I32 { atomic: false },
-        //             walrus::ir::MemArg {
-        //                 align: 4,
-        //                 offset: 0,
-        //             },
-        //         );
-
-        //         // 4. Store iov.len (x2) at SP+4
-        //         then.local_get(_local_i);
-        //         then.global_get(get_reg(2)); // x2
-        //         then.unop(walrus::ir::UnaryOp::I32WrapI64);
-        //         then.store(
-        //             memory_id,
-        //             walrus::ir::StoreKind::I32 { atomic: false },
-        //             walrus::ir::MemArg {
-        //                 align: 4,
-        //                 offset: 4,
-        //             },
-        //         );
-
-        //         // 5. Call fd_write(x0, SP, 1, SP+8)
-        //         then.global_get(get_reg(0)); // fd
-        //         then.unop(walrus::ir::UnaryOp::I32WrapI64);
-        //         then.local_get(_local_i); // iovs_ptr
-        //         then.i32_const(1); // iovs_len
-        //         then.local_get(_local_i); // nwritten_ptr base
-        //         then.i32_const(8); // offset
-        //         then.binop(walrus::ir::BinaryOp::I32Add);
-        //         then.call(fd_write_id);
-
-        //         // 6. Handle return value
-        //         then.local_set(_local_cnt); // Save errno
-
-        //         then.local_get(_local_cnt);
-        //         then.if_else(
-        //             Some(ValType::I64),
-        //             |res| {
-        //                 // errno != 0: Return -errno
-        //                 res.local_get(_local_cnt);
-        //                 res.unop(walrus::ir::UnaryOp::I64ExtendUI32);
-        //                 res.i64_const(-1);
-        //                 res.binop(walrus::ir::BinaryOp::I64Mul);
-        //             },
-        //             |res| {
-        //                 // errno == 0: Return *nwritten
-        //                 res.local_get(_local_i);
-        //                 res.load(
-        //                     memory_id,
-        //                     walrus::ir::LoadKind::I32 { atomic: false },
-        //                     walrus::ir::MemArg {
-        //                         align: 4,
-        //                         offset: 8,
-        //                     },
-        //                 );
-        //                 res.unop(walrus::ir::UnaryOp::I64ExtendUI32);
-        //             },
-        //         );
-        //         then.global_set(get_reg(0)); // Set return val
-
-        //         // 7. Restore SP (Add 16)
-        //         then.global_get(get_reg(31));
-        //         then.i64_const(16);
-        //         then.binop(walrus::ir::BinaryOp::I64Add);
-        //         then.global_set(get_reg(31));
-        //     },
-        //     |_| {},
-        // );
+        // Check for write (64)
+        b.global_get(cpu.reg()[8]);
+        b.i64_const(64);
+        b.binop(walrus::ir::BinaryOp::I64Eq);
+        b.if_else(
+            None,
+            |then| {
+            },
+            |_| {},
+        );
 
         // // Check for mmap/brk (allocation) - VERY ROUGH APPROXIMATION
         // // Syscall 222 (mmap) or 214 (brk)

@@ -51,10 +51,17 @@ impl<
                 let mut new_block_map = self.block_map().clone();
                 let next_label = match next.as_ref() {
                     ShapedBlock::Simple(simple_block) => simple_block.label,
-                    ShapedBlock::Loop(_) => unreachable!("emit_simple: next block should not be LoopBlock"),
-                    ShapedBlock::Multiple(_) => unreachable!("emit_simple: next block should not be MultipleBlock"),
+                    ShapedBlock::Loop(_) => {
+                        unreachable!("emit_simple: next block should not be LoopBlock")
+                    }
+                    ShapedBlock::Multiple(_) => {
+                        unreachable!("emit_simple: next block should not be MultipleBlock")
+                    }
                 };
-                println!("emit_simple: Registering block label 0x{:x} to Walrus block ID {:?}", next_label, block_id);
+                println!(
+                    "emit_simple: Registering block label 0x{:x} to Walrus block ID {:?}",
+                    next_label, block_id
+                );
                 new_block_map.insert(next_label, block_id);
                 with_builder_macro!(self, builder, |emitter, token, root_token| {
                     emitter
