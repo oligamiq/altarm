@@ -5,7 +5,10 @@ use walrus::{FunctionId, InstrSeqBuilder};
 
 use crate::{
     cfg::ControlFlowGraph,
-    wasm_emitter::cpu_utils::{Root, SimulationAround, SimulationCtx, SimulationCtxWithToken},
+    wasm_emitter::{
+        cpu_utils::{Root, SimulationAround, SimulationCtx, SimulationCtxWithToken},
+        shaped_block_display::ShapedBlockDisplay,
+    },
 };
 use walrus::ir::InstrSeqId;
 
@@ -17,8 +20,8 @@ pub mod emit_simple;
 pub mod emit_terminator;
 pub mod instrs;
 pub mod opcode_utils;
-pub mod wasi_imports;
 pub mod shaped_block_display;
+pub mod wasi_imports;
 
 #[derive(Debug, Clone)]
 pub enum FunctionInfo {
@@ -249,7 +252,7 @@ impl<
         root_token: &mut GhostToken<'root_brand>, // Restored to avoid name mismatch
         shape: &ShapedBlock<u64>,
     ) {
-        println!("Emitting recursive shape: {:?}", shape);
+        println!("Emitting recursive shape:\n{}", shape.display_tree(2));
         match shape {
             ShapedBlock::Simple(block) => {
                 self.emit_simple(token, root_token, block);
@@ -321,23 +324,36 @@ impl<
         let root_token = &*UnsafeCell::from_mut(root_token);
         let branch = |builder: &mut InstrSeqBuilder<'_>, addr| {
             let root_token = unsafe { &mut *root_token.get() };
+            // if let Some(mode) = branches.get(&addr) {
+            //     with_builder_macro!(self, builder, |emitter, token, root_token| {
+            //         emitter.emit_branch_mode(token, root_token, &mode);
+            //     });
+            // } else if let Some(block) = self.cfg.blocks.get(&addr) {
+            //     with_builder_macro!(self, builder, |emitter, token, root_token| {
+            //         let pc = emitter.emit_bb(token, root_token, addr, block);
+            //         if let Some(term) = &block.terminator {
+            //             emitter.emit_terminator(token, root_token, pc, term, branches);
+            //         }
+            //     });
+            // } else {
+            //     // No explicit branch needed (natural flow)
+            //     panic!(
+            //         "emit_conditional_terminator: No branch mode for address 0x{:x}",
+            //         addr
+            //     );
+            // }
             if let Some(mode) = branches.get(&addr) {
                 with_builder_macro!(self, builder, |emitter, token, root_token| {
                     emitter.emit_branch_mode(token, root_token, &mode);
                 });
-            } else if let Some(block) = self.cfg.blocks.get(&addr) {
+            }
+            if let Some(block) = self.cfg.blocks.get(&addr) {
                 with_builder_macro!(self, builder, |emitter, token, root_token| {
                     let pc = emitter.emit_bb(token, root_token, addr, block);
                     if let Some(term) = &block.terminator {
                         emitter.emit_terminator(token, root_token, pc, term, branches);
                     }
                 });
-            } else {
-                // No explicit branch needed (natural flow)
-                panic!(
-                    "emit_conditional_terminator: No branch mode for address 0x{:x}",
-                    addr
-                );
             }
 
             println!("Branch to address: 0x{:x}", addr);
@@ -382,6 +398,7 @@ impl<
             }
             BranchMode::LoopContinue(id) => {
                 if let Some(walrus_block_id) = self.loop_map().get(id) {
+                    println!("Emitting LoopContinue to loop ID: {id}");
                     self.pass(token).br(*walrus_block_id);
                 } else {
                     panic!("emit_branch_mode: No loop mapping for LoopContinue id {id}");
@@ -396,14 +413,18 @@ impl<
                 // MergedBranchIntoMulti implies the flow merges into a Multiple block.
                 // Since it is a unit variant, we don't have a target ID.
                 // We assume natural flow handles this (fallthrough to the Multiple container).
-                panic!("emit_branch_mode: MergedBranchIntoMulti should not require explicit emission");
+                panic!(
+                    "emit_branch_mode: MergedBranchIntoMulti should not require explicit emission"
+                );
             }
             BranchMode::LoopContinueIntoMulti(loop_id) => {
                 // Similar to LoopContinue, but into a Multiple block.
                 // We need to `br` to the Multiple block's ID.
                 // However, we don't have the ID here.
                 // For now, we assume natural flow handles this (fallthrough).
-                panic!("emit_branch_mode: LoopContinueIntoMulti not implemented yet for id {loop_id}");
+                panic!(
+                    "emit_branch_mode: LoopContinueIntoMulti not implemented yet for id {loop_id}"
+                );
             }
             _ => {
                 // Other branch modes (e.g., Direct) are handled by Relooper structure.

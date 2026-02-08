@@ -36,6 +36,8 @@ impl<
         root_token: &mut GhostToken<'root_brand>,
         loop_block: &LoopBlock<u64>,
     ) {
+        println!("Emitting loop block with ID: {}", loop_block.loop_id);
+
         let inner = &loop_block.inner;
 
         // Create a Walrus loop.

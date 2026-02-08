@@ -41,19 +41,61 @@ impl<
         root_token: &mut GhostToken<'root_brand>,
         block: &SimpleBlock<u64>,
     ) {
-        println!("Emitting simple block at label: {:?}", block.label);
-        // println!("Emitting simple block at label: {:?}", block);
+        // println!("Emitting simple block at label: {:?}", block.label);
+        // // println!("Emitting simple block at label: {:?}", block);
+        // if let Some(bb) = self.cfg.blocks.get(&block.label) {
+        //     let pc = self.emit_bb(token, root_token, block.label, bb);
+
+        //     if let Some(term) = &bb.terminator {
+        //         self.emit_terminator(token, root_token, pc, term, &block.branches);
+        //     }
+        // }
+
+        // if let Some(next) = &block.next {
+        //     self.emit_recursive(token, root_token, next);
+        // }
+
         if let Some(bb) = self.cfg.blocks.get(&block.label) {
+            println!("blocks: {bb:?}");
+
             let pc = self.emit_bb(token, root_token, block.label, bb);
 
             if let Some(term) = &bb.terminator {
                 self.emit_terminator(token, root_token, pc, term, &block.branches);
             }
+        } else {
+            panic!("Block must exist for label: {}", block.label);
         }
+
+        if let Some(shape) = &block.immediate {
+            match &**shape {
+                ShapedBlock::Simple(simple_block) => {
+                    for (pc, branch) in &simple_block.branches {
+                        println!(
+                            "Immediate SimpleBlock branch from 0x{:x} to 0x{:x} via {:?}",
+                            simple_block.label, pc, branch
+                        );
+                    }
+                }
+                ShapedBlock::Loop(loop_block) => {
+                    self.emit_loop(token, root_token, loop_block);
+                }
+                ShapedBlock::Multiple(multi_block) => {
+                    self.emit_multiple(token, root_token, multi_block);
+                }
+            }
+        }
+
+        // let bb = self.cfg.blocks.get(&block.label).expect("Block must exist");
+        // let pc = block.label + bb.instructions.len() as u64 * 4;
+        // if let Some(term) = &bb.terminator {
+        //     self.emit_terminator(token, root_token, pc, term, &block.branches);
+        // }
 
         if let Some(next) = &block.next {
             self.emit_recursive(token, root_token, next);
         }
-        println!("Finished emitting simple block at label: {}", block.label);
+
+        // println!("Finished emitting simple block at label: {}", block.label);
     }
 }

@@ -4,6 +4,7 @@ pub mod memory;
 pub mod relooper_adapter;
 pub mod wasm_emitter;
 
+use crate::wasm_emitter::shaped_block_display::ShapedBlockDisplay as _;
 use anyhow::{Context, Result};
 use ghost_cell::GhostToken;
 use goblin::elf::Elf;
@@ -117,7 +118,7 @@ fn main() -> Result<()> {
         println!("Relooper finished");
 
         if debug {
-            println!("Relooper Shape: {shape:?}");
+            println!("Relooper Shape:{}", shape.display_tree(2));
         }
 
         let mut builder = FunctionBuilder::new(&mut module.types, &[], &[]);
