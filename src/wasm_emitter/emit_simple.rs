@@ -129,10 +129,7 @@ impl<
                     );
                 }
                 ShapedBlock::Simple(simple_block) => {
-                    unreachable!(
-                        "emit_simple: handling SimpleBlock immediate is not yet implemented"
-                    );
-                    // self.emit_simple(token, root_token, simple_block);
+                    self.emit_simple(token, root_token, simple_block);
                 }
             }
         } else {
