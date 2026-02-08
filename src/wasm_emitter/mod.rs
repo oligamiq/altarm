@@ -18,6 +18,7 @@ pub mod emit_terminator;
 pub mod instrs;
 pub mod opcode_utils;
 pub mod wasi_imports;
+pub mod shaped_block_display;
 
 #[derive(Debug, Clone)]
 pub enum FunctionInfo {
@@ -360,7 +361,7 @@ impl<
         mode: &BranchMode,
     ) {
         match mode {
-            BranchMode::LoopBreak(_id) => {
+            BranchMode::LoopBreak(id) => {
                 // To "break" a loop in Wasm, you `br` to the block *outside* the loop.
                 // In Walrus `loop_`, the `id` is the loop header (target for continue).
                 // Breaking requires a surrounding `block`.
@@ -376,29 +377,33 @@ impl<
                 // If we are in a `loop`, `br loop_id` is continue.
                 // To break, we need to target the block *after*.
                 //
-                // Let's leave `LoopBreak` empty for now and focus on `LoopContinue` which is critical for loops.
+                // Let's leave `LoopBreak` empty for now and focus on `LoopContinue` which is critical for loops
+                panic!("emit_branch_mode: LoopBreak not implemented yet for id {id}");
             }
             BranchMode::LoopContinue(id) => {
                 if let Some(walrus_block_id) = self.loop_map().get(id) {
                     self.pass(token).br(*walrus_block_id);
+                } else {
+                    panic!("emit_branch_mode: No loop mapping for LoopContinue id {id}");
                 }
             }
             BranchMode::MergedBranch => {
                 // MergedBranch implies the flow merges into the next block naturally
                 // or is handled by the enclosing structure. We don't need an explicit branch.
+                panic!("emit_branch_mode: MergedBranch should not require explicit emission");
             }
             BranchMode::MergedBranchIntoMulti => {
                 // MergedBranchIntoMulti implies the flow merges into a Multiple block.
                 // Since it is a unit variant, we don't have a target ID.
                 // We assume natural flow handles this (fallthrough to the Multiple container).
+                panic!("emit_branch_mode: MergedBranchIntoMulti should not require explicit emission");
             }
             BranchMode::LoopContinueIntoMulti(loop_id) => {
                 // Similar to LoopContinue, but into a Multiple block.
                 // We need to `br` to the Multiple block's ID.
                 // However, we don't have the ID here.
                 // For now, we assume natural flow handles this (fallthrough).
-
-                
+                panic!("emit_branch_mode: LoopContinueIntoMulti not implemented yet for id {loop_id}");
             }
             _ => {
                 // Other branch modes (e.g., Direct) are handled by Relooper structure.
