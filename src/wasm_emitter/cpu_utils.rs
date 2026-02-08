@@ -212,6 +212,18 @@ impl<'a, 'b, 'brand, 'root_brand, 'root, R: Root, B: Borrow<SimulationAround> + 
     pub fn wasi(&self) -> &WasiImports {
         self.inner().wasi_imports()
     }
+
+    pub fn mem_id(&self) -> MemoryId {
+        self.inner().memory_id()
+    }
+
+    pub fn merged_branches(&self) -> &[u64] {
+        self.inner().merged_branches()
+    }
+
+    pub fn into_multi_branches(&self) -> &[u64] {
+        self.inner().into_multi_branches()
+    }
 }
 
 // pub trait SimulationCtxWrapper<'a, 'brand, 'b, 'c, 'token, B: Borrow<SimulationAround> + Clone> {

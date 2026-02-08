@@ -1,6 +1,6 @@
 use std::{borrow::Borrow, collections::HashMap};
 
-use crate::{wasm_emitter::cpu_utils::Root, with_builder_macro};
+use crate::{wasm_emitter::{cpu_utils::Root, get_label::GetLabel}, with_builder_macro};
 use ghost_cell::GhostToken;
 use relooper::*;
 use walrus::ir::*;
@@ -56,8 +56,9 @@ impl<
         // Walrus loop API: builder.loop_(|loop_builder| { ... })
         // We need to capture the loop's block ID.
 
-        let is_multi = matches!(&**inner, ShapedBlock::Multiple(_));
-        let ty = if is_multi {
+        let require_switch = matches!(&**inner, ShapedBlock::Multiple(m) if self.into_multi_branches().contains(&m.get_label()));
+
+        let ty = if require_switch {
             Some(walrus::ValType::I32)
         } else {
             None
@@ -76,7 +77,7 @@ impl<
                     .emit_loop_inner(token, root_token, inner);
             });
         });
-        if is_multi {
+        if require_switch {
             // If the loop body is a MultipleBlock, we need to end the loop with `end` instruction.
             self.pass(token).drop();
         }
