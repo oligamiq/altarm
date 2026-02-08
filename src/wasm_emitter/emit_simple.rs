@@ -136,6 +136,12 @@ impl<
                     );
                 }
                 ShapedBlock::Simple(simple_block) => {
+                    let bb = self
+                        .cfg
+                        .blocks
+                        .get(&block.label)
+                        .expect("Block must exist for label");
+                    self.emit_bb(token, root_token, block.label, &bb.instructions);
                     self.emit_simple(token, root_token, simple_block);
                 }
             }

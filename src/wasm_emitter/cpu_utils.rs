@@ -841,11 +841,9 @@ impl SimulationAround {
             InitExpr::Value(ir::Value::I64(memory_manager.abi_stack_base() as i64)),
         );
 
-        let abi_locals: [LocalId; 2] = std::array::from_fn(|_| {
-            module.locals.add(ValType::I64)
-        });
+        let abi_locals: [LocalId; 2] = std::array::from_fn(|_| module.locals.add(ValType::I64));
 
-        let memory_manager = memory_manager.with(sp, abi_locals);
+        let mut memory_manager = memory_manager.with(sp, abi_locals);
 
         let zero_reg =
             module
@@ -891,8 +889,15 @@ impl SimulationAround {
 
         let wasi_imports = WasiImports::new(module);
 
-        let dispatch_builder_id =
-            Self::dispatch_builder(module, &cpu, abi_sp, abi_locals, &memory_manager, &wasi_imports, debug);
+        let dispatch_builder_id = Self::dispatch_builder(
+            module,
+            &cpu,
+            abi_sp,
+            abi_locals,
+            &mut memory_manager,
+            &wasi_imports,
+            debug,
+        );
 
         Ok(Self {
             cpu,
@@ -911,7 +916,7 @@ impl SimulationAround {
         cpu: &SimulatedCpu,
         abi_sp: walrus::GlobalId,
         abi_locals: [walrus::LocalId; 2],
-        memory_manager: &MemoryManagerWithSP,
+        memory_manager: &mut MemoryManagerWithSP,
         wasi: &WasiImports,
         debug: bool,
     ) -> FunctionId {
@@ -965,6 +970,107 @@ impl SimulationAround {
         b.if_else(
             None,
             |then| {
+                // ----- WASI fd_write (syscall 64, write) translation -----
+                // x0: fd
+                // x1: buf
+                // x2: count
+                // Stack layout: [iovec (8 bytes)][written_ptr (4 bytes)]
+
+                let iovec_size = 8u32; // iovec: { buf: u32, len: u32 }
+                let written_size = 4u32;
+                let total_size = iovec_size + written_size; // = 12 bytes
+
+                // Reserve stack space (SP -= 12)
+                memory_manager.reserve(then, total_size);
+
+                // iovec base address = SP (after reserve)
+                // written_ptr = SP + 8
+                // Store x1 (buf addr) to [SP+0] (offset=0)
+                then.global_get(cpu.sp());
+                then.unop(walrus::ir::UnaryOp::I32WrapI64);
+                then.global_get(cpu.reg()[1]);
+                then.unop(walrus::ir::UnaryOp::I32WrapI64); // ARM64 buf is 64bit, Wasm expects 32bit addr
+                then.store(
+                    memory_manager.memory_manager().id(),
+                    walrus::ir::StoreKind::I32 { atomic: false },
+                    walrus::ir::MemArg {
+                        offset: 0,
+                        align: 4,
+                    },
+                );
+
+                // Store x2 (count) to [SP+4] (iovec buf_len)
+                then.global_get(cpu.sp());
+                then.unop(walrus::ir::UnaryOp::I32WrapI64);
+                then.i32_const(4);
+                then.binop(walrus::ir::BinaryOp::I32Add);
+                then.global_get(cpu.reg()[2]);
+                then.unop(walrus::ir::UnaryOp::I32WrapI64);
+                then.store(
+                    memory_manager.memory_manager().id(),
+                    walrus::ir::StoreKind::I32 { atomic: false },
+                    walrus::ir::MemArg {
+                        offset: 0,
+                        align: 4,
+                    },
+                );
+
+                // Store 0 written bytes to [SP+8] (written_ptr)
+                then.global_get(cpu.sp());
+                then.unop(walrus::ir::UnaryOp::I32WrapI64);
+                then.i32_const(8);
+                then.binop(walrus::ir::BinaryOp::I32Add);
+                then.i32_const(0);
+                then.store(
+                    memory_manager.memory_manager().id(),
+                    walrus::ir::StoreKind::I32 { atomic: false },
+                    walrus::ir::MemArg {
+                        offset: 0,
+                        align: 4,
+                    },
+                );
+
+                // Call fd_write(fd, iovec_ptr, iovec_len, written_ptr)
+                // Prepare arguments (in order):
+                // fd
+                then.global_get(cpu.reg()[0]);
+                then.unop(walrus::ir::UnaryOp::I32WrapI64);
+                // iovec_ptr
+                then.global_get(cpu.sp());
+                then.unop(walrus::ir::UnaryOp::I32WrapI64);
+                // iovec_len = 1
+                then.i32_const(1);
+                // written_ptr
+                then.global_get(cpu.sp());
+                then.unop(walrus::ir::UnaryOp::I32WrapI64);
+                then.i32_const(8);
+                then.binop(walrus::ir::BinaryOp::I32Add);
+                // Call fd_write import
+                then.call(wasi.fd_write);
+
+                // fd_write returns errno (i32)
+                // Set x0 = errno
+                then.unop(walrus::ir::UnaryOp::I64ExtendUI32);
+                then.global_set(cpu.reg()[0]);
+
+                // Load written bytes (i32) from [SP+8], set x1 = written
+                then.global_get(cpu.sp());
+                then.unop(walrus::ir::UnaryOp::I32WrapI64);
+                then.i32_const(8);
+                then.binop(walrus::ir::BinaryOp::I32Add);
+                then.load(
+                    memory_manager.memory_manager().id(),
+                    walrus::ir::LoadKind::I32 { atomic: false },
+                    walrus::ir::MemArg {
+                        offset: 0,
+                        align: 4,
+                    },
+                );
+                then.unop(walrus::ir::UnaryOp::I64ExtendUI32);
+                then.global_set(cpu.reg()[1]);
+
+                // Free stack (SP += 12)
+                memory_manager.free(then, total_size);
             },
             |_| {},
         );

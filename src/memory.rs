@@ -80,9 +80,9 @@ impl MemoryManager {
         let text_end = text_end.unwrap_or(0);
         let ro_data_end = ro_data_end.unwrap_or(text_end);
         let data_end = data_end.unwrap_or(ro_data_end);
-        let bss_end = bss_end.unwrap_or(data_end);
-        let heap_end = bss_end + heap_size;
-        let stack_end = heap_end + 0x100000; // 1MB for stack
+        let bss_end = (bss_end.unwrap_or(data_end) + 15) & !15;
+        let heap_end = (bss_end + heap_size + 15) & !15;
+        let stack_end = (heap_end + 0x100000 + 15) & !15; // 1MB for stack
         let abi_reserved_end = stack_end + 0x100000; // 1MB for ABI reserved
 
         if debug {
@@ -147,7 +147,11 @@ impl MemoryManager {
         self.memory_id
     }
 
-    pub fn with<'a>(&'a self, sp: walrus::GlobalId, locals: [walrus::LocalId; 2]) -> MemoryManagerWithSP<'a> {
+    pub fn with<'a>(
+        &'a self,
+        sp: walrus::GlobalId,
+        locals: [walrus::LocalId; 2],
+    ) -> MemoryManagerWithSP<'a> {
         MemoryManagerWithSP {
             sp_global: sp,
             tmp: locals,
@@ -174,20 +178,19 @@ impl MemoryManagerWithSP<'_> {
     pub fn reserve(&mut self, builder: &mut walrus::InstrSeqBuilder, size: u32) {
         // Decrement SP by size
         builder.global_get(self.sp_global);
-        builder.i32_const(-(size as i32));
-        builder.binop(walrus::ir::BinaryOp::I32Add);
+        builder.i64_const(-(size as i64));
+        builder.binop(walrus::ir::BinaryOp::I64Add);
         builder.global_set(self.sp_global);
     }
 
     pub fn free(&mut self, builder: &mut walrus::InstrSeqBuilder, size: u32) {
         // Increment SP by size
         builder.global_get(self.sp_global);
-        builder.i32_const(size as i32);
-        builder.binop(walrus::ir::BinaryOp::I32Add);
+        builder.i64_const(size as i64);
+        builder.binop(walrus::ir::BinaryOp::I64Add);
         builder.global_set(self.sp_global);
     }
 }
-
 
 // #[derive(Debug, Clone)]
 // pub struct MemoryManager {

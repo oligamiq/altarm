@@ -7,3 +7,4 @@ pub mod control_flow {
 pub mod branch;
 pub mod hints;
 pub mod logic;
+pub mod syscall;
