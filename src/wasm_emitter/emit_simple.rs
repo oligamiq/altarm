@@ -4,7 +4,10 @@ use ghost_cell::GhostToken;
 use relooper::*;
 use walrus::ir::*;
 
-use crate::wasm_emitter::cpu_utils::{Root, SimulationAround, SimulationCtx};
+use crate::{
+    wasm_emitter::cpu_utils::{Root, SimulationAround, SimulationCtx},
+    with_builder_macro,
+};
 
 use super::WasmEmitter;
 
@@ -19,7 +22,8 @@ impl<
     B: Borrow<SimulationAround> + Clone,
     C: Borrow<SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>> + Clone,
     H: Borrow<HashMap<u16, InstrSeqId>> + Clone,
-> WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, H>
+    I: Borrow<HashMap<u64, InstrSeqId>> + Clone,
+> WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, H, I>
 {
     /// Emits Wasm instructions for a single "simple" relooper block.
     ///
@@ -36,6 +40,34 @@ impl<
     /// * `loop_map` - For tracking structured loop continues/breaks.
     /// * `scratch_i64` - Scratch locals for temporary values.
     pub fn emit_simple(
+        &self,
+        token: &mut GhostToken<'brand>,
+        root_token: &mut GhostToken<'root_brand>,
+        block: &SimpleBlock<u64>,
+    ) {
+        if let Some(next) = &block.next {
+            self.pass(token).block(None, |builder| {
+                let block_id = builder.id();
+                let mut new_block_map = self.block_map().clone();
+                let next_label = match next.as_ref() {
+                    ShapedBlock::Simple(simple_block) => simple_block.label,
+                    ShapedBlock::Loop(_) => unreachable!("emit_simple: next block should not be LoopBlock"),
+                    ShapedBlock::Multiple(_) => unreachable!("emit_simple: next block should not be MultipleBlock"),
+                };
+                println!("emit_simple: Registering block label 0x{:x} to Walrus block ID {:?}", next_label, block_id);
+                new_block_map.insert(next_label, block_id);
+                with_builder_macro!(self, builder, |emitter, token, root_token| {
+                    emitter
+                        .with_block_map(&new_block_map)
+                        .emit_simple_inner(token, root_token, block);
+                });
+            });
+        } else {
+            self.emit_simple_inner(token, root_token, block);
+        }
+    }
+
+    fn emit_simple_inner(
         &self,
         token: &mut GhostToken<'brand>,
         root_token: &mut GhostToken<'root_brand>,
@@ -86,7 +118,15 @@ impl<
                         "emit_simple: Emitting MultipleBlock immediate in SimpleBlock at label: {}",
                         block.label
                     );
-                    self.emit_multiple(token, root_token, &bb.terminator.as_ref().expect("MultipleBlock immediate should have terminator"), (block.label, &bb.instructions), multi_block);
+                    self.emit_multiple(
+                        token,
+                        root_token,
+                        &bb.terminator
+                            .as_ref()
+                            .expect("MultipleBlock immediate should have terminator"),
+                        (block.label, &bb.instructions),
+                        (multi_block, &block.branches),
+                    );
                 }
                 ShapedBlock::Simple(simple_block) => {
                     unreachable!(
@@ -118,8 +158,7 @@ impl<
         // }
 
         if let Some(next) = &block.next {
-            // self.emit_recursive(token, root_token, next);
-            unimplemented!();
+            self.emit_recursive(token, root_token, next, None, None);
         }
 
         // // println!("Finished emitting simple block at label: {}", block.label);

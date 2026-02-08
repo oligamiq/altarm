@@ -23,7 +23,8 @@ impl<
     B: Borrow<SimulationAround> + Clone,
     C: Borrow<SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>> + Clone,
     H: Borrow<HashMap<u16, InstrSeqId>> + Clone,
-> WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, H>
+    I: Borrow<HashMap<u64, InstrSeqId>> + Clone,
+> WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, H, I>
 {
     pub fn emit_terminator(
         &self,
@@ -47,158 +48,19 @@ impl<
                     let target_addr = (pc as i64 + offset) as u64;
 
                     if let Some(mode) = branches.get(&target_addr) {
-                        self.emit_branch_mode(token, root_token, mode);
+                        self.emit_branch_mode(token, root_token, target_addr, mode);
+                    } else {
+                        panic!(
+                            "emit_terminator: B target address 0x{:x} not found in branches",
+                            target_addr
+                        );
                     }
                 }
             }
-            Opcode::Bcc(cond) => {
-                let offset_val = match &term.operands[0] {
-                    Operand::PCOffset(v) => Some(*v as i64),
-                    _ => None,
-                };
-                if let Some(offset) = offset_val {
-                    let taken_addr = (pc as i64 + offset) as u64;
-                    let fallthrough_addr = pc + 4; // Instruction is 4 bytes
-
-                    let debug = self.ctx().debug();
-                    self.emit_conditional_terminator(
-                        token,
-                        root_token,
-                        branches,
-                        taken_addr,
-                        fallthrough_addr,
-                        |b, token, _| {
-                            if debug {
-                                println!("Emitting condition code check for B.cond: 0x{cond:x}");
-                            }
-                            match cond {
-                                0x0 => {
-                                    // EQ: Z == 1
-                                    b.pass(token)
-                                        .flag_z()
-                                        .i32_const(1)
-                                        .binop(walrus::ir::BinaryOp::I32Eq);
-                                }
-                                0x1 => {
-                                    // NE: Z == 0
-                                    b.pass(token)
-                                        .flag_z()
-                                        .i32_const(0)
-                                        .binop(walrus::ir::BinaryOp::I32Eq);
-                                }
-                                0x2 => {
-                                    // CS/HS: C == 1
-                                    b.pass(token)
-                                        .flag_c()
-                                        .i32_const(1)
-                                        .binop(walrus::ir::BinaryOp::I32Eq);
-                                }
-                                0x3 => {
-                                    // CC/LO: C == 0
-                                    b.pass(token)
-                                        .flag_c()
-                                        .i32_const(0)
-                                        .binop(walrus::ir::BinaryOp::I32Eq);
-                                }
-                                0x4 => {
-                                    // MI: N == 1
-                                    b.pass(token)
-                                        .flag_n()
-                                        .i32_const(1)
-                                        .binop(walrus::ir::BinaryOp::I32Eq);
-                                }
-                                0x5 => {
-                                    // PL: N == 0
-                                    b.pass(token)
-                                        .flag_n()
-                                        .i32_const(0)
-                                        .binop(walrus::ir::BinaryOp::I32Eq);
-                                }
-                                0x6 => {
-                                    // VS: V == 1
-                                    b.pass(token)
-                                        .flag_v()
-                                        .i32_const(1)
-                                        .binop(walrus::ir::BinaryOp::I32Eq);
-                                }
-                                0x7 => {
-                                    // VC: V == 0
-                                    b.pass(token)
-                                        .flag_v()
-                                        .i32_const(0)
-                                        .binop(walrus::ir::BinaryOp::I32Eq);
-                                }
-                                0x8 => {
-                                    // HI: C==1 && Z==0
-                                    b.pass(token)
-                                        .flag_c()
-                                        .i32_const(1)
-                                        .binop(walrus::ir::BinaryOp::I32Eq);
-                                    b.pass(token)
-                                        .flag_z()
-                                        .i32_const(0)
-                                        .binop(walrus::ir::BinaryOp::I32Eq);
-                                    b.pass(token).binop(walrus::ir::BinaryOp::I32And);
-                                }
-                                0x9 => {
-                                    // LS: C==0 || Z==1
-                                    b.pass(token)
-                                        .flag_c()
-                                        .i32_const(0)
-                                        .binop(walrus::ir::BinaryOp::I32Eq);
-                                    b.pass(token)
-                                        .flag_z()
-                                        .i32_const(1)
-                                        .binop(walrus::ir::BinaryOp::I32Eq);
-                                    b.pass(token).binop(walrus::ir::BinaryOp::I32Or);
-                                }
-                                0xA => {
-                                    // GE: N == V
-                                    b.pass(token)
-                                        .flag_n()
-                                        .flag_v()
-                                        .binop(walrus::ir::BinaryOp::I32Eq);
-                                }
-                                0xB => {
-                                    // LT: N != V
-                                    b.pass(token)
-                                        .flag_n()
-                                        .flag_v()
-                                        .binop(walrus::ir::BinaryOp::I32Ne);
-                                }
-                                0xC => {
-                                    // GT: Z==0 && N==V
-                                    b.pass(token)
-                                        .flag_z()
-                                        .i32_const(0)
-                                        .binop(walrus::ir::BinaryOp::I32Eq);
-                                    b.pass(token)
-                                        .flag_n()
-                                        .flag_v()
-                                        .binop(walrus::ir::BinaryOp::I32Eq);
-                                    b.pass(token).binop(walrus::ir::BinaryOp::I32And);
-                                }
-                                0xD => {
-                                    // LE: Z==1 || N!=V
-                                    b.pass(token)
-                                        .flag_z()
-                                        .i32_const(1)
-                                        .binop(walrus::ir::BinaryOp::I32Eq);
-                                    b.pass(token)
-                                        .flag_n()
-                                        .flag_v()
-                                        .binop(walrus::ir::BinaryOp::I32Ne);
-                                    b.pass(token).binop(walrus::ir::BinaryOp::I32Or);
-                                }
-                                0xE | 0xF => {
-                                    // AL
-                                    b.pass(token).i32_const(1);
-                                }
-                                _ => unreachable!("Invalid condition code"),
-                            }
-                        },
-                    );
-                }
+            Opcode::Bcc(_) => {
+                unreachable!(
+                    "Conditional branches should be handled as specific opcodes like CBZ/CBNZ/TBZ/TBNZ"
+                );
             }
             Opcode::CBZ => {
                 let get_reg_idx = |op: &Operand| -> Option<usize> {
@@ -359,7 +221,12 @@ impl<
                     let target_addr = (pc as i64 + offset) as u64;
 
                     if let Some(mode) = branches.get(&target_addr) {
-                        self.emit_branch_mode(token, root_token, mode);
+                        self.emit_branch_mode(token, root_token, target_addr, mode);
+                    } else {
+                        panic!(
+                            "emit_terminator: BL target address 0x{:x} not found in branches",
+                            target_addr
+                        );
                     }
                 }
             }

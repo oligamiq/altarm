@@ -1,6 +1,6 @@
 #[test]
 pub fn test_if_simple_branch_true() {
-    crate::util::IntTest!("if_simple.zig", "42", "if").run_test();
+    crate::util::IntTest!("if_simple.zig", "42", "b.").run_test();
 }
 
 #[test]

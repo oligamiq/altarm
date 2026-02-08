@@ -1,3 +1,4 @@
+use fnv::FnvHashMap;
 use ghost_cell::GhostToken;
 use relooper::{BranchMode, ShapedBlock, SimpleBlock};
 use std::{borrow::Borrow, cell::UnsafeCell, collections::HashMap};
@@ -42,10 +43,12 @@ pub struct WasmEmitter<
     B: Borrow<SimulationAround> + Clone,
     C: Borrow<SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>> + Clone,
     H: Borrow<HashMap<u16, InstrSeqId>> + Clone = HashMap<u16, InstrSeqId>,
+    I: Borrow<HashMap<u64, InstrSeqId>> + Clone = HashMap<u64, InstrSeqId>,
 > {
     cfg: &'cfg ControlFlowGraph,
     // Map Relooper LoopId (u16) to Walrus InstrSeqId (for loop continues)
     loop_map: H,
+    block_map: I,
     current_function: FunctionInfo,
     ctx: C,
     _marker:
@@ -62,13 +65,27 @@ impl<
     R: Root + 'root,
     B: Borrow<SimulationAround> + Clone,
     C: Borrow<SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>> + Clone,
-> WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, HashMap<u16, InstrSeqId>>
+>
+    WasmEmitter<
+        'a,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        'cfg,
+        R,
+        B,
+        C,
+        HashMap<u16, InstrSeqId>,
+        HashMap<u64, InstrSeqId>,
+    >
 {
     /// Constructs a new `WasmEmitter` instance for translating AArch64 control flow into WebAssembly.
     pub fn new(cfg: &'cfg ControlFlowGraph, ctx: C) -> Self {
         Self {
             cfg,
             loop_map: HashMap::new(),
+            block_map: HashMap::new(),
             current_function: FunctionInfo::Root,
             ctx,
             _marker: std::marker::PhantomData,
@@ -85,6 +102,7 @@ macro_rules! with_builder_macro {
             let mut $emitter = WasmEmitter {
                 cfg: $sl.cfg,
                 loop_map: $sl.loop_map.clone(),
+                block_map: $sl.block_map.clone(),
                 current_function: $sl.current_function.clone(),
                 ctx: &ctx,
                 _marker: std::marker::PhantomData,
@@ -106,15 +124,31 @@ impl<
     B: Borrow<SimulationAround> + Clone,
     C: Borrow<SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>> + Clone,
     H: Borrow<HashMap<u16, InstrSeqId>> + Clone,
-> WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, H>
+    I: Borrow<HashMap<u64, InstrSeqId>> + Clone,
+> WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, H, I>
 {
     pub fn with_loop_map<U: Borrow<HashMap<u16, InstrSeqId>> + Clone>(
         &self,
         loop_map: U,
-    ) -> WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, U> {
+    ) -> WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, U, I> {
         WasmEmitter {
             cfg: self.cfg,
             loop_map,
+            block_map: self.block_map.clone(),
+            current_function: self.current_function.clone(),
+            ctx: self.ctx.clone(),
+            _marker: std::marker::PhantomData,
+        }
+    }
+
+    pub fn with_block_map<U: Borrow<HashMap<u64, InstrSeqId>> + Clone>(
+        &self,
+        block_map: U,
+    ) -> WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, H, U> {
+        WasmEmitter {
+            cfg: self.cfg,
+            loop_map: self.loop_map.clone(),
+            block_map,
             current_function: self.current_function.clone(),
             ctx: self.ctx.clone(),
             _marker: std::marker::PhantomData,
@@ -124,10 +158,11 @@ impl<
     pub fn with_current_function(
         &self,
         current_function: FunctionInfo,
-    ) -> WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, H> {
+    ) -> WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, H, I> {
         WasmEmitter {
             cfg: self.cfg,
             loop_map: self.loop_map.clone(),
+            block_map: self.block_map.clone(),
             current_function,
             ctx: self.ctx.clone(),
             _marker: std::marker::PhantomData,
@@ -149,12 +184,14 @@ impl<
         B,
         std::rc::Rc<SimulationCtx<'a2, 'b2, 'brand, 'root_brand, 'root, R, B>>,
         H,
+        I,
     > {
         let ctx = self.ctx();
         let ctx = ctx.with_builder(builder);
         WasmEmitter {
             cfg: self.cfg,
             loop_map: self.loop_map.clone(),
+            block_map: self.block_map.clone(),
             ctx: std::rc::Rc::new(ctx),
             current_function: self.current_function.clone(),
             _marker: std::marker::PhantomData,
@@ -180,6 +217,7 @@ impl<
                 B,
                 std::rc::Rc<SimulationCtx<'builder, 'b2, 'token, 'root_brand, 'root, R, B>>,
                 H,
+                I,
             >,
             &'u mut GhostToken<'token>,
         ) -> Re,
@@ -189,6 +227,7 @@ impl<
             let emitter = WasmEmitter {
                 cfg: self.cfg,
                 loop_map: self.loop_map.clone(),
+                block_map: self.block_map.clone(),
                 current_function: self.current_function.clone(),
                 ctx: std::rc::Rc::new(ctx),
                 _marker: std::marker::PhantomData,
@@ -213,6 +252,10 @@ impl<
         self.loop_map.borrow()
     }
 
+    pub fn block_map<'s>(&'s self) -> &'s HashMap<u64, InstrSeqId> {
+        self.block_map.borrow()
+    }
+
     /// Emits Wasm code corresponding to the given structured control flow graph shape.
     ///
     /// This is the main entry point for lifting a relooper-shaped ARM block into the
@@ -235,28 +278,34 @@ impl<
         token: &mut GhostToken<'brand>,
         root_token: &mut GhostToken<'root_brand>,
         shape: &ShapedBlock<u64>,
-        term: Option<Instruction>,
+        term: Option<(&Instruction, &FnvHashMap<u64, BranchMode>)>,
         instrs: Option<(u64, &[Instruction])>,
     ) {
         match shape {
             ShapedBlock::Simple(simple) => {
                 assert!(
-                    instrs.is_none(),
-                    "SimpleBlock should not have instrs passed separately"
+                    instrs.is_none() && term.is_none(),
+                    "SimpleBlock should not have instrs or terminator passed separately"
                 );
                 self.emit_simple(token, root_token, simple);
             }
             ShapedBlock::Loop(loop_block) => {
+                assert!(
+                    term.is_none(),
+                    "LoopBlock should not have terminator passed separately"
+                );
                 let instrs = instrs.expect("Loop block must have instructions");
                 self.emit_loop(token, root_token, loop_block, instrs);
             }
             ShapedBlock::Multiple(multi) => {
+                let (term, branches) =
+                    term.expect("Multiple block must have terminator and branches");
                 self.emit_multiple(
                     token,
                     root_token,
-                    &term.expect("MultipleBlock should have terminator"),
+                    &term,
                     instrs.expect("MultipleBlock must have instructions"),
-                    multi,
+                    (multi, branches),
                 );
             }
         };
@@ -372,6 +421,7 @@ impl<
         &self,
         token: &mut GhostToken<'brand>,
         root_token: &mut GhostToken<'root_brand>,
+        addr: u64,
         mode: &BranchMode,
     ) {
         match mode {
@@ -405,7 +455,13 @@ impl<
             BranchMode::MergedBranch => {
                 // MergedBranch implies the flow merges into the next block naturally
                 // or is handled by the enclosing structure. We don't need an explicit branch.
-                panic!("emit_branch_mode: MergedBranch should not require explicit emission");
+                println!("block_map: {:?}", self.block_map());
+                let block_id = self
+                    .block_map()
+                    .get(&addr)
+                    .expect("emit_branch_mode: No block mapping for MergedBranch");
+                println!("Emitting MergedBranch to block ID: {:?}", block_id);
+                self.pass(token).br(*block_id);
             }
             BranchMode::MergedBranchIntoMulti => {
                 // MergedBranchIntoMulti implies the flow merges into a Multiple block.

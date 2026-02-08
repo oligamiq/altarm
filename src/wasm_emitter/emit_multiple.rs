@@ -1,5 +1,6 @@
 use std::{borrow::Borrow, collections::HashMap};
 
+use fnv::FnvHashMap;
 use ghost_cell::GhostToken;
 use relooper::*;
 use walrus::{InstrSeqBuilder, ir::*};
@@ -23,7 +24,8 @@ impl<
     B: Borrow<SimulationAround> + Clone,
     C: Borrow<SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>> + Clone,
     H: Borrow<HashMap<u16, InstrSeqId>> + Clone,
-> WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, H>
+    I: Borrow<HashMap<u64, InstrSeqId>> + Clone,
+> WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, H, I>
 {
     /// Emits Wasm instructions for a Relooper `MultipleBlock` (switch-like or multi-path).
     ///
@@ -38,9 +40,10 @@ impl<
         root_token: &mut GhostToken<'root_brand>,
         term: &Instruction,
         instrs: (u64, &[Instruction]),
-        multi: &MultipleBlock<u64>,
+        multi: (&MultipleBlock<u64>, &FnvHashMap<u64, relooper::BranchMode>),
     ) {
-        let handled = &multi.handled;
+        let (multi_block, branches) = multi;
+        let handled = &multi_block.handled;
 
         // Relooper 'Multiple' block usually corresponds to a switch or if-else chain.
         // Since we don't have a switch variable here (Relooper structure implies control flow handles it),
@@ -220,6 +223,10 @@ impl<
                     assert!(
                         true_block.labels > false_block.labels,
                         "emit_multiple: true_block labels should be less than false_block labels for consistency"
+                    );
+                    assert!(
+                        branches.len() == 0,
+                        "emit_multiple: branches should be empty for if-else structure"
                     );
 
                     let root_token = &*std::cell::UnsafeCell::from_mut(root_token);
