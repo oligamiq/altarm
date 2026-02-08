@@ -68,7 +68,10 @@ impl<L: LowerHex + RelooperLabel> ShapedBlockDisplay<L> for MultipleBlock<L> {
             for label in &handled.labels {
                 s.push_str(&format!("{prefix}      0x{:x}\n", label));
             }
-            s.push_str(&format!("{prefix}    break_after: {}\n", handled.break_after));
+            s.push_str(&format!(
+                "{prefix}    break_after: {}\n",
+                handled.break_after
+            ));
 
             s.push_str(&handled.display_tree(indent + 2));
         }

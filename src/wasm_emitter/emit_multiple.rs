@@ -2,9 +2,13 @@ use std::{borrow::Borrow, collections::HashMap};
 
 use ghost_cell::GhostToken;
 use relooper::*;
-use walrus::ir::*;
+use walrus::{InstrSeqBuilder, ir::*};
+use yaxpeax_arm::armv8::a64::{Instruction, Opcode};
 
-use crate::wasm_emitter::cpu_utils::{Root, SimulationAround, SimulationCtx};
+use crate::{
+    wasm_emitter::cpu_utils::{Root, SimulationAround, SimulationCtx},
+    with_builder_macro,
+};
 
 use super::WasmEmitter;
 
@@ -32,8 +36,12 @@ impl<
         &self,
         token: &mut GhostToken<'brand>,
         root_token: &mut GhostToken<'root_brand>,
+        term: &Instruction,
+        instrs: (u64, &[Instruction]),
         multi: &MultipleBlock<u64>,
     ) {
+        let handled = &multi.handled;
+
         // Relooper 'Multiple' block usually corresponds to a switch or if-else chain.
         // Since we don't have a switch variable here (Relooper structure implies control flow handles it),
         // we just emit the handled blocks sequentially?
@@ -62,8 +70,189 @@ impl<
         // or might just be a container.
         //
         // Let's iterate and emit.
-        for handled_block in &multi.handled {
-            self.emit_recursive(token, root_token, &handled_block.inner);
+
+        self.emit_bb(token, root_token, instrs.0, instrs.1);
+
+        println!("Emitting multiple block with {:?} handled blocks", &handled);
+
+        match &term.opcode {
+            Opcode::B => {
+                unimplemented!(
+                    "emit_multiple: Handling of MultipleBlock with term opcode {:?} is not yet implemented",
+                    term.opcode
+                );
+            }
+            Opcode::Bcc(cond) => {
+                match cond {
+                    0x0 => {
+                        // EQ: Z == 1
+                        self.pass(token)
+                            .flag_z()
+                            .i32_const(1)
+                            .binop(walrus::ir::BinaryOp::I32Eq);
+                    }
+                    0x1 => {
+                        // NE: Z == 0
+                        self.pass(token)
+                            .flag_z()
+                            .i32_const(0)
+                            .binop(walrus::ir::BinaryOp::I32Eq);
+                    }
+                    0x2 => {
+                        // CS/HS: C == 1
+                        self.pass(token)
+                            .flag_c()
+                            .i32_const(1)
+                            .binop(walrus::ir::BinaryOp::I32Eq);
+                    }
+                    0x3 => {
+                        // CC/LO: C == 0
+                        self.pass(token)
+                            .flag_c()
+                            .i32_const(0)
+                            .binop(walrus::ir::BinaryOp::I32Eq);
+                    }
+                    0x4 => {
+                        // MI: N == 1
+                        self.pass(token)
+                            .flag_n()
+                            .i32_const(1)
+                            .binop(walrus::ir::BinaryOp::I32Eq);
+                    }
+                    0x5 => {
+                        // PL: N == 0
+                        self.pass(token)
+                            .flag_n()
+                            .i32_const(0)
+                            .binop(walrus::ir::BinaryOp::I32Eq);
+                    }
+                    0x6 => {
+                        // VS: V == 1
+                        self.pass(token)
+                            .flag_v()
+                            .i32_const(1)
+                            .binop(walrus::ir::BinaryOp::I32Eq);
+                    }
+                    0x7 => {
+                        // VC: V == 0
+                        self.pass(token)
+                            .flag_v()
+                            .i32_const(0)
+                            .binop(walrus::ir::BinaryOp::I32Eq);
+                    }
+                    0x8 => {
+                        // HI: C==1 && Z==0
+                        self.pass(token)
+                            .flag_c()
+                            .i32_const(1)
+                            .binop(walrus::ir::BinaryOp::I32Eq);
+                        self.pass(token)
+                            .flag_z()
+                            .i32_const(0)
+                            .binop(walrus::ir::BinaryOp::I32Eq);
+                        self.pass(token).binop(walrus::ir::BinaryOp::I32And);
+                    }
+                    0x9 => {
+                        // LS: C==0 || Z==1
+                        self.pass(token)
+                            .flag_c()
+                            .i32_const(0)
+                            .binop(walrus::ir::BinaryOp::I32Eq);
+                        self.pass(token)
+                            .flag_z()
+                            .i32_const(1)
+                            .binop(walrus::ir::BinaryOp::I32Eq);
+                        self.pass(token).binop(walrus::ir::BinaryOp::I32Or);
+                    }
+                    0xA => {
+                        // GE: N == V
+                        self.pass(token)
+                            .flag_n()
+                            .flag_v()
+                            .binop(walrus::ir::BinaryOp::I32Eq);
+                    }
+                    0xB => {
+                        // LT: N != V
+                        self.pass(token)
+                            .flag_n()
+                            .flag_v()
+                            .binop(walrus::ir::BinaryOp::I32Ne);
+                    }
+                    0xC => {
+                        // GT: Z==0 && N==V
+                        self.pass(token)
+                            .flag_z()
+                            .i32_const(0)
+                            .binop(walrus::ir::BinaryOp::I32Eq);
+                        self.pass(token)
+                            .flag_n()
+                            .flag_v()
+                            .binop(walrus::ir::BinaryOp::I32Eq);
+                        self.pass(token).binop(walrus::ir::BinaryOp::I32And);
+                    }
+                    0xD => {
+                        // LE: Z==1 || N!=V
+                        self.pass(token)
+                            .flag_z()
+                            .i32_const(1)
+                            .binop(walrus::ir::BinaryOp::I32Eq);
+                        self.pass(token)
+                            .flag_n()
+                            .flag_v()
+                            .binop(walrus::ir::BinaryOp::I32Ne);
+                        self.pass(token).binop(walrus::ir::BinaryOp::I32Or);
+                    }
+                    0xE | 0xF => {
+                        // AL
+                        self.pass(token).i32_const(1);
+                    }
+                    _ => unreachable!("Invalid condition code"),
+                }
+
+                if handled.len() == 2 {
+                    // Conditional branch with two targets: if-true and if-false.
+                    let (true_block, false_block) = (&handled[1], &handled[0]);
+
+                    assert!(
+                        true_block.break_after && false_block.break_after,
+                        "emit_multiple: true_block and false_block should have the same break_after"
+                    );
+                    assert!(
+                        true_block.labels > false_block.labels,
+                        "emit_multiple: true_block labels should be less than false_block labels for consistency"
+                    );
+
+                    let root_token = &*std::cell::UnsafeCell::from_mut(root_token);
+                    let branch = |builder: &mut InstrSeqBuilder<'_>, shape: &ShapedBlock<u64>| {
+                        let root_token = unsafe { &mut *root_token.get() };
+                        with_builder_macro!(self, builder, |emitter, token, root_token| {
+                            emitter.emit_recursive(token, root_token, shape, None, None);
+                        });
+                    };
+
+                    // Emit the true block.
+                    self.pass(token).if_else(
+                        None,
+                        |seq_builder| {
+                            branch(seq_builder, &true_block.inner);
+                        },
+                        |else_builder| {
+                            branch(else_builder, &false_block.inner);
+                        },
+                    );
+                } else {
+                    unimplemented!(
+                        "emit_multiple: Handling of MultipleBlock with term opcode {:?} and multiple handled blocks is not yet implemented",
+                        term.opcode
+                    );
+                }
+            }
+            _ => {
+                unimplemented!(
+                    "emit_multiple: Handling of MultipleBlock with term opcode {:?} is not yet implemented",
+                    term.opcode
+                );
+            }
         }
     }
 }

@@ -3,7 +3,7 @@ use std::{borrow::Borrow, collections::HashMap};
 use ghost_cell::GhostToken;
 use relooper::*;
 use walrus::ir::*;
-use yaxpeax_arm::armv8::a64::{Opcode, Operand};
+use yaxpeax_arm::armv8::a64::{Instruction, Opcode, Operand};
 
 use crate::wasm_emitter::cpu_utils::{Root, SimulationAround, SimulationCtx};
 
@@ -27,11 +27,11 @@ impl<
         token: &mut GhostToken<'brand>,
         root_token: &mut GhostToken<'root_brand>,
         start_pc: u64,
-        bb: &super::super::cfg::BasicBlock,
+        instrs: &[Instruction],
     ) -> u64 {
         // Calculate PC for each instruction. AArch64 instructions are 4 bytes.
 
-        for (i, inst) in bb.instructions.iter().enumerate() {
+        for (i, inst) in instrs.iter().enumerate() {
             let pc = start_pc + (i as u64 * 4);
 
             // Special handling for B and RET to allow `emit_instruction` to handle them?
@@ -45,7 +45,7 @@ impl<
             self.emit_instruction(token, root_token, inst, pc);
         }
 
-        let term_pc = start_pc + (bb.instructions.len() as u64 * 4);
+        let term_pc = start_pc + (instrs.len() as u64 * 4);
 
         return term_pc;
     }

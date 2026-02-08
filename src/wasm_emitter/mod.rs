@@ -2,6 +2,7 @@ use ghost_cell::GhostToken;
 use relooper::{BranchMode, ShapedBlock, SimpleBlock};
 use std::{borrow::Borrow, cell::UnsafeCell, collections::HashMap};
 use walrus::{FunctionId, InstrSeqBuilder};
+use yaxpeax_arm::armv8::a64::Instruction;
 
 use crate::{
     cfg::ControlFlowGraph,
@@ -225,45 +226,40 @@ impl<
         root_brand: &mut GhostToken<'root_brand>,
         shape: &ShapedBlock<u64>,
     ) {
-        self.emit_recursive(token, root_brand, shape);
+        // Emit the structured block recursively.
+        self.emit_recursive(token, root_brand, shape, None, None);
     }
 
-    // Static helper function that doesn't capture `self`
-    /// Recursively emits Wasm for all blocks in the relooper structured CFG.
-    ///
-    /// This static function is used internally to perform a depth-first traversal
-    /// converting each branch shape (Simple, Loop, Multiple) into Wasm constructs.
-    ///
-    /// # Arguments
-    /// * `builder` - The current Walrus instruction sequence builder.
-    /// * `shape` - Current structured block (Simple, Loop, Multiple).
-    /// * `cfg` - ControlFlowGraph structure for address/block lookups.
-    /// * `reg_globals` - ARM general-purpose register globals.
-    /// * `flag_globals` - NZCV flag globals.
-    /// * `tpidr_el0_global` - Global for Thread-ID register emulation.
-    /// * `vreg_globals` - SIMD/vector registers.
-    /// * `memory_id` - Wasm memory region.
-    /// * `dispatch_id` - Dispatcher function.
-    /// * `loop_map` - Mapping from Relooper loop IDs to Wasm block IDs for breaks/continues.
-    /// * `scratch_i64` - Scratch locals for intermediate computation.
     fn emit_recursive(
         &self,
         token: &mut GhostToken<'brand>,
-        root_token: &mut GhostToken<'root_brand>, // Restored to avoid name mismatch
+        root_token: &mut GhostToken<'root_brand>,
         shape: &ShapedBlock<u64>,
+        term: Option<Instruction>,
+        instrs: Option<(u64, &[Instruction])>,
     ) {
-        println!("Emitting recursive shape:\n{}", shape.display_tree(2));
         match shape {
-            ShapedBlock::Simple(block) => {
-                self.emit_simple(token, root_token, block);
+            ShapedBlock::Simple(simple) => {
+                assert!(
+                    instrs.is_none(),
+                    "SimpleBlock should not have instrs passed separately"
+                );
+                self.emit_simple(token, root_token, simple);
             }
             ShapedBlock::Loop(loop_block) => {
-                self.emit_loop(token, root_token, loop_block);
+                let instrs = instrs.expect("Loop block must have instructions");
+                self.emit_loop(token, root_token, loop_block, instrs);
             }
             ShapedBlock::Multiple(multi) => {
-                self.emit_multiple(token, root_token, multi);
+                self.emit_multiple(
+                    token,
+                    root_token,
+                    &term.expect("MultipleBlock should have terminator"),
+                    instrs.expect("MultipleBlock must have instructions"),
+                    multi,
+                );
             }
-        }
+        };
     }
 
     fn emit_conditional_terminator<F>(
@@ -342,19 +338,21 @@ impl<
             //         addr
             //     );
             // }
-            if let Some(mode) = branches.get(&addr) {
-                with_builder_macro!(self, builder, |emitter, token, root_token| {
-                    emitter.emit_branch_mode(token, root_token, &mode);
-                });
-            }
-            if let Some(block) = self.cfg.blocks.get(&addr) {
-                with_builder_macro!(self, builder, |emitter, token, root_token| {
-                    let pc = emitter.emit_bb(token, root_token, addr, block);
-                    if let Some(term) = &block.terminator {
-                        emitter.emit_terminator(token, root_token, pc, term, branches);
-                    }
-                });
-            }
+            // if let Some(mode) = branches.get(&addr) {
+            //     with_builder_macro!(self, builder, |emitter, token, root_token| {
+            //         emitter.emit_branch_mode(token, root_token, &mode);
+            //     });
+            // }
+            // if let Some(block) = self.cfg.blocks.get(&addr) {
+            //     with_builder_macro!(self, builder, |emitter, token, root_token| {
+            //         let pc = emitter.emit_bb(token, root_token, addr, block);
+            //         if let Some(term) = &block.terminator {
+            //             emitter.emit_terminator(token, root_token, pc, term, branches);
+            //         }
+            //     });
+            // }
+
+            unimplemented!();
 
             println!("Branch to address: 0x{:x}", addr);
         };

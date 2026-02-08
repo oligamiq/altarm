@@ -4,6 +4,7 @@ use crate::{wasm_emitter::cpu_utils::Root, with_builder_macro};
 use ghost_cell::GhostToken;
 use relooper::*;
 use walrus::ir::*;
+use yaxpeax_arm::armv8::a64::Instruction;
 
 use crate::wasm_emitter::cpu_utils::{SimulationAround, SimulationCtx};
 
@@ -35,8 +36,12 @@ impl<
         token: &mut GhostToken<'brand>,
         root_token: &mut GhostToken<'root_brand>,
         loop_block: &LoopBlock<u64>,
+        instrs: (u64, &[Instruction]),
     ) {
         println!("Emitting loop block with ID: {}", loop_block.loop_id);
+
+        let (start_pc, instrs) = instrs;
+        self.emit_bb(token, root_token, start_pc, instrs);
 
         let inner = &loop_block.inner;
 
@@ -56,12 +61,15 @@ impl<
             new_loop_map.insert(loop_block.loop_id, loop_id);
 
             with_builder_macro!(self, loop_builder, |emitter, token, root_token| {
-                emitter.emit_recursive(token, root_token, inner);
+                emitter
+                    .with_loop_map(new_loop_map)
+                    .emit_recursive(token, root_token, inner, None, None);
             });
         });
 
         if let Some(next) = &loop_block.next {
-            self.emit_recursive(token, root_token, next);
+            // self.emit_recursive(token, root_token, next);
+            unimplemented!("emit_loop: handling next blocks after loop is not yet implemented");
         }
     }
 }
