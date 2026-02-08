@@ -5,7 +5,7 @@ use relooper::*;
 use walrus::ir::*;
 
 use crate::{
-    wasm_emitter::cpu_utils::{Root, SimulationAround, SimulationCtx},
+    wasm_emitter::{cpu_utils::{Root, SimulationAround, SimulationCtx}, get_label::GetLabel as _},
     with_builder_macro,
 };
 
@@ -49,15 +49,7 @@ impl<
             self.pass(token).block(None, |builder| {
                 let block_id = builder.id();
                 let mut new_block_map = self.block_map().clone();
-                let next_label = match next.as_ref() {
-                    ShapedBlock::Simple(simple_block) => simple_block.label,
-                    ShapedBlock::Loop(_) => {
-                        unreachable!("emit_simple: next block should not be LoopBlock")
-                    }
-                    ShapedBlock::Multiple(_) => {
-                        unreachable!("emit_simple: next block should not be MultipleBlock")
-                    }
-                };
+                let next_label = next.get_label();
                 println!(
                     "emit_simple: Registering block label 0x{:x} to Walrus block ID {:?}",
                     next_label, block_id
@@ -112,7 +104,7 @@ impl<
                         token,
                         root_token,
                         loop_block,
-                        (block.label, &bb.instructions),
+                        Some((block.label, &bb.instructions)),
                     );
                 }
                 ShapedBlock::Multiple(multi_block) => {

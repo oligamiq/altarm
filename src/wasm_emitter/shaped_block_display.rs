@@ -25,7 +25,7 @@ impl<L: LowerHex + RelooperLabel> ShapedBlockDisplay<L> for SimpleBlock<L> {
         if !self.branches.is_empty() {
             s.push_str(&format!("{prefix}  branches:\n"));
             for (label, mode) in &self.branches {
-                s.push_str(&format!("{prefix}    0x{:x} => {:?}\n", label, mode));
+                s.push_str(&format!("{prefix}    0x{:x} <= {:?}\n", label, mode));
             }
         }
         if let Some(immediate) = &self.immediate {

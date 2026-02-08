@@ -39,6 +39,11 @@ impl<
         }
         match term.opcode {
             Opcode::B => {
+                assert!(
+                    term.operands.len() == 1,
+                    "emit_terminator: B instruction must have exactly one operand"
+                );
+
                 let offset_val = match &term.operands[0] {
                     Operand::PCOffset(v) => Some(*v as i64),
                     _ => None,

@@ -224,10 +224,6 @@ impl<
                         true_block.labels > false_block.labels,
                         "emit_multiple: true_block labels should be less than false_block labels for consistency"
                     );
-                    assert!(
-                        branches.len() == 0,
-                        "emit_multiple: branches should be empty for if-else structure"
-                    );
 
                     let root_token = &*std::cell::UnsafeCell::from_mut(root_token);
                     let branch = |builder: &mut InstrSeqBuilder<'_>, shape: &ShapedBlock<u64>| {
@@ -247,10 +243,37 @@ impl<
                             branch(else_builder, &false_block.inner);
                         },
                     );
+                } else if handled.len() == 1 {
+                    // Single conditional branch: if-true only.
+                    let true_block = &handled[0];
+
+                    assert!(
+                        true_block.break_after,
+                        "emit_multiple: true_block should have break_after"
+                    );
+
+                    let root_token = &*std::cell::UnsafeCell::from_mut(root_token);
+                    let branch = |builder: &mut InstrSeqBuilder<'_>, shape: &ShapedBlock<u64>| {
+                        let root_token = unsafe { &mut *root_token.get() };
+                        with_builder_macro!(self, builder, |emitter, token, root_token| {
+                            emitter.emit_recursive(token, root_token, shape, None, None);
+                        });
+                    };
+
+                    // Emit the true block.
+                    self.pass(token).if_else(None,
+                        |seq_builder| {
+                            branch(seq_builder, &true_block.inner);
+                        },
+                        |_else_builder| {
+                            // No else block.
+                        },
+                    );
                 } else {
                     unimplemented!(
-                        "emit_multiple: Handling of MultipleBlock with term opcode {:?} and multiple handled blocks is not yet implemented",
-                        term.opcode
+                        "emit_multiple: Handling of MultipleBlock with term opcode {:?} and multiple handled blocks is not yet implemented\nhandled: {:?}",
+                        term.opcode,
+                        handled
                     );
                 }
             }

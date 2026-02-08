@@ -24,6 +24,7 @@ pub mod instrs;
 pub mod opcode_utils;
 pub mod shaped_block_display;
 pub mod wasi_imports;
+pub mod get_label;
 
 #[derive(Debug, Clone)]
 pub enum FunctionInfo {
@@ -290,11 +291,6 @@ impl<
                 self.emit_simple(token, root_token, simple);
             }
             ShapedBlock::Loop(loop_block) => {
-                assert!(
-                    term.is_none(),
-                    "LoopBlock should not have terminator passed separately"
-                );
-                let instrs = instrs.expect("Loop block must have instructions");
                 self.emit_loop(token, root_token, loop_block, instrs);
             }
             ShapedBlock::Multiple(multi) => {
@@ -400,6 +396,13 @@ impl<
             //         }
             //     });
             // }
+
+            println!("Branching to address: 0x{:x}", addr);
+            println!("branches: {:?}", branches);
+            println!("cfg blocks: {:?}", self.cfg.blocks[&addr]);
+            println!("block_map: {:?}", self.block_map());
+            println!("loop_map: {:?}", self.loop_map());
+            println!("branch modes: {:?}", branches.get(&addr));
 
             unimplemented!();
 

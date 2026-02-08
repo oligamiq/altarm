@@ -37,12 +37,14 @@ impl<
         token: &mut GhostToken<'brand>,
         root_token: &mut GhostToken<'root_brand>,
         loop_block: &LoopBlock<u64>,
-        instrs: (u64, &[Instruction]),
+        instrs: Option<(u64, &[Instruction])>,
     ) {
         println!("Emitting loop block with ID: {}", loop_block.loop_id);
 
-        let (start_pc, instrs) = instrs;
-        self.emit_bb(token, root_token, start_pc, instrs);
+        if let Some(instrs) = instrs {
+            let (start_pc, instrs) = instrs;
+            self.emit_bb(token, root_token, start_pc, instrs);
+        }
 
         let inner = &loop_block.inner;
 
@@ -54,7 +56,14 @@ impl<
         // Walrus loop API: builder.loop_(|loop_builder| { ... })
         // We need to capture the loop's block ID.
 
-        self.pass(token).loop_(None, |loop_builder| {
+        let is_multi = matches!(&**inner, ShapedBlock::Multiple(_));
+        let ty = if is_multi {
+            Some(walrus::ValType::I32)
+        } else {
+            None
+        };
+
+        self.pass(token).loop_(ty, |loop_builder| {
             let loop_id = loop_builder.id();
             let mut new_loop_map = self.loop_map().clone();
             // Walrus `loop_` creates a block that you can `br` to (which acts as continue).
@@ -64,13 +73,38 @@ impl<
             with_builder_macro!(self, loop_builder, |emitter, token, root_token| {
                 emitter
                     .with_loop_map(new_loop_map)
-                    .emit_recursive(token, root_token, inner, None, None);
+                    .emit_loop_inner(token, root_token, inner);
             });
         });
+        if is_multi {
+            // If the loop body is a MultipleBlock, we need to end the loop with `end` instruction.
+            self.pass(token).drop();
+        }
 
         if let Some(next) = &loop_block.next {
             // self.emit_recursive(token, root_token, next);
             unimplemented!("emit_loop: handling next blocks after loop is not yet implemented");
+        }
+    }
+
+    fn emit_loop_inner(
+        &self,
+        token: &mut GhostToken<'brand>,
+        root_token: &mut GhostToken<'root_brand>,
+        inner: &ShapedBlock<u64>,
+    ) {
+        match inner {
+            ShapedBlock::Simple(simple_block) => {
+                self.emit_simple(token, root_token, simple_block);
+            }
+            ShapedBlock::Loop(loop_block) => {
+                self.emit_loop(token, root_token, loop_block, None);
+            }
+            ShapedBlock::Multiple(multi_block) => {
+                // self.pass(token)
+                //     .br_table(blocks, default)
+                unimplemented!("emit_loop_inner: handling MultipleBlock inside Loop is not yet implemented");
+            }
         }
     }
 }
