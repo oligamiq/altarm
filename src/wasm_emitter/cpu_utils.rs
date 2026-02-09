@@ -512,6 +512,15 @@ impl<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, R: Root, B: Borrow<Simulati
         self
     }
 
+    // After using the i64 from the stack in the calculation, the same i64 is pushed back onto the stack.
+    pub fn tee_use(&mut self, f: impl FnOnce(&mut Self)) -> &mut Self {
+        let id = self.inner().scratch_i64_inner()[1];
+        self.builder_mut().local_tee(id);
+        f(self);
+        self.builder_mut().local_get(id);
+        self
+    }
+
     pub fn save_scratch(&mut self, idx: usize) -> &mut Self {
         let id = self.inner().scratch_i64()[idx];
         self.builder_mut().local_set(id);

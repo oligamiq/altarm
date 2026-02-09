@@ -7,7 +7,10 @@ use walrus::{InstrSeqBuilder, ir::*};
 use yaxpeax_arm::armv8::a64::{Instruction, Opcode};
 
 use crate::{
-    wasm_emitter::{BlockBreakTarget, cpu_utils::{Root, SimulationAround, SimulationCtx}},
+    wasm_emitter::{
+        BlockBreakTarget,
+        cpu_utils::{Root, SimulationAround, SimulationCtx},
+    },
     with_builder_macro,
 };
 
@@ -79,6 +82,10 @@ impl<
 
         println!("Emitting multiple block with {:?} handled blocks", &handled);
 
+        // is_merged_into_multiがtrueの場合、スタックにi64という形で移動先のアドレスが渡される。
+        // handledはこれらに対応する。
+        // よって、handledの中で飛ぶ必要がある。
+
         match &term.opcode {
             Opcode::B => {
                 unimplemented!(
@@ -87,7 +94,7 @@ impl<
                 );
             }
             Opcode::Bcc(cond) => {
-                match cond {
+                let gen_cond = |cond: u8, token| match cond {
                     0x0 => {
                         // EQ: Z == 1
                         self.pass(token)
@@ -211,26 +218,71 @@ impl<
                         self.pass(token).i32_const(1);
                     }
                     _ => unreachable!("Invalid condition code"),
-                }
+                };
 
                 if handled.len() == 2 {
                     // Conditional branch with two targets: if-true and if-false.
                     let (true_block, false_block) = (&handled[1], &handled[0]);
 
                     assert!(
+                        true_block.labels.len() == 1,
+                        "emit_multiple: true_block should have exactly one label"
+                    );
+                    assert!(
+                        false_block.labels.len() == 1,
+                        "emit_multiple: false_block should have exactly one label"
+                    );
+
+                    let true_l = true_block.labels[0];
+                    let false_l = false_block.labels[0];
+
+                    assert!(
                         true_block.break_after && false_block.break_after,
                         "emit_multiple: true_block and false_block should have the same break_after"
                     );
                     assert!(
-                        true_block.labels > false_block.labels,
+                        true_l > false_l,
                         "emit_multiple: true_block labels should be less than false_block labels for consistency"
                     );
+
+                    if is_merged_into_multi {
+                        if self.ctx().debug() {
+                            // let local = self.ctx()
+                            self.pass(token)
+                                .twice()
+                                .tee_use(|emitter| {
+                                    emitter
+                                        .i64_const(true_l as i64)
+                                        .binop(walrus::ir::BinaryOp::I64Eq);
+                                })
+                                .i64_const(false_l as i64)
+                                .binop(walrus::ir::BinaryOp::I64Eq)
+                                .binop(walrus::ir::BinaryOp::I32Or)
+                                .if_else(
+                                    None,
+                                    |_| {},
+                                    |builder| {
+                                        builder.unreachable();
+                                    },
+                                );
+                        }
+
+                        self.pass(token)
+                            .i64_const(true_l as i64)
+                            .binop(walrus::ir::BinaryOp::I64Eq);
+
+                        gen_cond(*cond, token);
+
+                        self.pass(token).binop(walrus::ir::BinaryOp::I32Or);
+                    } else {
+                        gen_cond(*cond, token);
+                    }
 
                     let root_token = &*std::cell::UnsafeCell::from_mut(root_token);
                     let branch = |builder: &mut InstrSeqBuilder<'_>, shape: &ShapedBlock<u64>| {
                         let root_token = unsafe { &mut *root_token.get() };
                         with_builder_macro!(self, builder, |emitter, token, root_token| {
-                            emitter.emit_recursive(token, root_token, shape, None, None);
+                            emitter.emit_recursive(token, root_token, shape, None, None, false);
                         });
                     };
 
@@ -247,17 +299,26 @@ impl<
                 } else if handled.len() == 1 {
                     // Single conditional branch: if-true only.
                     let true_block = &handled[0];
+                    assert!(
+                        true_block.labels.len() == 1,
+                        "emit_multiple: true_block should have exactly one label"
+                    );
 
                     assert!(
                         true_block.break_after,
                         "emit_multiple: true_block should have break_after"
                     );
 
+                    assert!(
+                        !is_merged_into_multi,
+                        "emit_multiple: single handled block with is_merged_into_multi is not supported"
+                    );
+
                     let root_token = &*std::cell::UnsafeCell::from_mut(root_token);
                     let branch = |builder: &mut InstrSeqBuilder<'_>, shape: &ShapedBlock<u64>| {
                         let root_token = unsafe { &mut *root_token.get() };
                         with_builder_macro!(self, builder, |emitter, token, root_token| {
-                            emitter.emit_recursive(token, root_token, shape, None, None);
+                            emitter.emit_recursive(token, root_token, shape, None, None, false);
                         });
                     };
 

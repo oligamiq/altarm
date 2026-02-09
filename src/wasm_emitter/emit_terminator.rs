@@ -6,7 +6,8 @@ use walrus::ir::*;
 use yaxpeax_arm::armv8::a64::{Instruction, Opcode, Operand};
 
 use crate::wasm_emitter::{
-    BlockBreakTarget, FunctionInfo, cpu_utils::{Root, SimulationAround, SimulationCtx}
+    BlockBreakTarget, FunctionInfo,
+    cpu_utils::{Root, SimulationAround, SimulationCtx},
 };
 
 use super::WasmEmitter;
@@ -38,11 +39,18 @@ impl<
         }
         match term.opcode {
             Opcode::B => {
-                if term.operands.iter().filter(|v| **v != Operand::Nothing).count() != 1 {
-                    println!("emit_terminator: B instruction operands: {:?}", term.operands);
-                    panic!(
-                        "emit_terminator: B instruction must have exactly one operand"
+                if term
+                    .operands
+                    .iter()
+                    .filter(|v| **v != Operand::Nothing)
+                    .count()
+                    != 1
+                {
+                    println!(
+                        "emit_terminator: B instruction operands: {:?}",
+                        term.operands
                     );
+                    panic!("emit_terminator: B instruction must have exactly one operand");
                 }
 
                 let offset_val = match &term.operands[0] {

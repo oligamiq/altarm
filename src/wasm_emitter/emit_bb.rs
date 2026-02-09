@@ -5,7 +5,10 @@ use relooper::*;
 use walrus::ir::*;
 use yaxpeax_arm::armv8::a64::{Instruction, Opcode, Operand};
 
-use crate::wasm_emitter::{BlockBreakTarget, cpu_utils::{Root, SimulationAround, SimulationCtx}};
+use crate::wasm_emitter::{
+    BlockBreakTarget,
+    cpu_utils::{Root, SimulationAround, SimulationCtx},
+};
 
 use super::WasmEmitter;
 

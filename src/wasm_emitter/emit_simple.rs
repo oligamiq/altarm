@@ -1,4 +1,4 @@
-use std::{borrow::Borrow, collections::HashMap};
+use std::{borrow::Borrow, collections::HashMap, f32::consts::E};
 
 use fnv::FnvHashMap;
 use ghost_cell::GhostToken;
@@ -7,7 +7,10 @@ use walrus::ir::*;
 
 use crate::{
     wasm_emitter::{
-        BlockBreakTarget, collect_branches::{CollectBranches, CollectMyBranches}, cpu_utils::{Root, SimulationAround, SimulationCtx}, get_label::GetLabel as _
+        BlockBreakTarget,
+        collect_branches::{CollectBranches, CollectMyBranches},
+        cpu_utils::{Root, SimulationAround, SimulationCtx},
+        get_label::GetLabel as _,
     },
     with_builder_macro,
 };
@@ -50,10 +53,7 @@ impl<
     ) {
         if let Some(next) = &block.next {
             let label = next.get_labels();
-            println!(
-                "emit_simple: SimpleBlock has next with labels: {:?}",
-                label
-            );
+            println!("emit_simple: SimpleBlock has next with labels: {:?}", label);
             let branches = block.collect_my_branches();
             println!(
                 "emit_simple: Collected branches from SimpleBlock: {:?}",
@@ -78,7 +78,7 @@ impl<
 
                 // どのブランチに移動するかを表す引数を返す必要がある。
                 let ty = if is_merged_into_multi {
-                    Some(walrus::ValType::I32)
+                    Some(walrus::ValType::I64)
                 } else {
                     None
                 };
@@ -94,20 +94,22 @@ impl<
                     with_builder_macro!(self, builder, |emitter, token, root_token| {
                         emitter
                             .with_block_map(&new_block_map)
-                            .emit_simple_inner(token, root_token, block, is_merged_into_multi);
+                            .emit_simple_inner(token, root_token, block);
+                        if is_merged_into_multi {
+                            emitter.pass(token).i64_const(next_label as i64);
+                        }
                     });
                 });
 
-                self
-                    .emit_recursive(token, root_token, next, None, None);
+                self.emit_recursive(token, root_token, next, None, None, is_merged_into_multi);
 
                 return;
             }
         }
-        self.emit_simple_inner(token, root_token, block, false);
+        self.emit_simple_inner(token, root_token, block);
 
         if let Some(next) = &block.next {
-            self.emit_recursive(token, root_token, next, None, None);
+            self.emit_recursive(token, root_token, next, None, None, false);
         }
     }
 
@@ -116,7 +118,6 @@ impl<
         token: &mut GhostToken<'brand>,
         root_token: &mut GhostToken<'root_brand>,
         block: &SimpleBlock<u64>,
-        is_merged_into_multi: bool,
     ) {
         // // println!("Emitting simple block at label: {:?}", block.label);
         // // // println!("Emitting simple block at label: {:?}", block);
@@ -151,7 +152,7 @@ impl<
                         root_token,
                         loop_block,
                         Some((block.label, &bb.instructions)),
-                        is_merged_into_multi,
+                        false,
                     );
                 }
                 ShapedBlock::Multiple(multi_block) => {
@@ -176,7 +177,6 @@ impl<
                     );
                 }
                 ShapedBlock::Simple(simple_block) => {
-                    assert!(!is_merged_into_multi);
                     let bb = self
                         .cfg
                         .blocks

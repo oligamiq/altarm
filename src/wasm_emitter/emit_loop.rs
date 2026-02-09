@@ -61,7 +61,7 @@ impl<
         // We need to capture the loop's block ID.
 
         let ty = if is_merged_into_multi {
-            Some(walrus::ValType::I32)
+            Some(walrus::ValType::I64)
         } else {
             None
         };
@@ -74,9 +74,12 @@ impl<
             new_loop_map.insert(loop_block.loop_id, loop_id);
 
             with_builder_macro!(self, loop_builder, |emitter, token, root_token| {
-                emitter
-                    .with_loop_map(new_loop_map)
-                    .emit_loop_inner(token, root_token, inner, is_merged_into_multi);
+                emitter.with_loop_map(new_loop_map).emit_loop_inner(
+                    token,
+                    root_token,
+                    inner,
+                    is_merged_into_multi,
+                );
             });
         });
         if is_merged_into_multi {
