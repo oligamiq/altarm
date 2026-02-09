@@ -175,7 +175,7 @@ impl<
                         token,
                         root_token,
                         bb.terminator.as_ref(),
-                        (block.label, &bb.instructions),
+                        Some((block.label, &bb.instructions)),
                         multi_block,
                         false,
                     );

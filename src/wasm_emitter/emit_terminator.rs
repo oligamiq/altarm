@@ -72,10 +72,27 @@ impl<
                     }
                 }
             }
-            Opcode::Bcc(_) => {
-                unreachable!(
-                    "Conditional branches should be handled as specific opcodes like CBZ/CBNZ/TBZ/TBNZ"
-                );
+            Opcode::Bcc(cond) => {
+                let offset_val = match &term.operands[1] {
+                    Operand::PCOffset(v) => Some(*v as i64),
+                    _ => None,
+                };
+
+                if let Some(offset) = offset_val {
+                    let taken_addr = (pc as i64 + offset) as u64;
+                    let fallthrough_addr = pc + 4;
+
+                    self.emit_conditional_terminator(
+                        token,
+                        root_token,
+                        branches,
+                        taken_addr,
+                        fallthrough_addr,
+                        |emitter, token, _| {
+                            emitter.emit_condition_code_eval(token, cond);
+                        },
+                    );
+                }
             }
             Opcode::CBZ => {
                 let get_reg_idx = |op: &Operand| -> Option<usize> {
@@ -99,8 +116,8 @@ impl<
                         branches,
                         taken_addr,
                         fallthrough_addr,
-                        |b, token, _| {
-                            b.pass(token)
+                        |emitter, token, _| {
+                            emitter.pass(token)
                                 .reg_with_zero(reg)
                                 .i64_const(0)
                                 .binop(walrus::ir::BinaryOp::I64Eq); // Result is i32 (1 if zero)
@@ -130,8 +147,8 @@ impl<
                         branches,
                         taken_addr,
                         fallthrough_addr,
-                        |b, token, _| {
-                            b.pass(token)
+                        |emitter, token, _| {
+                            emitter.pass(token)
                                 .reg_with_zero(reg)
                                 .i64_const(0)
                                 .binop(walrus::ir::BinaryOp::I64Ne); // Result is i32 (1 if not zero)
@@ -168,8 +185,8 @@ impl<
                         branches,
                         taken_addr,
                         fallthrough_addr,
-                        |b, token, _| {
-                            b.pass(token)
+                        |emitter, token, _| {
+                            emitter.pass(token)
                                 .reg_with_zero(reg)
                                 .i64_const(1 << bit)
                                 .binop(walrus::ir::BinaryOp::I64And)
@@ -208,8 +225,8 @@ impl<
                         branches,
                         taken_addr,
                         fallthrough_addr,
-                        |b, token, _| {
-                            b.pass(token)
+                        |emitter, token, _| {
+                            emitter.pass(token)
                                 .reg_with_zero(reg)
                                 .i64_const(1 << bit)
                                 .binop(walrus::ir::BinaryOp::I64And)

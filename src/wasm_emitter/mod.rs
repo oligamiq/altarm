@@ -312,14 +312,7 @@ impl<
                 self.emit_loop(token, root_token, loop_block, instrs, is_merged_into_multi);
             }
             ShapedBlock::Multiple(multi) => {
-                self.emit_multiple(
-                    token,
-                    root_token,
-                    term,
-                    instrs.expect("MultipleBlock must have instructions"),
-                    multi,
-                    is_merged_into_multi,
-                );
+                self.emit_multiple(token, root_token, term, instrs, multi, is_merged_into_multi);
             }
         };
     }
@@ -334,7 +327,7 @@ impl<
         cond_emitter: F,
     ) where
         F: FnOnce(
-            &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+            &WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, H, I>,
             &mut GhostToken<'brand>,
             &mut GhostToken<'root_brand>,
         ),
@@ -370,7 +363,7 @@ impl<
         //   |else| if let Some(m) = block.branches.get(&fallthrough_addr) { emit_branch(m) }
         // )
 
-        cond_emitter(self.ctx.borrow(), token, root_token);
+        cond_emitter(self, token, root_token);
 
         println!(
             "address taken: 0x{:x}, fallthrough: 0x{:x}",

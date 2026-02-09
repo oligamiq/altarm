@@ -42,7 +42,7 @@ impl<
         token: &mut GhostToken<'brand>,
         root_token: &mut GhostToken<'root_brand>,
         term: Option<&Instruction>,
-        instrs: (u64, &[Instruction]),
+        instrs: Option<(u64, &[Instruction])>,
         multi: &MultipleBlock<u64>,
         is_merged_into_multi: bool,
     ) {
@@ -82,7 +82,9 @@ impl<
             "emit_multiple: MultipleBlock must have a terminator unless merged into multi"
         );
 
-        self.emit_bb(token, root_token, instrs.0, instrs.1);
+        if let Some(instrs) = instrs {
+            self.emit_bb(token, root_token, instrs.0, instrs.1);
+        }
 
         println!("Emitting multiple block with {:?} handled blocks", &handled);
 
@@ -99,132 +101,6 @@ impl<
                     );
                 }
                 Opcode::Bcc(cond) => {
-                    let gen_cond = |cond: u8, token| match cond {
-                        0x0 => {
-                            // EQ: Z == 1
-                            self.pass(token)
-                                .flag_z()
-                                .i32_const(1)
-                                .binop(walrus::ir::BinaryOp::I32Eq);
-                        }
-                        0x1 => {
-                            // NE: Z == 0
-                            self.pass(token)
-                                .flag_z()
-                                .i32_const(0)
-                                .binop(walrus::ir::BinaryOp::I32Eq);
-                        }
-                        0x2 => {
-                            // CS/HS: C == 1
-                            self.pass(token)
-                                .flag_c()
-                                .i32_const(1)
-                                .binop(walrus::ir::BinaryOp::I32Eq);
-                        }
-                        0x3 => {
-                            // CC/LO: C == 0
-                            self.pass(token)
-                                .flag_c()
-                                .i32_const(0)
-                                .binop(walrus::ir::BinaryOp::I32Eq);
-                        }
-                        0x4 => {
-                            // MI: N == 1
-                            self.pass(token)
-                                .flag_n()
-                                .i32_const(1)
-                                .binop(walrus::ir::BinaryOp::I32Eq);
-                        }
-                        0x5 => {
-                            // PL: N == 0
-                            self.pass(token)
-                                .flag_n()
-                                .i32_const(0)
-                                .binop(walrus::ir::BinaryOp::I32Eq);
-                        }
-                        0x6 => {
-                            // VS: V == 1
-                            self.pass(token)
-                                .flag_v()
-                                .i32_const(1)
-                                .binop(walrus::ir::BinaryOp::I32Eq);
-                        }
-                        0x7 => {
-                            // VC: V == 0
-                            self.pass(token)
-                                .flag_v()
-                                .i32_const(0)
-                                .binop(walrus::ir::BinaryOp::I32Eq);
-                        }
-                        0x8 => {
-                            // HI: C==1 && Z==0
-                            self.pass(token)
-                                .flag_c()
-                                .i32_const(1)
-                                .binop(walrus::ir::BinaryOp::I32Eq);
-                            self.pass(token)
-                                .flag_z()
-                                .i32_const(0)
-                                .binop(walrus::ir::BinaryOp::I32Eq);
-                            self.pass(token).binop(walrus::ir::BinaryOp::I32And);
-                        }
-                        0x9 => {
-                            // LS: C==0 || Z==1
-                            self.pass(token)
-                                .flag_c()
-                                .i32_const(0)
-                                .binop(walrus::ir::BinaryOp::I32Eq);
-                            self.pass(token)
-                                .flag_z()
-                                .i32_const(1)
-                                .binop(walrus::ir::BinaryOp::I32Eq);
-                            self.pass(token).binop(walrus::ir::BinaryOp::I32Or);
-                        }
-                        0xA => {
-                            // GE: N == V
-                            self.pass(token)
-                                .flag_n()
-                                .flag_v()
-                                .binop(walrus::ir::BinaryOp::I32Eq);
-                        }
-                        0xB => {
-                            // LT: N != V
-                            self.pass(token)
-                                .flag_n()
-                                .flag_v()
-                                .binop(walrus::ir::BinaryOp::I32Ne);
-                        }
-                        0xC => {
-                            // GT: Z==0 && N==V
-                            self.pass(token)
-                                .flag_z()
-                                .i32_const(0)
-                                .binop(walrus::ir::BinaryOp::I32Eq);
-                            self.pass(token)
-                                .flag_n()
-                                .flag_v()
-                                .binop(walrus::ir::BinaryOp::I32Eq);
-                            self.pass(token).binop(walrus::ir::BinaryOp::I32And);
-                        }
-                        0xD => {
-                            // LE: Z==1 || N!=V
-                            self.pass(token)
-                                .flag_z()
-                                .i32_const(1)
-                                .binop(walrus::ir::BinaryOp::I32Eq);
-                            self.pass(token)
-                                .flag_n()
-                                .flag_v()
-                                .binop(walrus::ir::BinaryOp::I32Ne);
-                            self.pass(token).binop(walrus::ir::BinaryOp::I32Or);
-                        }
-                        0xE | 0xF => {
-                            // AL
-                            self.pass(token).i32_const(1);
-                        }
-                        _ => unreachable!("Invalid condition code"),
-                    };
-
                     if handled.len() == 2 {
                         // Conditional branch with two targets: if-true and if-false.
                         let (true_block, false_block) = (&handled[1], &handled[0]);
@@ -276,11 +152,11 @@ impl<
                                 .i64_const(true_l as i64)
                                 .binop(walrus::ir::BinaryOp::I64Eq);
 
-                            gen_cond(*cond, token);
+                            self.emit_condition_code_eval(token, *cond);
 
                             self.pass(token).binop(walrus::ir::BinaryOp::I32Or);
                         } else {
-                            gen_cond(*cond, token);
+                            self.emit_condition_code_eval(token, *cond);
                         }
 
                         let root_token = &*std::cell::UnsafeCell::from_mut(root_token);
@@ -411,5 +287,133 @@ impl<
                 );
             }
         }
+    }
+
+    pub fn emit_condition_code_eval(&self, token: &mut GhostToken<'brand>, cond: u8) {
+        match cond {
+            0x0 => {
+                // EQ: Z == 1
+                self.pass(token)
+                    .flag_z()
+                    .i32_const(1)
+                    .binop(walrus::ir::BinaryOp::I32Eq);
+            }
+            0x1 => {
+                // NE: Z == 0
+                self.pass(token)
+                    .flag_z()
+                    .i32_const(0)
+                    .binop(walrus::ir::BinaryOp::I32Eq);
+            }
+            0x2 => {
+                // CS/HS: C == 1
+                self.pass(token)
+                    .flag_c()
+                    .i32_const(1)
+                    .binop(walrus::ir::BinaryOp::I32Eq);
+            }
+            0x3 => {
+                // CC/LO: C == 0
+                self.pass(token)
+                    .flag_c()
+                    .i32_const(0)
+                    .binop(walrus::ir::BinaryOp::I32Eq);
+            }
+            0x4 => {
+                // MI: N == 1
+                self.pass(token)
+                    .flag_n()
+                    .i32_const(1)
+                    .binop(walrus::ir::BinaryOp::I32Eq);
+            }
+            0x5 => {
+                // PL: N == 0
+                self.pass(token)
+                    .flag_n()
+                    .i32_const(0)
+                    .binop(walrus::ir::BinaryOp::I32Eq);
+            }
+            0x6 => {
+                // VS: V == 1
+                self.pass(token)
+                    .flag_v()
+                    .i32_const(1)
+                    .binop(walrus::ir::BinaryOp::I32Eq);
+            }
+            0x7 => {
+                // VC: V == 0
+                self.pass(token)
+                    .flag_v()
+                    .i32_const(0)
+                    .binop(walrus::ir::BinaryOp::I32Eq);
+            }
+            0x8 => {
+                // HI: C==1 && Z==0
+                self.pass(token)
+                    .flag_c()
+                    .i32_const(1)
+                    .binop(walrus::ir::BinaryOp::I32Eq);
+                self.pass(token)
+                    .flag_z()
+                    .i32_const(0)
+                    .binop(walrus::ir::BinaryOp::I32Eq);
+                self.pass(token).binop(walrus::ir::BinaryOp::I32And);
+            }
+            0x9 => {
+                // LS: C==0 || Z==1
+                self.pass(token)
+                    .flag_c()
+                    .i32_const(0)
+                    .binop(walrus::ir::BinaryOp::I32Eq);
+                self.pass(token)
+                    .flag_z()
+                    .i32_const(1)
+                    .binop(walrus::ir::BinaryOp::I32Eq);
+                self.pass(token).binop(walrus::ir::BinaryOp::I32Or);
+            }
+            0xA => {
+                // GE: N == V
+                self.pass(token)
+                    .flag_n()
+                    .flag_v()
+                    .binop(walrus::ir::BinaryOp::I32Eq);
+            }
+            0xB => {
+                // LT: N != V
+                self.pass(token)
+                    .flag_n()
+                    .flag_v()
+                    .binop(walrus::ir::BinaryOp::I32Ne);
+            }
+            0xC => {
+                // GT: Z==0 && N==V
+                self.pass(token)
+                    .flag_z()
+                    .i32_const(0)
+                    .binop(walrus::ir::BinaryOp::I32Eq);
+                self.pass(token)
+                    .flag_n()
+                    .flag_v()
+                    .binop(walrus::ir::BinaryOp::I32Eq);
+                self.pass(token).binop(walrus::ir::BinaryOp::I32And);
+            }
+            0xD => {
+                // LE: Z==1 || N!=V
+                self.pass(token)
+                    .flag_z()
+                    .i32_const(1)
+                    .binop(walrus::ir::BinaryOp::I32Eq);
+                self.pass(token)
+                    .flag_n()
+                    .flag_v()
+                    .binop(walrus::ir::BinaryOp::I32Ne);
+                self.pass(token).binop(walrus::ir::BinaryOp::I32Or);
+            }
+            0xE | 0xF => {
+                // AL
+                self.pass(token).i32_const(1);
+            }
+            _ => unreachable!("Invalid condition code"),
+        };
     }
 }
