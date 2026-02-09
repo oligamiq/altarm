@@ -6,8 +6,7 @@ use walrus::ir::*;
 use yaxpeax_arm::armv8::a64::{Instruction, Opcode, Operand};
 
 use crate::wasm_emitter::{
-    FunctionInfo,
-    cpu_utils::{Root, SimulationAround, SimulationCtx},
+    BlockBreakTarget, FunctionInfo, cpu_utils::{Root, SimulationAround, SimulationCtx}
 };
 
 use super::WasmEmitter;
@@ -23,7 +22,7 @@ impl<
     B: Borrow<SimulationAround> + Clone,
     C: Borrow<SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>> + Clone,
     H: Borrow<HashMap<u16, InstrSeqId>> + Clone,
-    I: Borrow<HashMap<u64, InstrSeqId>> + Clone,
+    I: Borrow<HashMap<u64, BlockBreakTarget>> + Clone,
 > WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, H, I>
 {
     pub fn emit_terminator(
@@ -39,10 +38,12 @@ impl<
         }
         match term.opcode {
             Opcode::B => {
-                assert!(
-                    term.operands.len() == 1,
-                    "emit_terminator: B instruction must have exactly one operand"
-                );
+                if term.operands.iter().filter(|v| **v != Operand::Nothing).count() != 1 {
+                    println!("emit_terminator: B instruction operands: {:?}", term.operands);
+                    panic!(
+                        "emit_terminator: B instruction must have exactly one operand"
+                    );
+                }
 
                 let offset_val = match &term.operands[0] {
                     Operand::PCOffset(v) => Some(*v as i64),

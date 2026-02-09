@@ -7,9 +7,7 @@ use walrus::ir::*;
 
 use crate::{
     wasm_emitter::{
-        collect_branches::{CollectBranches, CollectMyBranches},
-        cpu_utils::{Root, SimulationAround, SimulationCtx},
-        get_label::GetLabel as _,
+        BlockBreakTarget, collect_branches::{CollectBranches, CollectMyBranches}, cpu_utils::{Root, SimulationAround, SimulationCtx}, get_label::GetLabel as _
     },
     with_builder_macro,
 };
@@ -27,7 +25,7 @@ impl<
     B: Borrow<SimulationAround> + Clone,
     C: Borrow<SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>> + Clone,
     H: Borrow<HashMap<u16, InstrSeqId>> + Clone,
-    I: Borrow<HashMap<u64, InstrSeqId>> + Clone,
+    I: Borrow<HashMap<u64, BlockBreakTarget>> + Clone,
 > WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, H, I>
 {
     /// Emits Wasm instructions for a single "simple" relooper block.
@@ -51,33 +49,66 @@ impl<
         block: &SimpleBlock<u64>,
     ) {
         if let Some(next) = &block.next {
-            let label = next.get_label();
+            let label = next.get_labels();
+            println!(
+                "emit_simple: SimpleBlock has next with labels: {:?}",
+                label
+            );
             let branches = block.collect_my_branches();
-            if branches
-                .get(&label)
-                .map(|b| *b == BranchMode::MergedBranch)
-                .unwrap_or(false)
-            {
-                let next_label = next.get_label();
-                self.pass(token).block(None, |builder| {
+            println!(
+                "emit_simple: Collected branches from SimpleBlock: {:?}",
+                branches
+            );
+            let is_merged_branch = branches.iter().any(|(target, mode)| {
+                matches!(mode, BranchMode::MergedBranch) && label.contains(target)
+            });
+            if is_merged_branch {
+                assert!(label.len() == 1);
+            }
+            let is_merged_into_multi = branches.iter().any(|(target, mode)| {
+                matches!(mode, BranchMode::MergedBranchIntoMulti) && label.contains(target)
+            });
+            if is_merged_branch || is_merged_into_multi {
+                assert!(!(is_merged_branch && is_merged_into_multi));
+                let next_label = label
+                    .iter()
+                    .min()
+                    .copied()
+                    .expect("Next block must have at least one label");
+
+                // どのブランチに移動するかを表す引数を返す必要がある。
+                let ty = if is_merged_into_multi {
+                    Some(walrus::ValType::I32)
+                } else {
+                    None
+                };
+
+                self.pass(token).block(ty, |builder| {
                     let block_id = builder.id();
                     let mut new_block_map = self.block_map().clone();
                     println!(
                         "emit_simple: Registering block label 0x{:x} to Walrus block ID {:?}",
                         next_label, block_id
                     );
-                    new_block_map.insert(next_label, block_id);
+                    new_block_map.insert(next_label, block_id.into());
                     with_builder_macro!(self, builder, |emitter, token, root_token| {
                         emitter
                             .with_block_map(&new_block_map)
-                            .emit_simple_inner(token, root_token, block);
+                            .emit_simple_inner(token, root_token, block, is_merged_into_multi);
                     });
                 });
+
+                self
+                    .emit_recursive(token, root_token, next, None, None);
 
                 return;
             }
         }
-        self.emit_simple_inner(token, root_token, block);
+        self.emit_simple_inner(token, root_token, block, false);
+
+        if let Some(next) = &block.next {
+            self.emit_recursive(token, root_token, next, None, None);
+        }
     }
 
     fn emit_simple_inner(
@@ -85,6 +116,7 @@ impl<
         token: &mut GhostToken<'brand>,
         root_token: &mut GhostToken<'root_brand>,
         block: &SimpleBlock<u64>,
+        is_merged_into_multi: bool,
     ) {
         // // println!("Emitting simple block at label: {:?}", block.label);
         // // // println!("Emitting simple block at label: {:?}", block);
@@ -119,6 +151,7 @@ impl<
                         root_token,
                         loop_block,
                         Some((block.label, &bb.instructions)),
+                        is_merged_into_multi,
                     );
                 }
                 ShapedBlock::Multiple(multi_block) => {
@@ -139,9 +172,11 @@ impl<
                             .expect("MultipleBlock immediate should have terminator"),
                         (block.label, &bb.instructions),
                         (multi_block, &block.branches),
+                        false,
                     );
                 }
                 ShapedBlock::Simple(simple_block) => {
+                    assert!(!is_merged_into_multi);
                     let bb = self
                         .cfg
                         .blocks
@@ -172,11 +207,6 @@ impl<
         // if let Some(term) = &bb.terminator {
         //     self.emit_terminator(token, root_token, pc, term, &block.branches);
         // }
-
-        if let Some(next) = &block.next {
-            self.emit_recursive(token, root_token, next, None, None);
-        }
-
         // // println!("Finished emitting simple block at label: {}", block.label);
     }
 }

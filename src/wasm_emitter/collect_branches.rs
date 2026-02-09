@@ -13,7 +13,7 @@ pub trait CollectMyBranches: CollectBranches {
 
 impl CollectMyBranches for SimpleBlock<u64> {
     fn collect_my_branches(&self) -> FnvHashMap<u64, BranchMode> {
-        let mut targets = FnvHashMap::default();
+        let mut targets = self.branches.clone();
         if let Some(immediate) = &self.immediate {
             targets.extend(immediate.collect_branches());
         }
@@ -23,7 +23,7 @@ impl CollectMyBranches for SimpleBlock<u64> {
 
 impl CollectBranches for SimpleBlock<u64> {
     fn collect_branches(&self) -> FnvHashMap<u64, BranchMode> {
-        let mut targets = FnvHashMap::default();
+        let mut targets = self.branches.clone();
         if let Some(immediate) = &self.immediate {
             targets.extend(immediate.collect_branches());
         }

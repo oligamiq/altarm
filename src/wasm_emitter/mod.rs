@@ -34,6 +34,15 @@ pub enum FunctionInfo {
 }
 
 #[derive(Debug, Clone)]
+pub struct BlockBreakTarget(InstrSeqId);
+
+impl From<InstrSeqId> for BlockBreakTarget {
+    fn from(id: InstrSeqId) -> Self {
+        BlockBreakTarget(id)
+    }
+}
+
+#[derive(Debug, Clone)]
 pub struct WasmEmitter<
     'a: 'b,
     'b,
@@ -45,7 +54,7 @@ pub struct WasmEmitter<
     B: Borrow<SimulationAround> + Clone,
     C: Borrow<SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>> + Clone,
     H: Borrow<HashMap<u16, InstrSeqId>> + Clone = HashMap<u16, InstrSeqId>,
-    I: Borrow<HashMap<u64, InstrSeqId>> + Clone = HashMap<u64, InstrSeqId>,
+    I: Borrow<HashMap<u64, BlockBreakTarget>> + Clone = HashMap<u64, BlockBreakTarget>,
 > {
     cfg: &'cfg ControlFlowGraph,
     // Map Relooper LoopId (u16) to Walrus InstrSeqId (for loop continues)
@@ -79,7 +88,7 @@ impl<
         B,
         C,
         HashMap<u16, InstrSeqId>,
-        HashMap<u64, InstrSeqId>,
+        HashMap<u64, BlockBreakTarget>,
     >
 {
     /// Constructs a new `WasmEmitter` instance for translating AArch64 control flow into WebAssembly.
@@ -126,7 +135,7 @@ impl<
     B: Borrow<SimulationAround> + Clone,
     C: Borrow<SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>> + Clone,
     H: Borrow<HashMap<u16, InstrSeqId>> + Clone,
-    I: Borrow<HashMap<u64, InstrSeqId>> + Clone,
+    I: Borrow<HashMap<u64, BlockBreakTarget>> + Clone,
 > WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, H, I>
 {
     pub fn with_loop_map<U: Borrow<HashMap<u16, InstrSeqId>> + Clone>(
@@ -143,7 +152,7 @@ impl<
         }
     }
 
-    pub fn with_block_map<U: Borrow<HashMap<u64, InstrSeqId>> + Clone>(
+    pub fn with_block_map<U: Borrow<HashMap<u64, BlockBreakTarget>> + Clone>(
         &self,
         block_map: U,
     ) -> WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, H, U> {
@@ -254,7 +263,7 @@ impl<
         self.loop_map.borrow()
     }
 
-    pub fn block_map<'s>(&'s self) -> &'s HashMap<u64, InstrSeqId> {
+    pub fn block_map<'s>(&'s self) -> &'s HashMap<u64, BlockBreakTarget> {
         self.block_map.borrow()
     }
 
@@ -292,7 +301,7 @@ impl<
                 self.emit_simple(token, root_token, simple);
             }
             ShapedBlock::Loop(loop_block) => {
-                self.emit_loop(token, root_token, loop_block, instrs);
+                self.emit_loop(token, root_token, loop_block, instrs, false);
             }
             ShapedBlock::Multiple(multi) => {
                 let (term, branches) =
@@ -303,6 +312,7 @@ impl<
                     &term,
                     instrs.expect("MultipleBlock must have instructions"),
                     (multi, branches),
+                    false
                 );
             }
         };
@@ -465,7 +475,7 @@ impl<
                     .get(&addr)
                     .expect("emit_branch_mode: No block mapping for MergedBranch");
                 println!("Emitting MergedBranch to block ID: {:?}", block_id);
-                self.pass(token).br(*block_id);
+                self.pass(token).br(block_id.0);
             }
             BranchMode::MergedBranchIntoMulti => {
                 // MergedBranchIntoMulti implies the flow merges into a Multiple block.

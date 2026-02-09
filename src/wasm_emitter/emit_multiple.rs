@@ -7,7 +7,7 @@ use walrus::{InstrSeqBuilder, ir::*};
 use yaxpeax_arm::armv8::a64::{Instruction, Opcode};
 
 use crate::{
-    wasm_emitter::cpu_utils::{Root, SimulationAround, SimulationCtx},
+    wasm_emitter::{BlockBreakTarget, cpu_utils::{Root, SimulationAround, SimulationCtx}},
     with_builder_macro,
 };
 
@@ -24,7 +24,7 @@ impl<
     B: Borrow<SimulationAround> + Clone,
     C: Borrow<SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>> + Clone,
     H: Borrow<HashMap<u16, InstrSeqId>> + Clone,
-    I: Borrow<HashMap<u64, InstrSeqId>> + Clone,
+    I: Borrow<HashMap<u64, BlockBreakTarget>> + Clone,
 > WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, H, I>
 {
     /// Emits Wasm instructions for a Relooper `MultipleBlock` (switch-like or multi-path).
@@ -41,6 +41,7 @@ impl<
         term: &Instruction,
         instrs: (u64, &[Instruction]),
         multi: (&MultipleBlock<u64>, &FnvHashMap<u64, relooper::BranchMode>),
+        is_merged_into_multi: bool,
     ) {
         let (multi_block, branches) = multi;
         let handled = &multi_block.handled;

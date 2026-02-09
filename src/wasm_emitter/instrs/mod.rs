@@ -8,8 +8,7 @@ use walrus::{
 use yaxpeax_arm::armv8::a64::Opcode;
 
 use crate::wasm_emitter::{
-    cpu_utils::{Root, SimulationAround, SimulationCtx},
-    opcode_utils::OpcodeContext,
+    BlockBreakTarget, cpu_utils::{Root, SimulationAround, SimulationCtx}, opcode_utils::OpcodeContext
 };
 
 use super::WasmEmitter;
@@ -28,7 +27,7 @@ impl<
     B: Borrow<SimulationAround> + Clone,
     C: Borrow<SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>> + Clone,
     H: Borrow<HashMap<u16, InstrSeqId>> + Clone,
-    I: Borrow<HashMap<u64, InstrSeqId>> + Clone,
+    I: Borrow<HashMap<u64, BlockBreakTarget>> + Clone,
 > WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, H, I>
 {
     /// Emits the Wasm instruction sequence corresponding to a given ARM AArch64 instruction.

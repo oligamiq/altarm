@@ -1,7 +1,7 @@
 use std::{borrow::Borrow, collections::HashMap};
 
 use crate::{
-    wasm_emitter::{cpu_utils::Root, get_label::GetLabel},
+    wasm_emitter::{BlockBreakTarget, cpu_utils::Root, get_label::GetLabel},
     with_builder_macro,
 };
 use ghost_cell::GhostToken;
@@ -24,7 +24,7 @@ impl<
     B: Borrow<SimulationAround> + Clone,
     C: Borrow<SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>> + Clone,
     H: Borrow<HashMap<u16, InstrSeqId>> + Clone,
-    I: Borrow<HashMap<u64, InstrSeqId>> + Clone,
+    I: Borrow<HashMap<u64, BlockBreakTarget>> + Clone,
 > WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, H, I>
 {
     /// Emits Wasm code for a structured ARM loop block provided by relooper.
@@ -41,6 +41,7 @@ impl<
         root_token: &mut GhostToken<'root_brand>,
         loop_block: &LoopBlock<u64>,
         instrs: Option<(u64, &[Instruction])>,
+        is_merged_into_multi: bool,
     ) {
         println!("Emitting loop block with ID: {}", loop_block.loop_id);
 
@@ -59,10 +60,7 @@ impl<
         // Walrus loop API: builder.loop_(|loop_builder| { ... })
         // We need to capture the loop's block ID.
 
-        // let require_switch = matches!(&**inner, ShapedBlock::Multiple(m) if self.into_multi_branches().contains(&m.get_label()));
-        let require_switch = false;
-
-        let ty = if require_switch {
+        let ty = if is_merged_into_multi {
             Some(walrus::ValType::I32)
         } else {
             None
@@ -78,10 +76,10 @@ impl<
             with_builder_macro!(self, loop_builder, |emitter, token, root_token| {
                 emitter
                     .with_loop_map(new_loop_map)
-                    .emit_loop_inner(token, root_token, inner);
+                    .emit_loop_inner(token, root_token, inner, is_merged_into_multi);
             });
         });
-        if require_switch {
+        if is_merged_into_multi {
             // If the loop body is a MultipleBlock, we need to end the loop with `end` instruction.
             self.pass(token).drop();
         }
@@ -97,13 +95,14 @@ impl<
         token: &mut GhostToken<'brand>,
         root_token: &mut GhostToken<'root_brand>,
         inner: &ShapedBlock<u64>,
+        is_merged_into_multi: bool,
     ) {
         match inner {
             ShapedBlock::Simple(simple_block) => {
                 self.emit_simple(token, root_token, simple_block);
             }
             ShapedBlock::Loop(loop_block) => {
-                self.emit_loop(token, root_token, loop_block, None);
+                self.emit_loop(token, root_token, loop_block, None, is_merged_into_multi);
             }
             ShapedBlock::Multiple(multi_block) => {
                 // self.pass(token)
