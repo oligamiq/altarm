@@ -73,10 +73,6 @@ pub struct SimulationAround {
     /// Debug mode flag
     #[getset(get_copy = "pub")]
     debug: bool,
-    #[getset(get = "pub")]
-    merged_branches: Vec<u64>,
-    #[getset(get = "pub")]
-    into_multi_branches: Vec<u64>,
 }
 
 pub struct NormalRoot<M: BorrowMut<Module>> {
@@ -215,14 +211,6 @@ impl<'a, 'b, 'brand, 'root_brand, 'root, R: Root, B: Borrow<SimulationAround> + 
 
     pub fn mem_id(&self) -> MemoryId {
         self.inner().memory_id()
-    }
-
-    pub fn merged_branches(&self) -> &[u64] {
-        self.inner().merged_branches()
-    }
-
-    pub fn into_multi_branches(&self) -> &[u64] {
-        self.inner().into_multi_branches()
     }
 }
 
@@ -833,8 +821,6 @@ impl SimulationAround {
         buffer: &[u8],
         elf: &Elf,
         heap_size: u32,
-        merged_branches: Vec<u64>,
-        into_multi_branches: Vec<u64>,
         debug: bool,
     ) -> anyhow::Result<Self> {
         // Create Linear Memory using MemoryManager
@@ -918,8 +904,6 @@ impl SimulationAround {
             scratch_i64_inner,
             wasi_imports,
             debug,
-            merged_branches,
-            into_multi_branches,
         })
     }
 

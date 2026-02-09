@@ -1,11 +1,13 @@
 use std::{borrow::Borrow, collections::HashMap};
 
+use fnv::FnvHashMap;
 use ghost_cell::GhostToken;
 use relooper::*;
 use walrus::ir::*;
 
 use crate::{
     wasm_emitter::{
+        collect_branches::{CollectBranches, CollectMyBranches},
         cpu_utils::{Root, SimulationAround, SimulationCtx},
         get_label::GetLabel as _,
     },
@@ -50,7 +52,12 @@ impl<
     ) {
         if let Some(next) = &block.next {
             let label = next.get_label();
-            if self.merged_branches().contains(&label) {
+            let branches = block.collect_my_branches();
+            if branches
+                .get(&label)
+                .map(|b| *b == BranchMode::MergedBranch)
+                .unwrap_or(false)
+            {
                 let next_label = next.get_label();
                 self.pass(token).block(None, |builder| {
                     let block_id = builder.id();

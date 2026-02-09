@@ -59,7 +59,8 @@ impl<
         // Walrus loop API: builder.loop_(|loop_builder| { ... })
         // We need to capture the loop's block ID.
 
-        let require_switch = matches!(&**inner, ShapedBlock::Multiple(m) if self.into_multi_branches().contains(&m.get_label()));
+        // let require_switch = matches!(&**inner, ShapedBlock::Multiple(m) if self.into_multi_branches().contains(&m.get_label()));
+        let require_switch = false;
 
         let ty = if require_switch {
             Some(walrus::ValType::I32)
