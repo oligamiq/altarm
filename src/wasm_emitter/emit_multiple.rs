@@ -127,34 +127,26 @@ impl<
                         );
 
                         if is_merged_into_multi {
-                            if self.ctx().debug() {
-                                // let local = self.ctx()
-                                self.pass(token)
-                                    .twice()
-                                    .tee_use(|emitter| {
-                                        emitter
-                                            .i64_const(true_l as i64)
-                                            .binop(walrus::ir::BinaryOp::I64Eq);
-                                    })
-                                    .i64_const(false_l as i64)
-                                    .binop(walrus::ir::BinaryOp::I64Eq)
-                                    .binop(walrus::ir::BinaryOp::I32Or)
-                                    .if_else(
-                                        None,
-                                        |_| {},
-                                        |builder| {
-                                            builder.unreachable();
-                                        },
-                                    );
-                            }
+                            // if self.ctx().debug() {
+                            //     // let local = self.ctx()
+                            //     self.pass(token).twice()
+                            //         .contains_i64(&[true_l, false_l])
+                            //         .if_else(
+                            //             None,
+                            //             |_| {},
+                            //             |builder| {
+                            //                 builder.unreachable();
+                            //             },
+                            //         );
+                            // }
 
-                            self.pass(token)
-                                .i64_const(true_l as i64)
-                                .binop(walrus::ir::BinaryOp::I64Eq);
+                            // self.pass(token)
+                                // .i64_const(true_l as i64)
+                                // .binop(walrus::ir::BinaryOp::I64Eq);
 
                             self.emit_condition_code_eval(token, *cond);
 
-                            self.pass(token).binop(walrus::ir::BinaryOp::I32Or);
+                            // self.pass(token).binop(walrus::ir::BinaryOp::I32Or);
                         } else {
                             self.emit_condition_code_eval(token, *cond);
                         }
@@ -209,6 +201,8 @@ impl<
                                 });
                             };
 
+                        self.emit_condition_code_eval(token, *cond);
+
                         // Emit the true block.
                         self.pass(token).if_else(
                             None,
@@ -240,23 +234,23 @@ impl<
                 "emit_multiple: All handled blocks must have break_after in debug mode"
             );
             if self.ctx().debug() {
-                self.pass(token).twice();
+                // self.pass(token).twice();
 
-                let lbls = multi
-                    .handled
-                    .iter()
-                    .flat_map(|b| &b.labels)
-                    .cloned()
-                    .collect::<Vec<_>>();
-                self.pass(token).contains_i64(&lbls);
+                // let lbls = multi
+                //     .handled
+                //     .iter()
+                //     .flat_map(|b| &b.labels)
+                //     .cloned()
+                //     .collect::<Vec<_>>();
+                // self.pass(token).contains_i64(&lbls);
 
-                self.pass(token).if_else(
-                    None,
-                    |_| {},
-                    |builder| {
-                        builder.unreachable();
-                    },
-                );
+                // self.pass(token).if_else(
+                //     None,
+                //     |_| {},
+                //     |builder| {
+                //         builder.unreachable();
+                //     },
+                // );
             }
 
             for (handled_block, is_last) in handled

@@ -546,8 +546,7 @@ impl<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, R: Root, B: Borrow<Simulati
         self.builder_mut()
             .local_tee(id)
             .const_(walrus::ir::Value::I64(values[0].try_into().unwrap()))
-            .binop(walrus::ir::BinaryOp::I64Eq)
-            .binop(walrus::ir::BinaryOp::I32Or);
+            .binop(walrus::ir::BinaryOp::I64Eq);
         for &v in values.iter().skip(1) {
             self.builder_mut().local_get(id);
             self.builder_mut()
@@ -964,7 +963,7 @@ impl SimulationAround {
     ) -> FunctionId {
         use walrus::ValType::*;
         let log_type = module.types.add(&[I64, I64, I64, I64, I64, I64, I64], &[]);
-        let log_syscall = if debug {
+        let log_syscall = if false {
             module.add_import_func("env", "log_syscall", log_type).0
         } else {
             // Dummy function that does nothing

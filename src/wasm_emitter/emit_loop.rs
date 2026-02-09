@@ -47,6 +47,9 @@ impl<
         instrs: Option<(u64, &[Instruction])>,
         is_merged_into_multi: bool,
     ) {
+        // todo!();
+        // ループにスタックは渡せないので書き直し
+
         println!("Emitting loop block with ID: {}", loop_block.loop_id);
 
         if let Some(instrs) = instrs {
@@ -90,6 +93,9 @@ impl<
                 None
             };
 
+            let next = loop_block.next.as_ref().expect("Loop block with break must have a next block to break to");
+            let next_addr = next.get_label();
+
             // Wasmのループを抜け出す方法はない。よって、ブロックで包んで、そのブロックを抜ける形でループを抜ける。
             self.pass(token).block(block_ty, |block_builder| {
                 let block_id = block_builder.id();
@@ -104,39 +110,24 @@ impl<
                         is_continue_into_multi,
                         is_loop_break,
                         is_loop_break_into_multi,
+                        Some(next_addr),
                     );
 
                     // 余分な値をスタックに残さないようにする
                     if is_continue_into_multi && !is_loop_break_into_multi {
                         emitter.pass(token).drop();
                     }
-
-                    if is_loop_break_into_multi {
-                        // ブロックを抜ける前に、ブレーク先のラベルをスタックに積む
-                        emitter.pass(token).i64_const(
-                            labels
-                                .iter()
-                                .min()
-                                .copied()
-                                .expect("Loop block with break must have at least one label")
-                                as i64,
-                        );
-                    }
                 });
             });
 
-            if let Some(next) = &loop_block.next {
-                self.emit_recursive(
-                    token,
-                    root_token,
-                    next,
-                    None,
-                    None,
-                    is_loop_break_into_multi,
-                );
-            } else {
-                panic!("Loop block with break must have a next block to break to");
-            }
+            self.emit_recursive(
+                token,
+                root_token,
+                next,
+                None,
+                None,
+                is_loop_break_into_multi,
+            );
         } else {
             self.emit_loop_inner(
                 token,
@@ -148,6 +139,7 @@ impl<
                 is_continue_into_multi,
                 is_loop_break,
                 is_loop_break_into_multi,
+                None,
             );
 
             // 余分な値をスタックに残さないようにする
@@ -172,6 +164,7 @@ impl<
         is_continue_into_multi: bool,
         is_loop_break: bool,
         is_loop_break_into_multi: bool,
+        next_addr: Option<u64>,
     ) {
         // is_continue_into_multi なら、ループに最初に戻ったときに i64 を受け取って分岐選択する必要がある
         // is_loop_break_into_multi なら、ブランチ選択用に i64 をループから返す必要がある
@@ -222,7 +215,21 @@ impl<
                     is_merged_into_multi,
                     is_continue_into_multi,
                 );
+                // 値を返す必要がある場合、ループの最後にラベルを返す
+                // is_continue_into_multiはダミーでも良いが、is_loop_break_into_multiは本当に必要
+                if is_continue_into_multi {
+                    emitter.pass(token).i64_const(0); // ダミー値
+                }
+
+                if is_loop_break_into_multi {
+                    emitter.pass(token).i64_const(
+                        next_addr
+                            .expect("Next address must be provided when returning from loop")
+                            as i64,
+                    );
+                }
             });
+
         });
     }
 
