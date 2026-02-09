@@ -34,12 +34,19 @@ pub enum FunctionInfo {
 }
 
 #[derive(Debug, Clone)]
-pub struct BlockBreakTarget(InstrSeqId);
+pub enum BlockBreakTarget {
+    BlockBreak(InstrSeqId),
+    MergedBreak(InstrSeqId),
+}
 
-impl From<InstrSeqId> for BlockBreakTarget {
-    fn from(id: InstrSeqId) -> Self {
-        BlockBreakTarget(id)
-    }
+#[derive(Debug, Clone)]
+pub enum LoopInfo {
+    Continue(InstrSeqId),
+    Break(InstrSeqId),
+    ContinueAndBreak {
+        continue_id: InstrSeqId,
+        break_id: InstrSeqId,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -53,8 +60,8 @@ pub struct WasmEmitter<
     R: Root + 'root,
     B: Borrow<SimulationAround> + Clone,
     C: Borrow<SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>> + Clone,
-    H: Borrow<HashMap<u16, InstrSeqId>> + Clone = HashMap<u16, InstrSeqId>,
-    I: Borrow<HashMap<u64, BlockBreakTarget>> + Clone = HashMap<u64, BlockBreakTarget>,
+    H: Borrow<FnvHashMap<u16, LoopInfo>> + Clone = FnvHashMap<u16, LoopInfo>,
+    I: Borrow<FnvHashMap<u64, BlockBreakTarget>> + Clone = FnvHashMap<u64, BlockBreakTarget>,
 > {
     cfg: &'cfg ControlFlowGraph,
     // Map Relooper LoopId (u16) to Walrus InstrSeqId (for loop continues)
@@ -87,16 +94,16 @@ impl<
         R,
         B,
         C,
-        HashMap<u16, InstrSeqId>,
-        HashMap<u64, BlockBreakTarget>,
+        FnvHashMap<u16, LoopInfo>,
+        FnvHashMap<u64, BlockBreakTarget>,
     >
 {
     /// Constructs a new `WasmEmitter` instance for translating AArch64 control flow into WebAssembly.
     pub fn new(cfg: &'cfg ControlFlowGraph, ctx: C) -> Self {
         Self {
             cfg,
-            loop_map: HashMap::new(),
-            block_map: HashMap::new(),
+            loop_map: FnvHashMap::default(),
+            block_map: FnvHashMap::default(),
             current_function: FunctionInfo::Root,
             ctx,
             _marker: std::marker::PhantomData,
@@ -134,11 +141,11 @@ impl<
     R: Root + 'root,
     B: Borrow<SimulationAround> + Clone,
     C: Borrow<SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>> + Clone,
-    H: Borrow<HashMap<u16, InstrSeqId>> + Clone,
-    I: Borrow<HashMap<u64, BlockBreakTarget>> + Clone,
+    H: Borrow<FnvHashMap<u16, LoopInfo>> + Clone,
+    I: Borrow<FnvHashMap<u64, BlockBreakTarget>> + Clone,
 > WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, H, I>
 {
-    pub fn with_loop_map<U: Borrow<HashMap<u16, InstrSeqId>> + Clone>(
+    pub fn with_loop_map<U: Borrow<FnvHashMap<u16, LoopInfo>> + Clone>(
         &self,
         loop_map: U,
     ) -> WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, U, I> {
@@ -152,7 +159,7 @@ impl<
         }
     }
 
-    pub fn with_block_map<U: Borrow<HashMap<u64, BlockBreakTarget>> + Clone>(
+    pub fn with_block_map<U: Borrow<FnvHashMap<u64, BlockBreakTarget>> + Clone>(
         &self,
         block_map: U,
     ) -> WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, H, U> {
@@ -259,11 +266,11 @@ impl<
         self.ctx.borrow()
     }
 
-    pub fn loop_map<'s>(&'s self) -> &'s HashMap<u16, InstrSeqId> {
+    pub fn loop_map<'s>(&'s self) -> &'s FnvHashMap<u16, LoopInfo> {
         self.loop_map.borrow()
     }
 
-    pub fn block_map<'s>(&'s self) -> &'s HashMap<u64, BlockBreakTarget> {
+    pub fn block_map<'s>(&'s self) -> &'s FnvHashMap<u64, BlockBreakTarget> {
         self.block_map.borrow()
     }
 
@@ -289,7 +296,7 @@ impl<
         token: &mut GhostToken<'brand>,
         root_token: &mut GhostToken<'root_brand>,
         shape: &ShapedBlock<u64>,
-        term: Option<(&Instruction, &FnvHashMap<u64, BranchMode>)>,
+        term: Option<&Instruction>,
         instrs: Option<(u64, &[Instruction])>,
         is_merged_into_multi: bool,
     ) {
@@ -305,14 +312,12 @@ impl<
                 self.emit_loop(token, root_token, loop_block, instrs, is_merged_into_multi);
             }
             ShapedBlock::Multiple(multi) => {
-                let (term, branches) =
-                    term.expect("Multiple block must have terminator and branches");
                 self.emit_multiple(
                     token,
                     root_token,
-                    &term,
+                    term,
                     instrs.expect("MultipleBlock must have instructions"),
-                    (multi, branches),
+                    multi,
                     is_merged_into_multi,
                 );
             }
@@ -377,10 +382,11 @@ impl<
         let root_token = &*UnsafeCell::from_mut(root_token);
         let branch = |builder: &mut InstrSeqBuilder<'_>, addr| {
             let root_token = unsafe { &mut *root_token.get() };
-            // if let Some(mode) = branches.get(&addr) {
-            //     with_builder_macro!(self, builder, |emitter, token, root_token| {
-            //         emitter.emit_branch_mode(token, root_token, &mode);
-            //     });
+            if let Some(mode) = branches.get(&addr) {
+                with_builder_macro!(self, builder, |emitter, token, root_token| {
+                    emitter.emit_branch_mode(token, root_token, addr, &mode);
+                });
+            }
             // } else if let Some(block) = self.cfg.blocks.get(&addr) {
             //     with_builder_macro!(self, builder, |emitter, token, root_token| {
             //         let pc = emitter.emit_bb(token, root_token, addr, block);
@@ -409,16 +415,16 @@ impl<
             //     });
             // }
 
-            println!("Branching to address: 0x{:x}", addr);
-            println!("branches: {:?}", branches);
-            println!("cfg blocks: {:?}", self.cfg.blocks[&addr]);
-            println!("block_map: {:?}", self.block_map());
-            println!("loop_map: {:?}", self.loop_map());
-            println!("branch modes: {:?}", branches.get(&addr));
+            // println!("Branching to address: 0x{:x}", addr);
+            // println!("branches: {:?}", branches);
+            // println!("cfg blocks: {:?}", self.cfg.blocks[&addr]);
+            // println!("block_map: {:?}", self.block_map());
+            // println!("loop_map: {:?}", self.loop_map());
+            // println!("branch modes: {:?}", branches.get(&addr));
 
-            unimplemented!();
+            // unimplemented!();
 
-            println!("Branch to address: 0x{:x}", addr);
+            // println!("Branch to address: 0x{:x}", addr);
         };
 
         self.pass(token).if_else(
@@ -441,28 +447,47 @@ impl<
     ) {
         match mode {
             BranchMode::LoopBreak(id) => {
-                // To "break" a loop in Wasm, you `br` to the block *outside* the loop.
-                // In Walrus `loop_`, the `id` is the loop header (target for continue).
-                // Breaking requires a surrounding `block`.
-                // This simple implementation might fail for complex breaks if we don't wrap loops in blocks.
-                // BUT, `relooper` usually structures things so `LoopBreak` targets `next`?
-                // Or `LoopBreak` means "exit this loop".
-                // We'd need to track the "break target" for loops.
-                //
-                // For MVP, since Zig test is simple (loops likely reducible), let's ignore explicit LoopBreak
-                // unless we map it to a `br` to a block we created.
-                //
-                // Taking a shortcut: `br 0` usually breaks the immediate block.
-                // If we are in a `loop`, `br loop_id` is continue.
-                // To break, we need to target the block *after*.
-                //
-                // Let's leave `LoopBreak` empty for now and focus on `LoopContinue` which is critical for loops
-                panic!("emit_branch_mode: LoopBreak not implemented yet for id {id}");
+                if let Some(walrus_block_id) = self.loop_map().get(id) {
+                    println!("Emitting LoopBreak to loop ID: {id}");
+                    match walrus_block_id {
+                        LoopInfo::Continue(_) => {
+                            panic!(
+                                "emit_branch_mode: LoopBreak mapping to Continue ID not supported: {id}"
+                            );
+                        }
+                        LoopInfo::Break(break_id) => {
+                            self.pass(token).br(*break_id);
+                        }
+                        LoopInfo::ContinueAndBreak {
+                            continue_id: _,
+                            break_id,
+                        } => {
+                            self.pass(token).br(*break_id);
+                        }
+                    }
+                } else {
+                    panic!("emit_branch_mode: No loop mapping for LoopBreak id {id}");
+                }
             }
             BranchMode::LoopContinue(id) => {
                 if let Some(walrus_block_id) = self.loop_map().get(id) {
                     println!("Emitting LoopContinue to loop ID: {id}");
-                    self.pass(token).br(*walrus_block_id);
+                    match walrus_block_id {
+                        LoopInfo::Continue(loop_id) => {
+                            self.pass(token).br(*loop_id);
+                        }
+                        LoopInfo::ContinueAndBreak {
+                            continue_id,
+                            break_id: _,
+                        } => {
+                            self.pass(token).br(*continue_id);
+                        }
+                        LoopInfo::Break(_) => {
+                            panic!(
+                                "emit_branch_mode: LoopContinue mapping to Break ID not supported: {id}"
+                            );
+                        }
+                    }
                 } else {
                     panic!("emit_branch_mode: No loop mapping for LoopContinue id {id}");
                 }
@@ -476,24 +501,61 @@ impl<
                     .get(&addr)
                     .expect("emit_branch_mode: No block mapping for MergedBranch");
                 println!("Emitting MergedBranch to block ID: {:?}", block_id);
-                self.pass(token).br(block_id.0);
+                match block_id {
+                    BlockBreakTarget::BlockBreak(id) => {
+                        self.pass(token).br(*id);
+                    }
+                    BlockBreakTarget::MergedBreak(id) => {
+                        panic!(
+                            "emit_branch_mode: MergedBranch mapping to multiple IDs not supported yet: {:?}",
+                            id
+                        );
+                    }
+                }
             }
             BranchMode::MergedBranchIntoMulti => {
-                // MergedBranchIntoMulti implies the flow merges into a Multiple block.
-                // Since it is a unit variant, we don't have a target ID.
-                // We assume natural flow handles this (fallthrough to the Multiple container).
-                panic!(
-                    "emit_branch_mode: MergedBranchIntoMulti should not require explicit emission"
-                );
+                let block_id = self
+                    .block_map()
+                    .get(&addr)
+                    .expect("emit_branch_mode: No block mapping for MergedBranchIntoMulti");
+
+                println!("Emitting MergedBranchIntoMulti to block ID: {:?}", block_id);
+                match block_id {
+                    BlockBreakTarget::BlockBreak(id) => {
+                        panic!(
+                            "emit_branch_mode: MergedBranchIntoMulti mapping to single ID not supported yet: {:?}",
+                            id
+                        );
+                    }
+                    BlockBreakTarget::MergedBreak(id) => {
+                        self.pass(token).i64_const(addr as i64).br(*id);
+                    }
+                }
             }
             BranchMode::LoopContinueIntoMulti(loop_id) => {
-                // Similar to LoopContinue, but into a Multiple block.
-                // We need to `br` to the Multiple block's ID.
-                // However, we don't have the ID here.
-                // For now, we assume natural flow handles this (fallthrough).
-                panic!(
-                    "emit_branch_mode: LoopContinueIntoMulti not implemented yet for id {loop_id}"
-                );
+                if let Some(walrus_loop_info) = self.loop_map().get(loop_id) {
+                    println!("Emitting LoopContinueIntoMulti to loop ID: {loop_id}");
+                    match walrus_loop_info {
+                        LoopInfo::Continue(loop_instr_id) => {
+                            self.pass(token).i64_const(addr as i64).br(*loop_instr_id);
+                        }
+                        LoopInfo::ContinueAndBreak {
+                            continue_id,
+                            break_id: _,
+                        } => {
+                            self.pass(token).i64_const(addr as i64).br(*continue_id);
+                        }
+                        LoopInfo::Break(_) => {
+                            panic!(
+                                "emit_branch_mode: LoopContinueIntoMulti mapping to Break ID not supported: {loop_id}"
+                            );
+                        }
+                    }
+                } else {
+                    panic!(
+                        "emit_branch_mode: No loop mapping for LoopContinueIntoMulti id {loop_id}"
+                    );
+                }
             }
             _ => {
                 // Other branch modes (e.g., Direct) are handled by Relooper structure.

@@ -7,7 +7,7 @@ use walrus::ir::*;
 
 use crate::{
     wasm_emitter::{
-        BlockBreakTarget,
+        BlockBreakTarget, LoopInfo,
         collect_branches::{CollectBranches, CollectMyBranches},
         cpu_utils::{Root, SimulationAround, SimulationCtx},
         get_label::GetLabel as _,
@@ -27,8 +27,8 @@ impl<
     R: Root + 'root,
     B: Borrow<SimulationAround> + Clone,
     C: Borrow<SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>> + Clone,
-    H: Borrow<HashMap<u16, InstrSeqId>> + Clone,
-    I: Borrow<HashMap<u64, BlockBreakTarget>> + Clone,
+    H: Borrow<FnvHashMap<u16, LoopInfo>> + Clone,
+    I: Borrow<FnvHashMap<u64, BlockBreakTarget>> + Clone,
 > WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, H, I>
 {
     /// Emits Wasm instructions for a single "simple" relooper block.
@@ -86,11 +86,17 @@ impl<
                 self.pass(token).block(ty, |builder| {
                     let block_id = builder.id();
                     let mut new_block_map = self.block_map().clone();
-                    println!(
-                        "emit_simple: Registering block label 0x{:x} to Walrus block ID {:?}",
-                        next_label, block_id
-                    );
-                    new_block_map.insert(next_label, block_id.into());
+
+                    if is_merged_branch {
+                        assert!(label.len() == 1);
+                        new_block_map.insert(next_label, BlockBreakTarget::BlockBreak(block_id));
+                    } else {
+                        assert!(is_merged_into_multi);
+                        for lbl in label {
+                            new_block_map.insert(lbl, BlockBreakTarget::MergedBreak(block_id));
+                        }
+                    }
+
                     with_builder_macro!(self, builder, |emitter, token, root_token| {
                         emitter
                             .with_block_map(&new_block_map)
@@ -168,11 +174,9 @@ impl<
                     self.emit_multiple(
                         token,
                         root_token,
-                        &bb.terminator
-                            .as_ref()
-                            .expect("MultipleBlock immediate should have terminator"),
+                        bb.terminator.as_ref(),
                         (block.label, &bb.instructions),
-                        (multi_block, &block.branches),
+                        multi_block,
                         false,
                     );
                 }

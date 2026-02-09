@@ -1,12 +1,13 @@
 use std::{borrow::Borrow, collections::HashMap};
 
+use fnv::FnvHashMap;
 use ghost_cell::GhostToken;
 use relooper::*;
 use walrus::ir::*;
 use yaxpeax_arm::armv8::a64::{Instruction, Opcode, Operand};
 
 use crate::wasm_emitter::{
-    BlockBreakTarget,
+    BlockBreakTarget, LoopInfo,
     cpu_utils::{Root, SimulationAround, SimulationCtx},
 };
 
@@ -22,8 +23,8 @@ impl<
     R: Root + 'root,
     B: Borrow<SimulationAround> + Clone,
     C: Borrow<SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>> + Clone,
-    H: Borrow<HashMap<u16, InstrSeqId>> + Clone,
-    I: Borrow<HashMap<u64, BlockBreakTarget>> + Clone,
+    H: Borrow<FnvHashMap<u16, LoopInfo>> + Clone,
+    I: Borrow<FnvHashMap<u64, BlockBreakTarget>> + Clone,
 > WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, H, I>
 {
     pub fn emit_bb(

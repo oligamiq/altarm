@@ -513,11 +513,49 @@ impl<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, R: Root, B: Borrow<Simulati
     }
 
     // After using the i64 from the stack in the calculation, the same i64 is pushed back onto the stack.
-    pub fn tee_use(&mut self, f: impl FnOnce(&mut Self)) -> &mut Self {
+    pub fn tee_use<'s, F>(&'s mut self, f: F) -> &'s mut Self
+    where
+        for<'u, 'a2, 'b2, 'brand2, 'root_brand2, 'root2, 'c2, 'token2> F: FnOnce(
+            &'u mut SimulationCtxWithToken<
+                'a2,
+                'b2,
+                'brand2,
+                'root_brand2,
+                'root2,
+                'c2,
+                'token2,
+                R,
+                B,
+            >,
+        ),
+    {
         let id = self.inner().scratch_i64_inner()[1];
         self.builder_mut().local_tee(id);
         f(self);
         self.builder_mut().local_get(id);
+        self
+    }
+
+    // スタックの最初のi64の値を消費し、渡された引数に含まれているかをi32で返す。
+    pub fn contains_i64<T>(&mut self, values: &[T]) -> &mut Self
+    where
+        T: TryInto<i64> + Copy,
+        <T as TryInto<i64>>::Error: std::fmt::Debug,
+    {
+        let id = self.inner().scratch_i64_inner()[2];
+        self.builder_mut()
+            .local_tee(id)
+            .const_(walrus::ir::Value::I64(values[0].try_into().unwrap()))
+            .binop(walrus::ir::BinaryOp::I64Eq)
+            .binop(walrus::ir::BinaryOp::I32Or);
+        for &v in values.iter().skip(1) {
+            self.builder_mut().local_get(id);
+            self.builder_mut()
+                .const_(walrus::ir::Value::I64(v.try_into().unwrap()));
+            self.builder_mut()
+                .binop(walrus::ir::BinaryOp::I64Eq)
+                .binop(walrus::ir::BinaryOp::I32Or);
+        }
         self
     }
 
