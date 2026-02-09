@@ -122,10 +122,10 @@ fn main() -> Result<()> {
         // LoopContinue: すでに loop 内にいるので br でループ
         // LoopBreak | MergedBranch: 抜けるためのbrの対象となる blockが外側に必要
         // MergedBranchIntoMulti | LoopContinueIntoMulti | LoopBreakIntoMulti: 対象の multiple block のすべてに飛ぶことが可能でなければならない。
-        let merged_branches = shape.collect_branches(|branch| {
+        let merged_branches = shape.collect_branches(|branch: &BranchMode| {
             matches!(branch, BranchMode::MergedBranch | BranchMode::LoopBreak(_))
         });
-        let multi_targets = shape.collect_branches(|branch| {
+        let multi_targets = shape.collect_branches(|branch: &BranchMode| {
             matches!(
                 branch,
                 BranchMode::MergedBranchIntoMulti

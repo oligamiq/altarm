@@ -259,13 +259,11 @@ impl<
     }
 
     pub fn merged_branches(&self) -> &[u64] {
-        self.ctx()
-            .merged_branches()
+        self.ctx().merged_branches()
     }
 
     pub fn into_multi_branches(&self) -> &[u64] {
-        self.ctx()
-            .into_multi_branches()
+        self.ctx().into_multi_branches()
     }
 
     /// Emits Wasm code corresponding to the given structured control flow graph shape.

@@ -1,6 +1,9 @@
 use std::{borrow::Borrow, collections::HashMap};
 
-use crate::{wasm_emitter::{cpu_utils::Root, get_label::GetLabel}, with_builder_macro};
+use crate::{
+    wasm_emitter::{cpu_utils::Root, get_label::GetLabel},
+    with_builder_macro,
+};
 use ghost_cell::GhostToken;
 use relooper::*;
 use walrus::ir::*;

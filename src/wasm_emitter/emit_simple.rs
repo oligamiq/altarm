@@ -49,24 +49,28 @@ impl<
         block: &SimpleBlock<u64>,
     ) {
         if let Some(next) = &block.next {
-            self.pass(token).block(None, |builder| {
-                let block_id = builder.id();
-                let mut new_block_map = self.block_map().clone();
+            let label = next.get_label();
+            if self.merged_branches().contains(&label) {
                 let next_label = next.get_label();
-                println!(
-                    "emit_simple: Registering block label 0x{:x} to Walrus block ID {:?}",
-                    next_label, block_id
-                );
-                new_block_map.insert(next_label, block_id);
-                with_builder_macro!(self, builder, |emitter, token, root_token| {
-                    emitter
-                        .with_block_map(&new_block_map)
-                        .emit_simple_inner(token, root_token, block);
+                self.pass(token).block(None, |builder| {
+                    let block_id = builder.id();
+                    let mut new_block_map = self.block_map().clone();
+                    println!(
+                        "emit_simple: Registering block label 0x{:x} to Walrus block ID {:?}",
+                        next_label, block_id
+                    );
+                    new_block_map.insert(next_label, block_id);
+                    with_builder_macro!(self, builder, |emitter, token, root_token| {
+                        emitter
+                            .with_block_map(&new_block_map)
+                            .emit_simple_inner(token, root_token, block);
+                    });
                 });
-            });
-        } else {
-            self.emit_simple_inner(token, root_token, block);
+
+                return;
+            }
         }
+        self.emit_simple_inner(token, root_token, block);
     }
 
     fn emit_simple_inner(
