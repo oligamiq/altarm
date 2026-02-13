@@ -52,47 +52,40 @@ impl<
         block: &SimpleBlock<u64>,
     ) {
         if let Some(next) = &block.next {
-            let label = next.get_labels();
-            println!("emit_simple: SimpleBlock has next with labels: {:?}", label);
+            let labels = next.get_labels();
+            println!("emit_simple: SimpleBlock has next with labels: {:?}", labels);
             let branches = block.collect_my_branches();
             println!(
                 "emit_simple: Collected branches from SimpleBlock: {:?}",
                 branches
             );
             let is_merged_branch = branches.iter().any(|(target, mode)| {
-                matches!(mode, BranchMode::MergedBranch) && label.contains(target)
+                matches!(mode, BranchMode::MergedBranch) && labels.contains(target)
             });
             if is_merged_branch {
-                assert!(label.len() == 1);
+                assert!(labels.len() == 1);
             }
             let is_merged_into_multi = branches.iter().any(|(target, mode)| {
-                matches!(mode, BranchMode::MergedBranchIntoMulti) && label.contains(target)
+                matches!(mode, BranchMode::MergedBranchIntoMulti) && labels.contains(target)
             });
             if is_merged_branch || is_merged_into_multi {
                 assert!(!(is_merged_branch && is_merged_into_multi));
-                let next_label = label
+                let next_label = labels
                     .iter()
                     .min()
                     .copied()
                     .expect("Next block must have at least one label");
 
-                // どのブランチに移動するかを表す引数を返す必要がある。
-                let ty = if is_merged_into_multi {
-                    Some(walrus::ValType::I64)
-                } else {
-                    None
-                };
-
-                self.pass(token).block(ty, |builder| {
+                self.pass(token).block(None, |builder| {
                     let block_id = builder.id();
                     let mut new_block_map = self.block_map().clone();
 
                     if is_merged_branch {
-                        assert!(label.len() == 1);
+                        assert!(labels.len() == 1);
                         new_block_map.insert(next_label, BlockBreakTarget::BlockBreak(block_id));
                     } else {
                         assert!(is_merged_into_multi);
-                        for lbl in label {
+                        for lbl in labels {
                             new_block_map.insert(lbl, BlockBreakTarget::MergedBreak(block_id));
                         }
                     }
@@ -101,21 +94,16 @@ impl<
                         emitter
                             .with_block_map(&new_block_map)
                             .emit_simple_inner(token, root_token, block);
-                        if is_merged_into_multi {
-                            emitter.pass(token).i64_const(next_label as i64);
-                        }
                     });
                 });
 
                 self.emit_recursive(token, root_token, next, None, None, is_merged_into_multi);
-
-                return;
+            } else {
+                self.emit_simple_inner(token, root_token, block);
+                self.emit_recursive(token, root_token, next, None, None, false);
             }
-        }
-        self.emit_simple_inner(token, root_token, block);
-
-        if let Some(next) = &block.next {
-            self.emit_recursive(token, root_token, next, None, None, false);
+        } else {
+            self.emit_simple_inner(token, root_token, block);
         }
     }
 
@@ -125,20 +113,6 @@ impl<
         root_token: &mut GhostToken<'root_brand>,
         block: &SimpleBlock<u64>,
     ) {
-        // // println!("Emitting simple block at label: {:?}", block.label);
-        // // // println!("Emitting simple block at label: {:?}", block);
-        // // if let Some(bb) = self.cfg.blocks.get(&block.label) {
-        // //     let pc = self.emit_bb(token, root_token, block.label, bb);
-
-        // //     if let Some(term) = &bb.terminator {
-        // //         self.emit_terminator(token, root_token, pc, term, &block.branches);
-        // //     }
-        // // }
-
-        // // if let Some(next) = &block.next {
-        // //     self.emit_recursive(token, root_token, next);
-        // // }
-
         if let Some(shape) = &block.immediate {
             match &**shape {
                 ShapedBlock::Loop(loop_block) => {
@@ -205,12 +179,5 @@ impl<
                 self.emit_terminator(token, root_token, pc, term, &block.branches);
             }
         }
-
-        // let bb = self.cfg.blocks.get(&block.label).expect("Block must exist");
-        // let pc = block.label + bb.instructions.len() as u64 * 4;
-        // if let Some(term) = &bb.terminator {
-        //     self.emit_terminator(token, root_token, pc, term, &block.branches);
-        // }
-        // // println!("Finished emitting simple block at label: {}", block.label);
     }
 }

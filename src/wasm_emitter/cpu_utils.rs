@@ -64,6 +64,9 @@ pub struct SimulationAround {
     /// Used when preparing functions on the simulation side
     #[getset(get = "pub")]
     scratch_i64: [LocalId; 10],
+    /// Branch ID storage for control flow management
+    #[getset(get_copy = "pub")]
+    branch_id: GlobalId,
     /// Scratch i64 locals for temporary calculations
     #[getset(get = "pub")]
     scratch_i64_inner: [LocalId; 10],
@@ -707,6 +710,20 @@ impl<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, R: Root, B: Borrow<Simulati
         );
         self
     }
+
+    pub fn set_branch_id(&mut self, branch_id: u64) -> &mut Self {
+        let id = self.inner().branch_id();
+        self.builder_mut()
+            .i64_const(branch_id as i64)
+            .global_set(id);
+        self
+    }
+
+    pub fn get_branch_id(&mut self) -> &mut Self {
+        let id = self.inner().branch_id();
+        self.builder_mut().global_get(id);
+        self
+    }
 }
 
 impl<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, R: Root, B: Borrow<SimulationAround> + Clone>
@@ -726,6 +743,7 @@ impl<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, R: Root, B: Borrow<Simulati
         self.builder_mut()
     }
 }
+
 pub enum SimulationCtxWithTokenWithRootToken<
     'a,
     'b,
@@ -891,6 +909,12 @@ impl SimulationAround {
             InitExpr::Value(ir::Value::I64(memory_manager.abi_stack_base() as i64)),
         );
 
+        let branch_id = module.globals.add_local(
+            ValType::I64,
+            true,
+            InitExpr::Value(ir::Value::I64(0)),
+        );
+
         let abi_locals: [LocalId; 2] = std::array::from_fn(|_| module.locals.add(ValType::I64));
 
         let mut memory_manager = memory_manager.with(abi_sp, abi_locals);
@@ -945,6 +969,7 @@ impl SimulationAround {
         Ok(Self {
             cpu,
             memory_id,
+            branch_id,
             dispatch_id: dispatch_builder_id,
             scratch_i64,
             scratch_i64_inner,

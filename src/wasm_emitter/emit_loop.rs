@@ -47,9 +47,6 @@ impl<
         instrs: Option<(u64, &[Instruction])>,
         is_merged_into_multi: bool,
     ) {
-        // todo!();
-        // ループにスタックは渡せないので書き直し
-
         println!("Emitting loop block with ID: {}", loop_block.loop_id);
 
         if let Some(instrs) = instrs {
@@ -87,12 +84,6 @@ impl<
         );
 
         if is_loop_break || is_loop_break_into_multi {
-            let block_ty = if is_loop_break_into_multi {
-                Some(walrus::ValType::I64)
-            } else {
-                None
-            };
-
             let next = loop_block
                 .next
                 .as_ref()
@@ -100,7 +91,7 @@ impl<
             let next_addr = next.get_label();
 
             // Wasmのループを抜け出す方法はない。よって、ブロックで包んで、そのブロックを抜ける形でループを抜ける。
-            self.pass(token).block(block_ty, |block_builder| {
+            self.pass(token).block(None, |block_builder| {
                 let block_id = block_builder.id();
                 with_builder_macro!(self, block_builder, |emitter, token, root_token| {
                     emitter.emit_loop_inner(
@@ -177,7 +168,7 @@ impl<
             None
         };
 
-        self.pass(token).loop_(loop_ty, |loop_builder| {
+        self.pass(token).loop_(None, |loop_builder| {
             let loop_id = loop_builder.id();
             let mut new_loop_map = self.loop_map().clone();
             // Walrus `loop_` creates a block that you can `br` to (which acts as continue).
