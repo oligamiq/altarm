@@ -141,8 +141,8 @@ impl<
                             // }
 
                             // self.pass(token)
-                                // .i64_const(true_l as i64)
-                                // .binop(walrus::ir::BinaryOp::I64Eq);
+                            // .i64_const(true_l as i64)
+                            // .binop(walrus::ir::BinaryOp::I64Eq);
 
                             self.emit_condition_code_eval(token, *cond);
 

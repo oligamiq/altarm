@@ -117,7 +117,8 @@ impl<
                         taken_addr,
                         fallthrough_addr,
                         |emitter, token, _| {
-                            emitter.pass(token)
+                            emitter
+                                .pass(token)
                                 .reg_with_zero(reg)
                                 .i64_const(0)
                                 .binop(walrus::ir::BinaryOp::I64Eq); // Result is i32 (1 if zero)
@@ -148,7 +149,8 @@ impl<
                         taken_addr,
                         fallthrough_addr,
                         |emitter, token, _| {
-                            emitter.pass(token)
+                            emitter
+                                .pass(token)
                                 .reg_with_zero(reg)
                                 .i64_const(0)
                                 .binop(walrus::ir::BinaryOp::I64Ne); // Result is i32 (1 if not zero)
@@ -186,7 +188,8 @@ impl<
                         taken_addr,
                         fallthrough_addr,
                         |emitter, token, _| {
-                            emitter.pass(token)
+                            emitter
+                                .pass(token)
                                 .reg_with_zero(reg)
                                 .i64_const(1 << bit)
                                 .binop(walrus::ir::BinaryOp::I64And)
@@ -226,7 +229,8 @@ impl<
                         taken_addr,
                         fallthrough_addr,
                         |emitter, token, _| {
-                            emitter.pass(token)
+                            emitter
+                                .pass(token)
                                 .reg_with_zero(reg)
                                 .i64_const(1 << bit)
                                 .binop(walrus::ir::BinaryOp::I64And)

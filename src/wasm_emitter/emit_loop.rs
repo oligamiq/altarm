@@ -93,7 +93,10 @@ impl<
                 None
             };
 
-            let next = loop_block.next.as_ref().expect("Loop block with break must have a next block to break to");
+            let next = loop_block
+                .next
+                .as_ref()
+                .expect("Loop block with break must have a next block to break to");
             let next_addr = next.get_label();
 
             // Wasmのループを抜け出す方法はない。よって、ブロックで包んで、そのブロックを抜ける形でループを抜ける。
@@ -223,13 +226,11 @@ impl<
 
                 if is_loop_break_into_multi {
                     emitter.pass(token).i64_const(
-                        next_addr
-                            .expect("Next address must be provided when returning from loop")
+                        next_addr.expect("Next address must be provided when returning from loop")
                             as i64,
                     );
                 }
             });
-
         });
     }
 
