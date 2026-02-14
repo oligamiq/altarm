@@ -441,6 +441,88 @@ impl<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, R: Root, B: Borrow<Simulati
         self
     }
 
+    // A helper for handling register shifts and extensions
+    fn emit_shift_or_extend(&mut self, style: ShiftStyle, shift: u8) {
+        match style {
+            ShiftStyle::LSL => {
+                if shift > 0 {
+                    self.builder_mut().i64_const(shift as i64);
+                    self.builder_mut().binop(walrus::ir::BinaryOp::I64Shl);
+                }
+            }
+            ShiftStyle::LSR => {
+                if shift > 0 {
+                    self.builder_mut().i64_const(shift as i64);
+                    self.builder_mut().binop(walrus::ir::BinaryOp::I64ShrU);
+                }
+            }
+            ShiftStyle::ASR => {
+                if shift > 0 {
+                    self.builder_mut().i64_const(shift as i64);
+                    self.builder_mut().binop(walrus::ir::BinaryOp::I64ShrS);
+                }
+            }
+            ShiftStyle::ROR => {
+                if shift > 0 {
+                    self.builder_mut().i64_const(shift as i64);
+                    self.builder_mut().binop(walrus::ir::BinaryOp::I64Rotr);
+                }
+            }
+            ShiftStyle::UXTB => {
+                // Unsigned Extend Byte: AND 0xFF
+                self.builder_mut().i64_const(0xFF);
+                self.builder_mut().binop(walrus::ir::BinaryOp::I64And);
+                if shift > 0 {
+                    self.builder_mut().i64_const(shift as i64);
+                    self.builder_mut().binop(walrus::ir::BinaryOp::I64Shl);
+                }
+            }
+            ShiftStyle::UXTH => {
+                // Unsigned Extend Halfword: AND 0xFFFF
+                self.builder_mut().i64_const(0xFFFF);
+                self.builder_mut().binop(walrus::ir::BinaryOp::I64And);
+                if shift > 0 {
+                    self.builder_mut().i64_const(shift as i64);
+                    self.builder_mut().binop(walrus::ir::BinaryOp::I64Shl);
+                }
+            }
+            ShiftStyle::UXTW => {
+                // Unsigned Extend Word: AND 0xFFFFFFFF
+                self.builder_mut().i64_const(0xFFFFFFFF);
+                self.builder_mut().binop(walrus::ir::BinaryOp::I64And);
+                if shift > 0 {
+                    self.builder_mut().i64_const(shift as i64);
+                    self.builder_mut().binop(walrus::ir::BinaryOp::I64Shl);
+                }
+            }
+            ShiftStyle::SXTB => {
+                // Signed Extend Byte: (x << 56) >> 56
+                self.emit_signed_extend(56, shift);
+            }
+            ShiftStyle::SXTH => {
+                // Signed Extend Halfword: (x << 48) >> 48
+                self.emit_signed_extend(48, shift);
+            }
+            ShiftStyle::SXTW => {
+                // Signed Extend Word: (x << 32) >> 32
+                self.emit_signed_extend(32, shift);
+            }
+            _ => panic!("Unsupported shift style in RegOperand: {:?}", style),
+        }
+    }
+
+    // Helper for signed extension logic
+    fn emit_signed_extend(&mut self, bit_shift: i64, user_shift: u8) {
+        self.builder_mut().i64_const(bit_shift);
+        self.builder_mut().binop(walrus::ir::BinaryOp::I64Shl);
+        self.builder_mut().i64_const(bit_shift);
+        self.builder_mut().binop(walrus::ir::BinaryOp::I64ShrS);
+        if user_shift > 0 {
+            self.builder_mut().i64_const(user_shift as i64);
+            self.builder_mut().binop(walrus::ir::BinaryOp::I64Shl);
+        }
+    }
+
     pub fn reg_operand<'exist>(&mut self, op: impl Into<RegOperand<'exist>>) -> &mut Self {
         match op.into().0 {
             Operand::Register(_, idx) => {
@@ -451,24 +533,7 @@ impl<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, R: Root, B: Borrow<Simulati
             }
             Operand::RegShift(style, shift, _, idx) => {
                 self.reg_with_zero(*idx as usize);
-                if *shift > 0 {
-                    self.builder_mut().i64_const(*shift as i64);
-                    match style {
-                        ShiftStyle::LSL => {
-                            self.builder_mut().binop(walrus::ir::BinaryOp::I64Shl);
-                        }
-                        ShiftStyle::LSR => {
-                            self.builder_mut().binop(walrus::ir::BinaryOp::I64ShrU);
-                        }
-                        ShiftStyle::ASR => {
-                            self.builder_mut().binop(walrus::ir::BinaryOp::I64ShrS);
-                        }
-                        ShiftStyle::ROR => {
-                            self.builder_mut().binop(walrus::ir::BinaryOp::I64Rotr);
-                        }
-                        _ => panic!("Unsupported shift style in RegOperand"),
-                    }
-                }
+                self.emit_shift_or_extend(*style, *shift);
             }
             _ => panic!("Expected register operand"),
         }
@@ -712,6 +777,92 @@ impl<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, R: Root, B: Borrow<Simulati
             mem_id,
             LoadKind::I32 { atomic: false },
             MemArg { align: 0, offset },
+        );
+        self
+    }
+
+    pub fn load_mem_i32_8_u(&mut self) -> &mut Self {
+        let mem_id = self.mem_id();
+        self.builder_mut().load(
+            mem_id,
+            LoadKind::I32_8 {
+                kind: walrus::ir::ExtendedLoad::ZeroExtend,
+            },
+            MemArg {
+                align: 0,
+                offset: 0,
+            },
+        );
+        self
+    }
+
+    pub fn load_mem_i32_8_s(&mut self) -> &mut Self {
+        let mem_id = self.mem_id();
+        self.builder_mut().load(
+            mem_id,
+            LoadKind::I32_8 {
+                kind: walrus::ir::ExtendedLoad::SignExtend,
+            },
+            MemArg {
+                align: 0,
+                offset: 0,
+            },
+        );
+        self
+    }
+
+    pub fn load_mem_i32_16_u(&mut self) -> &mut Self {
+        let mem_id = self.mem_id();
+        self.builder_mut().load(
+            mem_id,
+            LoadKind::I32_16 {
+                kind: walrus::ir::ExtendedLoad::ZeroExtend,
+            },
+            MemArg {
+                align: 0,
+                offset: 0,
+            },
+        );
+        self
+    }
+
+    pub fn load_mem_i32_16_s(&mut self) -> &mut Self {
+        let mem_id = self.mem_id();
+        self.builder_mut().load(
+            mem_id,
+            LoadKind::I32_16 {
+                kind: walrus::ir::ExtendedLoad::SignExtend,
+            },
+            MemArg {
+                align: 0,
+                offset: 0,
+            },
+        );
+        self
+    }
+
+    pub fn store_mem_i32_8(&mut self) -> &mut Self {
+        let mem_id = self.mem_id();
+        self.builder_mut().store(
+            mem_id,
+            StoreKind::I32_8 { atomic: false },
+            MemArg {
+                align: 0,
+                offset: 0,
+            },
+        );
+        self
+    }
+
+    pub fn store_mem_i32_16(&mut self) -> &mut Self {
+        let mem_id = self.mem_id();
+        self.builder_mut().store(
+            mem_id,
+            StoreKind::I32_16 { atomic: false },
+            MemArg {
+                align: 0,
+                offset: 0,
+            },
         );
         self
     }

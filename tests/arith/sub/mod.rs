@@ -32,10 +32,10 @@ const SUB_REG_TEMPLATE: &str = r#"
 const std = @import("std");
 
 pub export fn _start() void {
-    const x: {type} = 42;
-    const y: {type} = 1;
-    const x_ptr: *const volatile {type} = &x;
-    const y_ptr: *const volatile {type} = &y;
+    var x: {type} = 42;
+    var y: {type} = 1;
+    const x_ptr: *volatile {type} = &x;
+    const y_ptr: *volatile {type} = &y;
 
     const z = x_ptr.* -% y_ptr.*;
 
@@ -55,8 +55,8 @@ const SUB_IMM_SMALL_TEMPLATE: &str = r#"
 const std = @import("std");
 
 pub export fn _start() void {
-    const x: {type} = 42;
-    const x_ptr: *const volatile {type} = &x;
+    var x: {type} = 42;
+    const x_ptr: *volatile {type} = &x;
 
     const z = x_ptr.* -% 1;
 
@@ -76,8 +76,8 @@ const SUB_ZERO_LHS_TEMPLATE: &str = r#"
 const std = @import("std");
 
 pub export fn _start() void {
-    const y: {type} = 42;
-    const y_ptr: *const volatile {type} = &y;
+    var y: {type} = 42;
+    const y_ptr: *volatile {type} = &y;
 
     const z = 0 -% y_ptr.*;
 
@@ -99,8 +99,8 @@ const SUB_ZERO_RHS_TEMPLATE: &str = r#"
 const std = @import("std");
 
 pub export fn _start() void {
-    const x: {type} = 42;
-    const x_ptr: *const volatile {type} = &x;
+    var x: {type} = 42;
+    const x_ptr: *volatile {type} = &x;
 
     const z = x_ptr.* -% 0;
 
@@ -120,8 +120,8 @@ const SUB_UNDERFLOW_TEMPLATE: &str = r#"
 const std = @import("std");
 
 pub export fn _start() void {
-    const x: {type} = std.math.minInt({type});
-    const x_ptr: *const volatile {type} = &x;
+    var x: {type} = std.math.minInt({type});
+    const x_ptr: *volatile {type} = &x;
 
     const z = x_ptr.* -% 1;
 
@@ -143,10 +143,10 @@ const SUB_SHIFT_REG_TEMPLATE: &str = r#"
 const std = @import("std");
 
 pub export fn _start() void {
-    const x: {type} = 100;
-    const y: {type} = 2;
-    const x_ptr: *const volatile {type} = &x;
-    const y_ptr: *const volatile {type} = &y;
+    var x: {type} = 100;
+    var y: {type} = 2;
+    const x_ptr: *volatile {type} = &x;
+    const y_ptr: *volatile {type} = &y;
 
     const shift: u6 = {shift};
 
@@ -181,8 +181,8 @@ const SUB_IMM_SHIFT_TEMPLATE: &str = r#"
 const std = @import("std");
 
 pub export fn _start() void {
-    const x: {type} = 10;
-    const x_ptr: *const volatile {type} = &x;
+    var x: {type} = 10;
+    const x_ptr: *volatile {type} = &x;
 
     const x_u: u64 = if (@bitSizeOf({type}) == 64) @bitCast(x_ptr.*) else @as(u64, @as(std.meta.Int(.unsigned, @bitSizeOf({type})), @bitCast(x_ptr.*)));
     const res_wide: u64 = x_u -% (1 << 12);

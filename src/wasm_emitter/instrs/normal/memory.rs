@@ -580,4 +580,287 @@ impl OpcodeContext {
         // Write to destination register
         ctx.pass(token).reg_operand_set(&inst.operands[0]);
     }
+
+    pub fn emit_strb<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        let src_reg = &inst.operands[0];
+        let mem_operand = &inst.operands[1];
+
+        self.emit_store_mem_op(ctx, token, src_reg, mem_operand, 1);
+    }
+
+    pub fn emit_ldrb<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        let dest = &inst.operands[0];
+        let mem_operand = &inst.operands[1];
+
+        self.emit_load_mem_op(ctx, token, dest, mem_operand, 1, false);
+    }
+
+    pub fn emit_strh<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        let src_reg = &inst.operands[0];
+        let mem_operand = &inst.operands[1];
+
+        self.emit_store_mem_op(ctx, token, src_reg, mem_operand, 2);
+    }
+
+    pub fn emit_ldrh<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        let dest = &inst.operands[0];
+        let mem_operand = &inst.operands[1];
+
+        self.emit_load_mem_op(ctx, token, dest, mem_operand, 2, false);
+    }
+
+    // Helper to consolidate Store logic
+    fn emit_store_mem_op<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        src_reg: &Operand,
+        mem_operand: &Operand,
+        size_bytes: usize,
+    ) {
+        match mem_operand {
+            Operand::RegPreIndex(base, offset, write_back) => {
+                let base_idx = *base as usize;
+                let offset = *offset as i64;
+
+                ctx.pass(token).reg_with_sp(base_idx);
+                if offset != 0 {
+                    ctx.pass(token).i64_const(offset);
+                    ctx.pass(token).binop(BinaryOp::I64Add);
+                }
+
+                if *write_back {
+                    ctx.pass(token).twice();
+                    ctx.pass(token).reg_with_sp_set(base_idx);
+                }
+
+                ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
+                ctx.pass(token).reg_operand(src_reg);
+                ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
+
+                match size_bytes {
+                    1 => {
+                        ctx.pass(token).store_mem_i32_8();
+                    }
+                    2 => {
+                        ctx.pass(token).store_mem_i32_16();
+                    }
+                    4 => {
+                        ctx.pass(token).store_mem_i32();
+                    }
+                    8 => {
+                        ctx.pass(token).store_mem();
+                    }
+                    _ => panic!("Unsupported store size: {}", size_bytes),
+                }
+            }
+            Operand::RegPostIndex(base, offset) => {
+                let base_idx = *base as usize;
+                let offset = *offset as i64;
+
+                ctx.pass(token).reg_with_sp(base_idx);
+                ctx.pass(token).twice();
+
+                ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
+                ctx.pass(token).reg_operand(src_reg);
+                ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
+
+                match size_bytes {
+                    1 => {
+                        ctx.pass(token).store_mem_i32_8();
+                    }
+                    2 => {
+                        ctx.pass(token).store_mem_i32_16();
+                    }
+                    4 => {
+                        ctx.pass(token).store_mem_i32();
+                    }
+                    8 => {
+                        ctx.pass(token).store_mem();
+                    }
+                    _ => panic!("Unsupported store size: {}", size_bytes),
+                }
+
+                ctx.pass(token).i64_const(offset);
+                ctx.pass(token).binop(BinaryOp::I64Add);
+                ctx.pass(token).reg_with_sp_set(base_idx);
+            }
+            _ => panic!("Unsupported store operand: {:?}", mem_operand),
+        }
+    }
+
+    // Helper to consolidate Load logic
+    fn emit_load_mem_op<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        dest: &Operand,
+        mem_operand: &Operand,
+        size_bytes: usize,
+        signed: bool,
+    ) {
+        match mem_operand {
+            Operand::RegPreIndex(base, offset, write_back) => {
+                let base_idx = *base as usize;
+                let offset = *offset as i64;
+
+                ctx.pass(token).reg_with_sp(base_idx);
+                if offset != 0 {
+                    ctx.pass(token).i64_const(offset);
+                    ctx.pass(token).binop(BinaryOp::I64Add);
+                }
+
+                if *write_back {
+                    ctx.pass(token).twice();
+                    ctx.pass(token).reg_with_sp_set(base_idx);
+                }
+
+                ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
+
+                match (size_bytes, signed) {
+                    (1, false) => {
+                        ctx.pass(token).load_mem_i32_8_u();
+                    }
+                    (1, true) => {
+                        ctx.pass(token).load_mem_i32_8_s();
+                    }
+                    (2, false) => {
+                        ctx.pass(token).load_mem_i32_16_u();
+                    }
+                    (2, true) => {
+                        ctx.pass(token).load_mem_i32_16_s();
+                    }
+                    (4, _) => {
+                        ctx.pass(token).load_mem_i32();
+                    }
+                    (8, _) => {
+                        ctx.pass(token).load_mem();
+                    }
+                    _ => panic!("Unsupported load size: {}", size_bytes),
+                }
+
+                if size_bytes < 8 {
+                    if signed {
+                        ctx.pass(token).unop(walrus::ir::UnaryOp::I64ExtendSI32);
+                    } else {
+                        ctx.pass(token).unop(walrus::ir::UnaryOp::I64ExtendUI32);
+                    }
+                }
+                ctx.pass(token).reg_operand_set(dest);
+            }
+            Operand::RegPostIndex(base, offset) => {
+                let base_idx = *base as usize;
+                let offset = *offset as i64;
+
+                ctx.pass(token).reg_with_sp(base_idx);
+                ctx.pass(token).twice();
+
+                ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
+
+                match (size_bytes, signed) {
+                    (1, false) => {
+                        ctx.pass(token).load_mem_i32_8_u();
+                    }
+                    (1, true) => {
+                        ctx.pass(token).load_mem_i32_8_s();
+                    }
+                    (2, false) => {
+                        ctx.pass(token).load_mem_i32_16_u();
+                    }
+                    (2, true) => {
+                        ctx.pass(token).load_mem_i32_16_s();
+                    }
+                    (4, _) => {
+                        ctx.pass(token).load_mem_i32();
+                    }
+                    (8, _) => {
+                        ctx.pass(token).load_mem();
+                    }
+                    _ => panic!("Unsupported load size: {}", size_bytes),
+                }
+
+                if size_bytes < 8 {
+                    if signed {
+                        ctx.pass(token).unop(walrus::ir::UnaryOp::I64ExtendSI32);
+                    } else {
+                        ctx.pass(token).unop(walrus::ir::UnaryOp::I64ExtendUI32);
+                    }
+                }
+                ctx.pass(token).reg_operand_set(dest);
+
+                ctx.pass(token).i64_const(offset);
+                ctx.pass(token).binop(BinaryOp::I64Add);
+                ctx.pass(token).reg_with_sp_set(base_idx);
+            }
+            _ => panic!("Unsupported load operand: {:?}", mem_operand),
+        }
+    }
 }

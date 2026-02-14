@@ -269,7 +269,11 @@ impl<
                     } else {
                         // おそらく、そのまま次の命令に続く（fallthrough）と思われる。
 
-                        assert!(offset == 4, "Unexpected BL offset that is not a simple fallthrough: {}", offset);
+                        assert!(
+                            offset == 4,
+                            "Unexpected BL offset that is not a simple fallthrough: {}",
+                            offset
+                        );
                     }
                 }
             }

@@ -171,4 +171,135 @@ impl OpcodeContext {
             _ => panic!("Expected register operand for MOVI dest: {:?}", dest),
         }
     }
+
+    pub fn emit_sbfm<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        let dest = &inst.operands[0];
+        let src = &inst.operands[1];
+        let immr = match inst.operands[2] {
+            Operand::Immediate(val) => val as u32,
+            _ => panic!("SBFM expected immediate immr"),
+        };
+        let imms = match inst.operands[3] {
+            Operand::Immediate(val) => val as u32,
+            _ => panic!("SBFM expected immediate imms"),
+        };
+
+        let is_64bit = match dest {
+            Operand::Register(SizeCode::X, _) | Operand::RegisterOrSP(SizeCode::X, _) => true,
+            _ => false,
+        };
+
+        ctx.pass(token).reg_operand(src);
+
+        if is_64bit {
+            // ROR
+            if immr != 0 {
+                ctx.pass(token).i64_const(immr as i64);
+                ctx.pass(token).binop(BinaryOp::I64Rotr);
+            }
+            // Sign extend bits 0..imms
+            let shift = 63 - imms;
+            ctx.pass(token).i64_const(shift as i64);
+            ctx.pass(token).binop(BinaryOp::I64Shl);
+            ctx.pass(token).i64_const(shift as i64);
+            ctx.pass(token).binop(BinaryOp::I64ShrS);
+        } else {
+            ctx.pass(token).unop(UnaryOp::I32WrapI64);
+            // ROR
+            if immr != 0 {
+                ctx.pass(token).i32_const(immr as i32);
+                ctx.pass(token).binop(BinaryOp::I32Rotr);
+            }
+            // Sign extend bits 0..imms
+            let shift = 31 - imms;
+            ctx.pass(token).i32_const(shift as i32);
+            ctx.pass(token).binop(BinaryOp::I32Shl);
+            ctx.pass(token).i32_const(shift as i32);
+            ctx.pass(token).binop(BinaryOp::I32ShrS);
+
+            // Extend back to I64 (dest is register)
+            ctx.pass(token).unop(UnaryOp::I64ExtendUI32);
+        }
+
+        ctx.pass(token).reg_operand_set(dest);
+    }
+
+    pub fn emit_ubfm<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        let dest = &inst.operands[0];
+        let src = &inst.operands[1];
+        let immr = match inst.operands[2] {
+            Operand::Immediate(val) => val as u32,
+            _ => panic!("UBFM expected immediate immr"),
+        };
+        let imms = match inst.operands[3] {
+            Operand::Immediate(val) => val as u32,
+            _ => panic!("UBFM expected immediate imms"),
+        };
+
+        let is_64bit = match dest {
+            Operand::Register(SizeCode::X, _) | Operand::RegisterOrSP(SizeCode::X, _) => true,
+            _ => false,
+        };
+
+        ctx.pass(token).reg_operand(src);
+
+        if is_64bit {
+            if immr != 0 {
+                ctx.pass(token).i64_const(immr as i64);
+                ctx.pass(token).binop(BinaryOp::I64Rotr);
+            }
+            // Mask bits 0..imms
+            // mask = (1 << (imms + 1)) - 1
+            // Handle overflow if imms=63
+            let mask = if imms == 63 {
+                !0u64
+            } else {
+                (1u64 << (imms + 1)) - 1
+            };
+            ctx.pass(token).i64_const(mask as i64);
+            ctx.pass(token).binop(BinaryOp::I64And);
+        } else {
+            ctx.pass(token).unop(UnaryOp::I32WrapI64);
+            if immr != 0 {
+                ctx.pass(token).i32_const(immr as i32);
+                ctx.pass(token).binop(BinaryOp::I32Rotr);
+            }
+            let mask = if imms == 31 {
+                !0u32
+            } else {
+                (1u32 << (imms + 1)) - 1
+            };
+            ctx.pass(token).i32_const(mask as i32);
+            ctx.pass(token).binop(BinaryOp::I32And);
+            ctx.pass(token).unop(UnaryOp::I64ExtendUI32);
+        }
+
+        ctx.pass(token).reg_operand_set(dest);
+    }
 }
