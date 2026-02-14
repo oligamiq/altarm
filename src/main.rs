@@ -151,7 +151,8 @@ fn main() -> Result<()> {
         // Finish function...
         let func_id = builder.finish(vec![], &mut module.funcs);
 
-        module.start = Some(func_id);
+        // module.start = Some(func_id);
+        module.exports.add("_start", func_id);
     }
 
     // 6. Emit Wasm File

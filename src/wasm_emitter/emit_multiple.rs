@@ -91,6 +91,53 @@ impl<
 
         if let Some(term) = term {
             match &term.opcode {
+                Opcode::CBZ => {
+                    self.emit_condition_code_eval(token, 0x1); // CBZ: Z == 0
+                    let handled_block = &handled[0];
+                    assert!(handled_block.labels.len() == 1, "emit_multiple: CBZ handled block should have exactly one label");
+                    let target_label = handled_block.labels[0];
+                    if is_merged_into_multi {
+                        if self.ctx().debug() {
+                            self.pass(token).block(None, |builder| {
+                                with_builder_macro!(
+                                    self,
+                                    builder,
+                                    |emitter, token, root_token| {
+                                        emitter
+                                            .pass(token)
+                                            .get_branch_id()
+                                            .contains_i64([target_label])
+                                            .if_else(
+                                                None,
+                                                |_| {},
+                                                |builder| {
+                                                    builder.unreachable();
+                                                },
+                                            );
+                                    }
+                                );
+                            });
+                        }
+                        self.pass(token)
+                            .get_branch_id()
+                            .i64_const(target_label as i64)
+                            .binop(walrus::ir::BinaryOp::I64Eq);
+
+                        self.pass(token).binop(walrus::ir::BinaryOp::I32Or);
+                    }
+
+                    self.pass(token).if_else(
+                        None,
+                        |seq_builder| {
+                            with_builder_macro!(self, seq_builder, |emitter, token, root_token| {
+                                emitter.emit_recursive(
+                                    token, root_token, &handled_block.inner, None, None, false,
+                                );
+                            });
+                        },
+                        |_| {},
+                    );
+                }
                 Opcode::B => {
                     unimplemented!(
                         "emit_multiple: Handling of MultipleBlock with term opcode {:?} is not yet implemented",
