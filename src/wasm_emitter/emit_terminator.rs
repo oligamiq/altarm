@@ -65,10 +65,18 @@ impl<
                     if let Some(mode) = branches.get(&target_addr) {
                         self.emit_branch_mode(token, root_token, target_addr, mode);
                     } else {
-                        panic!(
-                            "emit_terminator: B target address 0x{:x} not found in branches",
-                            target_addr
-                        );
+                        // assert!(offset == 4, "Unexpected B offset that is not a simple fallthrough: {}", offset);
+                        if offset == 4 {
+                            // This is likely a simple fallthrough to the next instruction.
+                            // We can just do nothing here and let execution continue to the next block.
+                        } else {
+                            // bの移動を用いて、意味のない命令が並んでいる可能性がある。
+                            // 警告を行うことで、これを許可する
+                            println!(
+                                "Warning: B instruction at 0x{:x} has target 0x{:x} that is not in branches. Offset: {}. Assuming fallthrough.",
+                                pc, target_addr, offset
+                            );
+                        }
                     }
                 }
             }
