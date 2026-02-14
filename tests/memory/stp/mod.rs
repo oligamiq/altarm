@@ -25,105 +25,126 @@ const TYPES: &[&str] = &["i64", "u64", "i32", "u32"];
 
 // Zig テンプレート全文をstatic文字列で定義 ====================
 const STP_REG_TEMPLATE: &str = r#"const std = @import("std");
+
 pub export fn _start() void {
     var memory: [64]u8 = [_]u8{0} ** 64;
     const ptr = &memory;
-    const x1: {type} = 0x1111222233334444;
-    const x2: {type} = 0x5555666677778888;
-    const addr = ptr[8..].ptr;
+    const SIZE = @sizeOf({type});
+    const base: usize = 8;
+    const x1: {type} = 17; // 型幅を超えない値
+    const x2: {type} = 34;
+    const addr = ptr[base..].ptr;
+
     asm volatile (
         "stp %[r1], %[r2], [%[addr]]"
         :
         : [r1] "r" (x1), [r2] "r" (x2), [addr] "r" (addr)
         : .{ .memory = true }
     );
-    var result: bool = true;
-    if (std.mem.readInt({type}, ptr[8..(8+@sizeOf({type}))], .little) != x1) result = false;
-    if (std.mem.readInt({type}, ptr[(8+@sizeOf({type}))..(8+2*@sizeOf({type}))], .little) != x2) result = false;
-    const exit_code: u64 = if (result) 42 else 1;
+
+    var ok: bool = true;
+    if (std.mem.readInt({type}, ptr[base..(base+SIZE)], .little) != x1) ok = false;
+    if (std.mem.readInt({type}, ptr[(base+SIZE)..(base+2*SIZE)], .little) != x2) ok = false;
+
+    const code: u64 = if (ok) 42 else 1;
     asm volatile (
-        "mov x8, #93\nmov x0, %[code]\nsvc #0"
+        "mov x0, %[code]\nmov x8, #93\nsvc #0"
         :
-        : [code] "r" (exit_code)
+        : [code] "r" (code)
         : .{ .memory = true }
     );
 }
 "#;
 
 const STP_ZERO_TEMPLATE: &str = r#"const std = @import("std");
+
 pub export fn _start() void {
     var memory: [64]u8 = [_]u8{0} ** 64;
     const ptr = &memory;
+    const SIZE = @sizeOf({type});
     const x1: {type} = 0;
     const x2: {type} = 0;
     const addr = ptr[16..].ptr;
+
     asm volatile (
         "stp xzr, xzr, [%[addr]]"
         :
         : [addr] "r" (addr)
         : .{ .memory = true }
     );
-    var result: bool = true;
-    if (std.mem.readInt({type}, ptr[16..(16+@sizeOf({type}))], .little) != x1) result = false;
-    if (std.mem.readInt({type}, ptr[(16+@sizeOf({type}))..(16+2*@sizeOf({type}))], .little) != x2) result = false;
-    const exit_code: u64 = if (result) 42 else 1;
+
+    var ok: bool = true;
+    if (std.mem.readInt({type}, ptr[16..(16+SIZE)], .little) != x1) ok = false;
+    if (std.mem.readInt({type}, ptr[(16+SIZE)..(16+2*SIZE)], .little) != x2) ok = false;
+
+    const code: u64 = if (ok) 42 else 1;
     asm volatile (
-        "mov x8, #93\nmov x0, %[code]\nsvc #0"
+        "mov x0, %[code]\nmov x8, #93\nsvc #0"
         :
-        : [code] "r" (exit_code)
+        : [code] "r" (code)
         : .{ .memory = true }
     );
 }
 "#;
 
 const STP_MAX_MIN_TEMPLATE: &str = r#"const std = @import("std");
+
 pub export fn _start() void {
     var memory: [64]u8 = [_]u8{0} ** 64;
     const ptr = &memory;
+    const SIZE = @sizeOf({type});
     const x1: {type} = std.math.maxInt({type});
     const x2: {type} = std.math.minInt({type});
     const addr = ptr[24..].ptr;
+
     asm volatile (
         "stp %[r1], %[r2], [%[addr]]"
         :
         : [r1] "r" (x1), [r2] "r" (x2), [addr] "r" (addr)
         : .{ .memory = true }
     );
-    var result: bool = true;
-    if (std.mem.readInt({type}, ptr[24..(24+@sizeOf({type}))], .little) != x1) result = false;
-    if (std.mem.readInt({type}, ptr[(24+@sizeOf({type}))..(24+2*@sizeOf({type}))], .little) != x2) result = false;
-    const exit_code: u64 = if (result) 42 else 1;
+
+    var ok: bool = true;
+    if (std.mem.readInt({type}, ptr[24..(24+SIZE)], .little) != x1) ok = false;
+    if (std.mem.readInt({type}, ptr[(24+SIZE)..(24+2*SIZE)], .little) != x2) ok = false;
+
+    const code: u64 = if (ok) 42 else 1;
     asm volatile (
-        "mov x8, #93\nmov x0, %[code]\nsvc #0"
+        "mov x0, %[code]\nmov x8, #93\nsvc #0"
         :
-        : [code] "r" (exit_code)
+        : [code] "r" (code)
         : .{ .memory = true }
     );
 }
 "#;
 
 const STP_OFFSET_TEMPLATE: &str = r#"const std = @import("std");
+
 pub export fn _start() void {
     var memory: [64]u8 = [_]u8{0} ** 64;
     const ptr = &memory;
-    const x1: {type} = 0x13579bdf02468ace;
-    const x2: {type} = 0xeeca6842fd9b7531;
+    const SIZE = @sizeOf({type});
+const x1: {type} = {x1};
+const x2: {type} = {x2};
     const addr = ptr[0..].ptr;
     const ofs: usize = {offset};
+
     asm volatile (
         "stp %[r1], %[r2], [%[addr], #{offset}]"
         :
         : [r1] "r" (x1), [r2] "r" (x2), [addr] "r" (addr)
         : .{ .memory = true }
     );
-    var result: bool = true;
-    if (std.mem.readInt({type}, ptr[ofs..(ofs+@sizeOf({type}))], .little) != x1) result = false;
-    if (std.mem.readInt({type}, ptr[(ofs+@sizeOf({type}))..(ofs+2*@sizeOf({type}))], .little) != x2) result = false;
-    const exit_code: u64 = if (result) 42 else 1;
+
+    var ok: bool = true;
+    if (std.mem.readInt({type}, ptr[ofs..(ofs+SIZE)], .little) != x1) ok = false;
+    if (std.mem.readInt({type}, ptr[(ofs+SIZE)..(ofs+2*SIZE)], .little) != x2) ok = false;
+
+    const code: u64 = if (ok) 42 else 1;
     asm volatile (
-        "mov x8, #93\nmov x0, %[code]\nsvc #0"
+        "mov x0, %[code]\nmov x8, #93\nsvc #0"
         :
-        : [code] "r" (exit_code)
+        : [code] "r" (code)
         : .{ .memory = true }
     );
 }
@@ -161,9 +182,21 @@ fn run_generated_test(
 
 #[test]
 fn test_stp_all() {
+    // 型ごとのstp_offsetは専用ファイルを直接IntTest!
     for t in TYPES {
-        for &(template, prefix, replacements) in STP_CASES {
-            run_generated_test(template, prefix, t, replacements);
+        if t == &"u64" {
+            IntTest!("stp_offset_u64.zig", "42", ["stp"]).run_test();
+        } else if t == &"i64" {
+            IntTest!("stp_offset_i64.zig", "42", ["stp"]).run_test();
+        } else if t == &"u32" {
+            IntTest!("stp_offset_u32.zig", "42", ["stp"]).run_test();
+        } else if t == &"i32" {
+            IntTest!("stp_offset_i32.zig", "42", ["stp"]).run_test();
         }
-    }
+        for &(template, prefix, replacements) in STP_CASES {
+            if prefix != "stp_offset" {
+                run_generated_test(template, prefix, t, replacements);
+            }
+        }
+    } // これで型ごとに完全分離
 }
