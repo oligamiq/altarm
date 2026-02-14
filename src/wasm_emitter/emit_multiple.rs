@@ -94,7 +94,10 @@ impl<
             match &term.opcode {
                 Opcode::CBZ => {
                     let handled_block = &handled[0];
-                    assert!(handled_block.labels.len() == 1, "emit_multiple: CBZ handled block should have exactly one label");
+                    assert!(
+                        handled_block.labels.len() == 1,
+                        "emit_multiple: CBZ handled block should have exactly one label"
+                    );
 
                     // VBZではない場合に、対称のラベルに飛ぶ。
                     // VBZならば、飛ぶ。つまり、次のブロックに移動するため
@@ -108,23 +111,19 @@ impl<
                     if is_merged_into_multi {
                         if self.ctx().debug() {
                             self.pass(token).block(None, |builder| {
-                                with_builder_macro!(
-                                    self,
-                                    builder,
-                                    |emitter, token, root_token| {
-                                        emitter
-                                            .pass(token)
-                                            .get_branch_id()
-                                            .contains_i64([target_label])
-                                            .if_else(
-                                                None,
-                                                |_| {},
-                                                |builder| {
-                                                    builder.unreachable();
-                                                },
-                                            );
-                                    }
-                                );
+                                with_builder_macro!(self, builder, |emitter, token, root_token| {
+                                    emitter
+                                        .pass(token)
+                                        .get_branch_id()
+                                        .contains_i64([target_label])
+                                        .if_else(
+                                            None,
+                                            |_| {},
+                                            |builder| {
+                                                builder.unreachable();
+                                            },
+                                        );
+                                });
                             });
                         }
                         self.pass(token)
@@ -140,7 +139,12 @@ impl<
                         |seq_builder| {
                             with_builder_macro!(self, seq_builder, |emitter, token, root_token| {
                                 emitter.emit_recursive(
-                                    token, root_token, &handled_block.inner, None, None, false,
+                                    token,
+                                    root_token,
+                                    &handled_block.inner,
+                                    None,
+                                    None,
+                                    false,
                                 );
                             });
                         },
@@ -273,8 +277,7 @@ impl<
                         // Emit the true block.
                         self.pass(token).if_else(
                             None,
-                            |_| {
-                            },
+                            |_| {},
                             |else_builder| {
                                 branch(else_builder, &true_block.inner);
                                 // No else block.

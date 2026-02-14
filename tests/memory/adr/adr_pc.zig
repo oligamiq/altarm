@@ -1,21 +1,22 @@
 pub export fn _start() void {
-    var pc_addr: usize = 0;
+    var pc_adr: usize = 0;
+    var pc_bl: usize = 0;
 
     asm volatile (
+        \\ adr %[out_adr], .
         \\ bl 1f
         \\ 1:
-        \\ mov %[out], x30   // x30 = LR = return address = PC+4相当
-        : [out] "=r" (pc_addr),
+        \\ mov %[out_bl], x30
+        : [out_adr] "=r" (pc_adr),
+          [out_bl] "=r" (pc_bl),
         :
         : .{ .x30 = true, .memory = true });
 
-    const expected: usize = @returnAddress();
-
     const diff: usize =
-        if (expected > pc_addr)
-            expected - pc_addr
+        if (pc_bl > pc_adr)
+            pc_bl - pc_adr
         else
-            pc_addr - expected;
+            pc_adr - pc_bl;
 
     if (diff < 16) {
         exit(42);
