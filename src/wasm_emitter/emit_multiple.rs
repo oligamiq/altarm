@@ -88,13 +88,22 @@ impl<
         }
 
         println!("Emitting multiple block with {:?} handled blocks", &handled);
+        println!("term: {:?}", term);
 
         if let Some(term) = term {
             match &term.opcode {
                 Opcode::CBZ => {
-                    self.emit_condition_code_eval(token, 0x1); // CBZ: Z == 0
                     let handled_block = &handled[0];
                     assert!(handled_block.labels.len() == 1, "emit_multiple: CBZ handled block should have exactly one label");
+
+                    // VBZではない場合に、対称のラベルに飛ぶ。
+                    // VBZならば、飛ぶ。つまり、次のブロックに移動するため
+                    self.pass(token)
+                        .reg_operand(&term.operands[0])
+                        .i64_const(0)
+                        .binop(walrus::ir::BinaryOp::I64Eq)
+                        .unop(walrus::ir::UnaryOp::I32Eqz);
+
                     let target_label = handled_block.labels[0];
                     if is_merged_into_multi {
                         if self.ctx().debug() {
@@ -264,10 +273,10 @@ impl<
                         // Emit the true block.
                         self.pass(token).if_else(
                             None,
-                            |seq_builder| {
-                                branch(seq_builder, &true_block.inner);
+                            |_| {
                             },
-                            |_else_builder| {
+                            |else_builder| {
+                                branch(else_builder, &true_block.inner);
                                 // No else block.
                             },
                         );
