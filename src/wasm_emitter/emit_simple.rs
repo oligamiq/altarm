@@ -4,6 +4,7 @@ use fnv::FnvHashMap;
 use ghost_cell::GhostToken;
 use relooper::*;
 use walrus::ir::*;
+use yaxpeax_arm::armv8::a64::Opcode;
 
 use crate::{
     wasm_emitter::{
@@ -163,8 +164,16 @@ impl<
                         .blocks
                         .get(&block.label)
                         .expect("Block must exist for label");
-                    self.emit_bb(token, root_token, block.label, &bb.instructions);
+                    let pc = self.emit_bb(token, root_token, block.label, &bb.instructions);
                     self.emit_simple(token, root_token, simple_block);
+
+                    if let Some(term) = &bb.terminator {
+                        println!(
+                            "emit_simple: Emitting terminator for SimpleBlock with Simple immediate at label: {}",
+                            block.label
+                        );
+                        self.emit_terminator(token, root_token, pc, term, &Default::default());
+                    }
                 }
             }
         } else {
