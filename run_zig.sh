@@ -7,11 +7,20 @@ fi
 
 ZIG_FILE="$1"
 
-zig run "$ZIG_FILE" \
+# Capture both stdout and stderr
+output=$(zig run "$ZIG_FILE" \
     -target aarch64-linux-musl \
-    -OReleaseSmall
+    -OReleaseSmall 2>&1)
 
 status=$?
+
+echo "$output"
 echo "$status"
-# return success
+
+# Check for qemu error message
+if echo "$output" | grep -q "qemu: uncaught target signal"; then
+    exit 1
+fi
+
+# Otherwise succeed
 exit 0
