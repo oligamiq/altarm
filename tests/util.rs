@@ -130,7 +130,7 @@ impl TestConfig {
                     ExpectedResult::Contains(expected_str) => {
                         if !native_output.contains(expected_str) {
                             panic!(
-                                "Expected output '{expected_str}' not found in native zig output.",
+                                "Expected output '{expected_str}' not found in native zig output. Fix the test expectation or check the zig code for correctness.",
                             );
                         }
                     }
@@ -138,7 +138,7 @@ impl TestConfig {
                         for expected_str in expected_strs {
                             if !native_output.contains(expected_str) {
                                 panic!(
-                                    "Expected output '{expected_str}' not found in native zig output.",
+                                    "Expected output '{expected_str}' not found in native zig output. Fix the test expectation or check the zig code for correctness.",
                                 );
                             }
                         }
