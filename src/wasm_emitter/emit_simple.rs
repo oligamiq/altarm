@@ -53,7 +53,10 @@ impl<
     ) {
         if let Some(next) = &block.next {
             let labels = next.get_labels();
-            println!("emit_simple: SimpleBlock has next with labels: {:?}", labels);
+            println!(
+                "emit_simple: SimpleBlock has next with labels: {:?}",
+                labels
+            );
             let branches = block.collect_my_branches();
             println!(
                 "emit_simple: Collected branches from SimpleBlock: {:?}",

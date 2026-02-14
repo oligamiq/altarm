@@ -64,20 +64,25 @@ impl<
         // Walrus loop API: builder.loop_(|loop_builder| { ... })
         // We need to capture the loop's block ID.
 
-        let labels = inner.get_labels();
+        let inner_labels = inner.get_labels();
+        let next_labels = loop_block
+            .next
+            .as_ref()
+            .map(|next| next.get_labels())
+            .unwrap_or_default();
         let branches = inner.collect_my_branches();
         let is_continue_into_multi = branches.iter().any(|(target, mode)| {
-            matches!(mode, BranchMode::LoopContinueIntoMulti(_)) && labels.contains(target)
+            matches!(mode, BranchMode::LoopContinueIntoMulti(_)) && inner_labels.contains(target)
         });
         // emit_simple における、is_merged_into_multi と同様の役割
         let is_loop_break_into_multi = branches.iter().any(|(target, mode)| {
-            matches!(mode, BranchMode::LoopBreakIntoMulti(_)) && labels.contains(target)
+            matches!(mode, BranchMode::LoopBreakIntoMulti(_)) && next_labels.contains(target)
         });
         let is_loop_continue = branches.iter().any(|(target, mode)| {
-            matches!(mode, BranchMode::LoopContinue(_)) && labels.contains(target)
+            matches!(mode, BranchMode::LoopContinue(_)) && inner_labels.contains(target)
         });
         let is_loop_break = branches.iter().any(|(target, mode)| {
-            matches!(mode, BranchMode::LoopBreak(_)) && labels.contains(target)
+            matches!(mode, BranchMode::LoopBreak(_)) && next_labels.contains(target)
         });
         assert!(
             is_continue_into_multi || is_loop_continue || is_loop_break || is_loop_break_into_multi
@@ -88,7 +93,6 @@ impl<
                 .next
                 .as_ref()
                 .expect("Loop block with break must have a next block to break to");
-            let next_addr = next.get_label();
 
             // Wasmのループを抜け出す方法はない。よって、ブロックで包んで、そのブロックを抜ける形でループを抜ける。
             self.pass(token).block(None, |block_builder| {
@@ -104,7 +108,6 @@ impl<
                         is_continue_into_multi,
                         is_loop_break,
                         is_loop_break_into_multi,
-                        Some(next_addr),
                     );
 
                     // 余分な値をスタックに残さないようにする
@@ -133,13 +136,7 @@ impl<
                 is_continue_into_multi,
                 is_loop_break,
                 is_loop_break_into_multi,
-                None,
             );
-
-            // 余分な値をスタックに残さないようにする
-            if is_continue_into_multi {
-                self.pass(token).drop();
-            }
 
             if let Some(next) = &loop_block.next {
                 self.emit_recursive(token, root_token, next, None, None, false);
@@ -158,16 +155,7 @@ impl<
         is_continue_into_multi: bool,
         is_loop_break: bool,
         is_loop_break_into_multi: bool,
-        next_addr: Option<u64>,
     ) {
-        // is_continue_into_multi なら、ループに最初に戻ったときに i64 を受け取って分岐選択する必要がある
-        // is_loop_break_into_multi なら、ブランチ選択用に i64 をループから返す必要がある
-        let loop_ty = if is_continue_into_multi || is_loop_break_into_multi {
-            Some(walrus::ValType::I64)
-        } else {
-            None
-        };
-
         self.pass(token).loop_(None, |loop_builder| {
             let loop_id = loop_builder.id();
             let mut new_loop_map = self.loop_map().clone();
@@ -209,18 +197,6 @@ impl<
                     is_merged_into_multi,
                     is_continue_into_multi,
                 );
-                // 値を返す必要がある場合、ループの最後にラベルを返す
-                // is_continue_into_multiはダミーでも良いが、is_loop_break_into_multiは本当に必要
-                if is_continue_into_multi {
-                    emitter.pass(token).i64_const(0); // ダミー値
-                }
-
-                if is_loop_break_into_multi {
-                    emitter.pass(token).i64_const(
-                        next_addr.expect("Next address must be provided when returning from loop")
-                            as i64,
-                    );
-                }
             });
         });
     }

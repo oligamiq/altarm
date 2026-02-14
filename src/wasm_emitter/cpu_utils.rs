@@ -540,20 +540,25 @@ impl<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, R: Root, B: Borrow<Simulati
     }
 
     // スタックの最初のi64の値を消費し、渡された引数に含まれているかをi32で返す。
-    pub fn contains_i64<T>(&mut self, values: &[T]) -> &mut Self
+    pub fn contains_i64<T, TB>(&mut self, values: impl IntoIterator<Item = TB>) -> &mut Self
     where
+        TB: Borrow<T>,
         T: TryInto<i64> + Copy,
         <T as TryInto<i64>>::Error: std::fmt::Debug,
     {
+        let mut iter = values.into_iter();
         let id = self.inner().scratch_i64_inner()[2];
         self.builder_mut()
             .local_tee(id)
-            .const_(walrus::ir::Value::I64(values[0].try_into().unwrap()))
+            .const_(walrus::ir::Value::I64(
+                iter.next().unwrap().borrow().clone().try_into().unwrap(),
+            ))
             .binop(walrus::ir::BinaryOp::I64Eq);
-        for &v in values.iter().skip(1) {
+        for v in iter {
             self.builder_mut().local_get(id);
-            self.builder_mut()
-                .const_(walrus::ir::Value::I64(v.try_into().unwrap()));
+            self.builder_mut().const_(walrus::ir::Value::I64(
+                v.borrow().clone().try_into().unwrap(),
+            ));
             self.builder_mut()
                 .binop(walrus::ir::BinaryOp::I64Eq)
                 .binop(walrus::ir::BinaryOp::I32Or);
@@ -909,11 +914,10 @@ impl SimulationAround {
             InitExpr::Value(ir::Value::I64(memory_manager.abi_stack_base() as i64)),
         );
 
-        let branch_id = module.globals.add_local(
-            ValType::I64,
-            true,
-            InitExpr::Value(ir::Value::I64(0)),
-        );
+        let branch_id =
+            module
+                .globals
+                .add_local(ValType::I64, true, InitExpr::Value(ir::Value::I64(0)));
 
         let abi_locals: [LocalId; 2] = std::array::from_fn(|_| module.locals.add(ValType::I64));
 

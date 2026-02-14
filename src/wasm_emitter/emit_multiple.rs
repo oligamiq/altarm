@@ -10,6 +10,7 @@ use crate::{
     wasm_emitter::{
         BlockBreakTarget, LoopInfo,
         cpu_utils::{Root, SimulationAround, SimulationCtx},
+        get_label::GetLabel as _,
     },
     with_builder_macro,
 };
@@ -88,10 +89,6 @@ impl<
 
         println!("Emitting multiple block with {:?} handled blocks", &handled);
 
-        // is_merged_into_multiがtrueの場合、スタックにi64という形で移動先のアドレスが渡される。
-        // handledはこれらに対応する。
-        // よって、handledの中で飛ぶ必要がある。
-
         if let Some(term) = term {
             match &term.opcode {
                 Opcode::B => {
@@ -118,35 +115,41 @@ impl<
                         let false_l = false_block.labels[0];
 
                         assert!(
-                            true_block.break_after && false_block.break_after,
-                            "emit_multiple: true_block and false_block should have the same break_after"
-                        );
-                        assert!(
                             true_l > false_l,
                             "emit_multiple: true_block labels should be less than false_block labels for consistency"
                         );
 
                         if is_merged_into_multi {
-                            // if self.ctx().debug() {
-                            //     // let local = self.ctx()
-                            //     self.pass(token).twice()
-                            //         .contains_i64(&[true_l, false_l])
-                            //         .if_else(
-                            //             None,
-                            //             |_| {},
-                            //             |builder| {
-                            //                 builder.unreachable();
-                            //             },
-                            //         );
-                            // }
-
-                            // self.pass(token)
-                            // .i64_const(true_l as i64)
-                            // .binop(walrus::ir::BinaryOp::I64Eq);
+                            if self.ctx().debug() {
+                                self.pass(token).block(None, |builder| {
+                                    with_builder_macro!(
+                                        self,
+                                        builder,
+                                        |emitter, token, root_token| {
+                                            emitter
+                                                .pass(token)
+                                                .get_branch_id()
+                                                .contains_i64([true_l, false_l])
+                                                .if_else(
+                                                    None,
+                                                    |_| {},
+                                                    |builder| {
+                                                        builder.unreachable();
+                                                    },
+                                                );
+                                        }
+                                    );
+                                });
+                            }
 
                             self.emit_condition_code_eval(token, *cond);
 
-                            // self.pass(token).binop(walrus::ir::BinaryOp::I32Or);
+                            self.pass(token)
+                                .get_branch_id()
+                                .i64_const(true_l as i64)
+                                .binop(walrus::ir::BinaryOp::I64Eq);
+
+                            self.pass(token).binop(walrus::ir::BinaryOp::I32Or);
                         } else {
                             self.emit_condition_code_eval(token, *cond);
                         }
@@ -162,27 +165,35 @@ impl<
                                 });
                             };
 
-                        // Emit the true block.
-                        self.pass(token).if_else(
-                            None,
-                            |seq_builder| {
-                                branch(seq_builder, &true_block.inner);
-                            },
-                            |else_builder| {
-                                branch(else_builder, &false_block.inner);
-                            },
-                        );
+                        if false_block.break_after {
+                            // Emit the true block.
+                            self.pass(token).if_else(
+                                None,
+                                |seq_builder| {
+                                    branch(seq_builder, &true_block.inner);
+                                },
+                                |else_builder| {
+                                    branch(else_builder, &false_block.inner);
+                                },
+                            );
+                        } else {
+                            // relooperで作ることが可能な同等のより良い実装があるため、
+                            // この状況になることはないと思うが、念のため作る。
+                            self.pass(token).if_else(
+                                None,
+                                |seq_builder| {
+                                    branch(seq_builder, &true_block.inner);
+                                },
+                                |_| {},
+                            );
+                            branch(self.pass(token).builder_mut(), &false_block.inner);
+                        }
                     } else if handled.len() == 1 {
                         // Single conditional branch: if-true only.
                         let true_block = &handled[0];
                         assert!(
                             true_block.labels.len() == 1,
                             "emit_multiple: true_block should have exactly one label"
-                        );
-
-                        assert!(
-                            true_block.break_after,
-                            "emit_multiple: true_block should have break_after"
                         );
 
                         assert!(
@@ -229,56 +240,47 @@ impl<
                 }
             }
         } else {
-            assert!(
-                multi.handled.iter().all(|h| h.break_after),
-                "emit_multiple: All handled blocks must have break_after in debug mode"
-            );
             if self.ctx().debug() {
-                // self.pass(token).twice();
-
-                // let lbls = multi
-                //     .handled
-                //     .iter()
-                //     .flat_map(|b| &b.labels)
-                //     .cloned()
-                //     .collect::<Vec<_>>();
-                // self.pass(token).contains_i64(&lbls);
-
-                // self.pass(token).if_else(
-                //     None,
-                //     |_| {},
-                //     |builder| {
-                //         builder.unreachable();
-                //     },
-                // );
+                let labels = multi.get_labels();
+                self.pass(token)
+                    .get_branch_id()
+                    .contains_i64(labels)
+                    .if_else(
+                        None,
+                        |_| {},
+                        |builder| {
+                            builder.unreachable();
+                        },
+                    );
             }
 
-            for (handled_block, is_last) in handled
-                .iter()
-                .enumerate()
-                .map(|(i, b)| (b, i == handled.len() - 1))
-            {
-                if !is_last {
-                    self.pass(token).twice();
+            let mut not_br_afters = Vec::with_capacity(handled.len());
+            for handled_block in handled {
+                let labels = handled_block.get_labels();
+                self.pass(token)
+                    .get_branch_id()
+                    .contains_i64::<u64, _>(labels.iter().chain(not_br_afters.iter()))
+                    .if_else(
+                        None,
+                        |seq_builder| {
+                            with_builder_macro!(self, seq_builder, |emitter, token, root_token| {
+                                emitter.emit_recursive(
+                                    token,
+                                    root_token,
+                                    &handled_block.inner,
+                                    None,
+                                    None,
+                                    false,
+                                );
+                            });
+                        },
+                        |_else_builder| {},
+                    );
+                if handled_block.break_after {
+                    not_br_afters.clear();
+                } else {
+                    not_br_afters.extend(labels);
                 }
-                self.pass(token).contains_i64(&handled_block.labels);
-
-                self.pass(token).if_else(
-                    None,
-                    |seq_builder| {
-                        with_builder_macro!(self, seq_builder, |emitter, token, root_token| {
-                            emitter.emit_recursive(
-                                token,
-                                root_token,
-                                &handled_block.inner,
-                                None,
-                                None,
-                                false,
-                            );
-                        });
-                    },
-                    |_else_builder| {},
-                );
             }
         }
     }
