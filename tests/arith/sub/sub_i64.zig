@@ -26,26 +26,33 @@ pub export fn _start() void {
     const val20_ptr: *volatile i64 = &val20;
     const val10_ptr: *volatile i64 = &val10;
 
-    var failed: bool = false;
+    var exit_code: u64 = 42;
 
     // Edge cases using wrapping subtraction (-%) to allow overflow behavior
-    if ((min_ptr.* -% min_ptr.*) != 0) failed = true;
-    // min - max = min + (-max)
-    // -2^63 - (2^63 - 1) = -2^63 - 2^63 + 1 = 1 (wrapping)
-    // Zig's -%max is wrapping negation.
-    if ((min_ptr.* -% max_ptr.*) != (min_const +% (-%max_const))) failed = true;
-    if ((max_ptr.* -% max_ptr.*) != 0) failed = true;
-    if ((max_ptr.* -% min_ptr.*) != (max_const +% (-%min_const))) failed = true;
-    if ((zero_ptr.* -% zero_ptr.*) != 0) failed = true;
+
+    // min - min = 0
+    if ((min_ptr.* -% min_ptr.*) != 0) exit_code = 1;
+
+    // min - max = 1
+    // -2^63 - (2^63 - 1) = -2^64 + 1 = 1
+    if ((min_ptr.* -% max_ptr.*) != 1) exit_code = 2;
+
+    // max - max = 0
+    if ((max_ptr.* -% max_ptr.*) != 0) exit_code = 3;
+
+    // max - min = -1
+    // (2^63 - 1) - (-2^63) = 2^64 - 1 = -1
+    if ((max_ptr.* -% min_ptr.*) != -1) exit_code = 4;
+
+    // 0 - 0 = 0
+    if ((zero_ptr.* -% zero_ptr.*) != 0) exit_code = 5;
 
     // Compound cases
-    if ((val1000_ptr.* -% val500_ptr.* -% val250_ptr.*) != 250) failed = true;
-    if ((val50_ptr.* -% val20_ptr.* -% val10_ptr.*) != 20) failed = true;
+    // 1000 - 500 - 250 = 250
+    if ((val1000_ptr.* -% val500_ptr.* -% val250_ptr.*) != 250) exit_code = 6;
 
-    var exit_code: u64 = 42;
-    if (failed) {
-        exit_code = 1;
-    }
+    // 50 - 20 - 10 = 20
+    if ((val50_ptr.* -% val20_ptr.* -% val10_ptr.*) != 20) exit_code = 7;
 
     asm volatile ("mov x8, #93\nmov x0, %[code]\nsvc #0"
         :
