@@ -259,10 +259,9 @@ impl<
                     if let Some(mode) = branches.get(&target_addr) {
                         self.emit_branch_mode(token, root_token, target_addr, mode);
                     } else {
-                        panic!(
-                            "emit_terminator: BL target address 0x{:x} not found in branches",
-                            target_addr
-                        );
+                        // おそらく、そのまま次の命令に続く（fallthrough）と思われる。
+
+                        assert!(offset == 4, "Unexpected BL offset that is not a simple fallthrough: {}", offset);
                     }
                 }
             }

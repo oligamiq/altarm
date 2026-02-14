@@ -1,9 +1,10 @@
+use core::panic;
 use std::{borrow::Borrow, collections::HashMap};
 
 use fnv::FnvHashMap;
 use ghost_cell::GhostToken;
 use relooper::*;
-use walrus::{InstrSeqBuilder, ir::*};
+use walrus::{FunctionBuilder, InstrSeqBuilder, ir::*};
 use yaxpeax_arm::armv8::a64::{Instruction, Opcode};
 
 use crate::{
@@ -42,7 +43,7 @@ impl<
         &self,
         token: &mut GhostToken<'brand>,
         root_token: &mut GhostToken<'root_brand>,
-        term: Option<&Instruction>,
+        term: Option<(&Instruction, &[u64])>,
         instrs: Option<(u64, &[Instruction])>,
         multi: &MultipleBlock<u64>,
         is_merged_into_multi: bool,
@@ -90,8 +91,43 @@ impl<
         println!("Emitting multiple block with {:?} handled blocks", &handled);
         println!("term: {:?}", term);
 
-        if let Some(term) = term {
+        if let Some((term, targets)) = term {
             match &term.opcode {
+                // Opcode::BL => {
+                //     // todo!(); 関数用に後でちゃんと改良する
+                //     assert!(
+                //         handled.len() == 1,
+                //         "emit_multiple: BL terminator should have exactly one handled block"
+                //     );
+
+                //     let handled_block = &handled[0];
+
+                //     assert!(
+                //         handled_block.labels.len() == 1,
+                //         "emit_multiple: BL handled block should have exactly one label"
+                //     );
+
+                //     assert!(
+                //         targets.len() == 1,
+                //         "emit_multiple: BL terminator should have exactly one target"
+                //     );
+
+                //     let target = targets[0];
+
+                //     assert!(
+                //         handled_block.labels[0] == target,
+                //         "emit_multiple: BL handled block label should match terminator target"
+                //     );
+
+                //     // self.pass(token).block(None, |builder| {
+                //     //     with_builder_macro!(self, builder, |emitter, token, root_token| {
+                //     //         // pass before pc
+                //     //         emitter.pass(token).i64_const(
+                //     //     });
+                //     // });
+
+                //     panic!("emit_multiple: BL terminator handling is not yet implemented")
+                // }
                 Opcode::CBZ => {
                     let handled_block = &handled[0];
                     assert!(

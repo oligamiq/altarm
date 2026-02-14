@@ -296,7 +296,7 @@ impl<
         token: &mut GhostToken<'brand>,
         root_token: &mut GhostToken<'root_brand>,
         shape: &ShapedBlock<u64>,
-        term: Option<&Instruction>,
+        term: Option<(&Instruction, &[u64])>,
         instrs: Option<(u64, &[Instruction])>,
         is_merged_into_multi: bool,
     ) {

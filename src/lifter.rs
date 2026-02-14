@@ -156,12 +156,19 @@ impl Lifter {
 
             let mut curr_addr = start_addr;
 
+            // Helper to push target ensuring uniqueness
+            let mut push_target = |target: u64| {
+                if !current_block.targets.contains(&target) {
+                    current_block.targets.push(target);
+                }
+            };
+
             loop {
                 // Check if we hit a cut point (that isn't the start of this block)
                 // This means we fell through into another block
                 if curr_addr != start_addr && sorted_cut_points.binary_search(&curr_addr).is_ok() {
                     // Fallthrough to the next block
-                    current_block.targets.push(curr_addr);
+                    push_target(curr_addr);
                     current_block.terminator = None;
                     break;
                 }
@@ -198,18 +205,14 @@ impl Lifter {
                             match inst.opcode {
                                 Opcode::B => {
                                     if let Some(offset) = Self::get_pc_offset(&inst.operands[0]) {
-                                        current_block
-                                            .targets
-                                            .push(curr_addr.wrapping_add(offset as u64));
+                                        push_target(curr_addr.wrapping_add(offset as u64));
                                     }
                                 }
                                 Opcode::BL => {
                                     if let Some(offset) = Self::get_pc_offset(&inst.operands[0]) {
-                                        current_block
-                                            .targets
-                                            .push(curr_addr.wrapping_add(offset as u64));
+                                        push_target(curr_addr.wrapping_add(offset as u64));
                                     }
-                                    current_block.targets.push(next_addr);
+                                    push_target(next_addr);
                                 }
                                 Opcode::RET => {
                                     // No static target for RET in flat lifting
@@ -219,30 +222,24 @@ impl Lifter {
                                 }
                                 Opcode::CBZ | Opcode::CBNZ => {
                                     if let Some(offset) = Self::get_pc_offset(&inst.operands[1]) {
-                                        current_block
-                                            .targets
-                                            .push(curr_addr.wrapping_add(offset as u64));
+                                        push_target(curr_addr.wrapping_add(offset as u64));
                                     }
-                                    current_block.targets.push(next_addr);
+                                    push_target(next_addr);
                                 }
                                 Opcode::TBZ | Opcode::TBNZ => {
                                     if let Some(offset) = Self::get_pc_offset(&inst.operands[2]) {
-                                        current_block
-                                            .targets
-                                            .push(curr_addr.wrapping_add(offset as u64));
+                                        push_target(curr_addr.wrapping_add(offset as u64));
                                     }
-                                    current_block.targets.push(next_addr);
+                                    push_target(next_addr);
                                 }
                                 Opcode::Bcc(_) => {
                                     for op in &inst.operands {
                                         if let Some(offset) = Self::get_pc_offset(op) {
-                                            current_block
-                                                .targets
-                                                .push(curr_addr.wrapping_add(offset as u64));
+                                            push_target(curr_addr.wrapping_add(offset as u64));
                                             break;
                                         }
                                     }
-                                    current_block.targets.push(next_addr);
+                                    push_target(next_addr);
                                 }
                                 _ => {}
                             }

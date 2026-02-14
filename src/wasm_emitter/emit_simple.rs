@@ -149,10 +149,16 @@ impl<
                         "emit_simple: Emitting MultipleBlock immediate in SimpleBlock at label: {}",
                         block.label
                     );
+                    if bb.terminator.is_none() {
+                        assert!(
+                            bb.targets.is_empty(),
+                            "Block with MultipleBlock immediate should not have branch targets without a terminator"
+                        );
+                    }
                     self.emit_multiple(
                         token,
                         root_token,
-                        bb.terminator.as_ref(),
+                        bb.terminator.as_ref().map(|t| (t, bb.targets.as_slice())),
                         Some((block.label, &bb.instructions)),
                         multi_block,
                         false,
@@ -165,7 +171,6 @@ impl<
                         .get(&block.label)
                         .expect("Block must exist for label");
                     let pc = self.emit_bb(token, root_token, block.label, &bb.instructions);
-                    self.emit_simple(token, root_token, simple_block);
 
                     if let Some(term) = &bb.terminator {
                         println!(
@@ -174,6 +179,8 @@ impl<
                         );
                         self.emit_terminator(token, root_token, pc, term, &Default::default());
                     }
+
+                    self.emit_simple(token, root_token, simple_block);
                 }
             }
         } else {
