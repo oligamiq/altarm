@@ -73,6 +73,45 @@ impl ZigOptimizationLevel {
     }
 }
 
+fn get_zig_exit_code_via_wsl(zig_file_path: &str) -> Result<Option<i32>, String> {
+    use std::path::Path;
+    use std::process::Command;
+    // WSLの有無をまずチェック
+    let wsl_cmd = if cfg!(windows) { "wsl" } else { "/bin/bash" };
+
+    // run_zig.shの絶対パスを検索
+    let run_zig = Path::new(env!("CARGO_MANIFEST_DIR")).join("run_zig.sh");
+    if !run_zig.exists() {
+        return Err(format!("[WARN] run_zig.sh not found at {:?}", run_zig));
+    }
+
+    let script_cmd = if cfg!(windows) {
+        Command::new("wsl")
+            .arg("bash")
+            .arg(run_zig.to_str().unwrap())
+            .arg(zig_file_path)
+            .output()
+    } else {
+        Command::new(run_zig).arg(zig_file_path).output()
+    };
+
+    let output = match script_cmd {
+        Ok(o) => o,
+        Err(e) => {
+            return Err(format!("[WARN] Could not invoke WSL or run_zig.sh: {e}"));
+        }
+    };
+
+    if !output.status.success() {
+        return Err(format!(
+            "[WARN] run_zig.sh failed. stderr: {}",
+            String::from_utf8_lossy(&output.stderr)
+        ));
+    }
+    let code = output.status.code();
+    Ok(code)
+}
+
 impl TestConfig {
     pub fn zig_opt(&mut self, lev: impl Into<ZigOptimizationLevel>) -> &mut Self {
         self.zig_optimization_level = lev.into();
@@ -95,6 +134,24 @@ impl TestConfig {
     }
 
     pub fn run_test(&self) {
+        // ===== 新ロジック: zigファイルのexit code(WASI前) =====
+        let zig_exit_code_via_wsl = match get_zig_exit_code_via_wsl(&self.input_file) {
+            Ok(Some(exit_code)) => {
+                println!("[INFO] reference zig exit code (run_zig.sh+WSL): {exit_code}");
+                Some(exit_code)
+            }
+            Ok(None) => {
+                println!(
+                    "[INFO] Could not retrieve zig exit code via WSL. Test will fall back to output comparison."
+                );
+                None
+            }
+            Err(warn) => {
+                println!("{warn}");
+                None
+            }
+        };
+
         // Step 1: Compile Zig file to ELF binary.
         let path = std::path::Path::new(&self.input_file)
             .canonicalize()
@@ -232,11 +289,23 @@ impl TestConfig {
         if !output.status.success() {
             println!("Wasm Runner Stderr:\n{stderr}");
         }
-        assert!(
-            output.status.success(),
-            "Wasm runner failed with stderr:\n{}",
-            stderr
-        );
+
+        // ----- WASM出力のexit codeをzig側と比較 -----
+        if let Some(ref_code) = zig_exit_code_via_wsl {
+            let wasm_code = output.status.code().unwrap_or(-1); // -1: 不明な場合
+            assert_eq!(
+                ref_code, wasm_code,
+                "WASM runner exit_code({}) does not match native zig aarch64(exit_code={})\nstdout:{}\nstderr:{}",
+                wasm_code, ref_code, stdout, stderr
+            );
+        } else {
+            // referenceが取れない場合は従来通り成功判定
+            assert!(
+                output.status.success(),
+                "Wasm runner failed with stderr:\n{}",
+                stderr
+            );
+        }
 
         match &self.expected {
             ExpectedResult::Contains(expected_str) => {
