@@ -183,20 +183,22 @@ fn run_generated_test(
 #[test]
 fn test_stp_all() {
     // 型ごとのstp_offsetは専用ファイルを直接IntTest!
+    // 型ごとのstp_offsetは専用ファイルでテスト
     for t in TYPES {
-        if t == &"u64" {
-            IntTest!("stp_offset_u64.zig", "42", ["stp"]).run_test();
-        } else if t == &"i64" {
-            IntTest!("stp_offset_i64.zig", "42", ["stp"]).run_test();
-        } else if t == &"u32" {
-            IntTest!("stp_offset_u32.zig", "42", ["stp"]).run_test();
-        } else if t == &"i32" {
-            IntTest!("stp_offset_i32.zig", "42", ["stp"]).run_test();
+        match *t {
+            "u64" => IntTest!("stp_offset_u64.zig", "42", ["stp"]).run_test(),
+            "i64" => IntTest!("stp_offset_i64.zig", "42", ["stp"]).run_test(),
+            "u32" => IntTest!("stp_offset_u32.zig", "42", ["stp"]).run_test(),
+            "i32" => IntTest!("stp_offset_i32.zig", "42", ["stp"]).run_test(),
+            _ => panic!("Unknown integer type"),
         }
+    }
+    // その他stpテンプレートは自動生成によるテスト
+    for t in TYPES {
         for &(template, prefix, replacements) in STP_CASES {
             if prefix != "stp_offset" {
                 run_generated_test(template, prefix, t, replacements);
             }
         }
-    } // これで型ごとに完全分離
+    }
 }
