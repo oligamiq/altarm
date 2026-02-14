@@ -10,7 +10,7 @@ pub fn test_asm_ret_another() {
 
 #[test]
 pub fn test_ret() {
-    crate::util::IntTest!("ret.zig", "0", "ret").run_test();
+    crate::util::IntTest!("ret.zig", "123", "ret").run_test();
 }
 
 #[test]
