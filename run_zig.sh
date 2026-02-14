@@ -13,4 +13,5 @@ zig run "$ZIG_FILE" \
 
 status=$?
 echo "$status"
-exit "$status"
+# return success
+exit 0

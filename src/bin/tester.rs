@@ -1,21 +1,17 @@
-use std::{fmt::format, process::Command};
+use std::process::Command;
 
-fn get_zig_exit_code_via_wsl(zig_file_path: &str) -> Result<Option<i32>, String> {
-    use std::path::Path;
-    use std::process::Command;
-    let run_zig = Path::new(env!("CARGO_MANIFEST_DIR")).join("run_zig.sh");
-    if !run_zig.exists() {
-        return Err(format!("[WARN] run_zig.sh not found at {:?}", run_zig));
-    }
-    let script_cmd = if cfg!(windows) {
-        Command::new("wsl")
-            .arg("bash")
-            .arg(run_zig.to_str().unwrap())
-            .arg(zig_file_path)
-            .output()
-    } else {
-        Command::new(run_zig).arg(zig_file_path).output()
-    };
+fn windows_path_to_wsl(win_path: &str) -> String {
+    win_path.replace('\\', "/")
+}
+
+fn get_zig_exit_code_via_wsl(zig_file_path: &str) -> Result<String, String> {
+    let wsl_cmd = if cfg!(windows) { "wsl" } else { "/bin/bash" };
+    let linux_path = windows_path_to_wsl(zig_file_path);
+    let script_cmd = Command::new(wsl_cmd)
+        .arg("./run_zig.sh")
+        .arg(linux_path)
+        .output();
+
     let output = match script_cmd {
         Ok(o) => o,
         Err(e) => {
@@ -28,8 +24,7 @@ fn get_zig_exit_code_via_wsl(zig_file_path: &str) -> Result<Option<i32>, String>
             String::from_utf8_lossy(&output.stderr)
         ));
     }
-    let code = output.status.code();
-    Ok(code)
+    Ok(String::from_utf8_lossy(&output.stdout).to_string())
 }
 
 fn main() -> anyhow::Result<()> {
@@ -57,14 +52,10 @@ fn main() -> anyhow::Result<()> {
         .ok_or_else(|| anyhow::anyhow!("Invalid file name"))?;
 
     // ←ここでexit code参照
-    let zig_exit_code_via_wsl = match get_zig_exit_code_via_wsl(zig) {
-        Ok(Some(exit_code)) => {
+    let expected_output = match get_zig_exit_code_via_wsl(zig) {
+        Ok(exit_code) => {
             println!("[INFO] reference zig exit code (run_zig.sh+WSL): {exit_code}");
             Some(exit_code)
-        }
-        Ok(None) => {
-            println!("[INFO] Could not retrieve zig exit code via WSL. Will skip exit code check.");
-            None
         }
         Err(warn) => {
             println!("{warn}");
@@ -154,13 +145,19 @@ fn main() -> anyhow::Result<()> {
         .output()?;
 
     println!("Wasmi Output:\n{}", String::from_utf8_lossy(&output.stdout));
-    let wasmi_code = output.status.code().unwrap_or(-1);
-    if let Some(expected_code) = zig_exit_code_via_wsl {
-        if expected_code != wasmi_code {
+    let wasmi_output = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    let wasmi_outputs = wasmi_output.split_whitespace().collect::<Vec<_>>();
+    let expected_outputs = expected_output
+        .as_ref()
+        .map(|eo| eo.split_whitespace().collect::<Vec<_>>())
+        .unwrap_or_default();
+
+    if let Some(ref expected_output) = expected_output {
+        if !expected_outputs.iter().all(|e| wasmi_outputs.contains(e)) {
             anyhow::bail!(
-                "Mismatch: WASM exit_code({}) != native zig exit_code({})\nstdout:{}\nstderr:{}",
-                wasmi_code,
-                expected_code,
+                "Mismatch: WASM output({}) != native zig output({})\nstdout:{}\nstderr:{}",
+                wasmi_output,
+                expected_output.trim(),
                 String::from_utf8_lossy(&output.stdout),
                 String::from_utf8_lossy(&output.stderr)
             );

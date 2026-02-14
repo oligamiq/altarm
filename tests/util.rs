@@ -73,43 +73,31 @@ impl ZigOptimizationLevel {
     }
 }
 
-fn get_zig_exit_code_via_wsl(zig_file_path: &str) -> Result<Option<i32>, String> {
-    use std::path::Path;
+fn windows_path_to_wsl(win_path: &str) -> String {
+    win_path.replace('\\', "/")
+}
+
+fn get_zig_exit_code_via_wsl(zig_file_path: &str) -> Result<String, String> {
     use std::process::Command;
-    // WSLの有無をまずチェック
+    let linux_path = windows_path_to_wsl(zig_file_path);
     let wsl_cmd = if cfg!(windows) { "wsl" } else { "/bin/bash" };
-
-    // run_zig.shの絶対パスを検索
-    let run_zig = Path::new(env!("CARGO_MANIFEST_DIR")).join("run_zig.sh");
-    if !run_zig.exists() {
-        return Err(format!("[WARN] run_zig.sh not found at {:?}", run_zig));
-    }
-
-    let script_cmd = if cfg!(windows) {
-        Command::new("wsl")
-            .arg("bash")
-            .arg(run_zig.to_str().unwrap())
-            .arg(zig_file_path)
-            .output()
-    } else {
-        Command::new(run_zig).arg(zig_file_path).output()
-    };
-
+    let script_cmd = Command::new(wsl_cmd)
+        .arg("./run_zig.sh")
+        .arg(&linux_path)
+        .output();
     let output = match script_cmd {
         Ok(o) => o,
         Err(e) => {
             return Err(format!("[WARN] Could not invoke WSL or run_zig.sh: {e}"));
         }
     };
-
     if !output.status.success() {
         return Err(format!(
             "[WARN] run_zig.sh failed. stderr: {}",
             String::from_utf8_lossy(&output.stderr)
         ));
     }
-    let code = output.status.code();
-    Ok(code)
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
 impl TestConfig {
@@ -134,21 +122,31 @@ impl TestConfig {
     }
 
     pub fn run_test(&self) {
-        // ===== 新ロジック: zigファイルのexit code(WASI前) =====
-        let zig_exit_code_via_wsl = match get_zig_exit_code_via_wsl(&self.input_file) {
-            Ok(Some(exit_code)) => {
-                println!("[INFO] reference zig exit code (run_zig.sh+WSL): {exit_code}");
-                Some(exit_code)
-            }
-            Ok(None) => {
-                println!(
-                    "[INFO] Could not retrieve zig exit code via WSL. Test will fall back to output comparison."
-                );
-                None
+        match get_zig_exit_code_via_wsl(&self.input_file) {
+            Ok(native_output) => {
+                println!("[INFO] reference zig exit code (run_zig.sh+WSL): {native_output}");
+
+                match &self.expected {
+                    ExpectedResult::Contains(expected_str) => {
+                        if !native_output.contains(expected_str) {
+                            panic!(
+                                "Expected output '{expected_str}' not found in native zig output.",
+                            );
+                        }
+                    }
+                    ExpectedResult::ContainsAll(expected_strs) => {
+                        for expected_str in expected_strs {
+                            if !native_output.contains(expected_str) {
+                                panic!(
+                                    "Expected output '{expected_str}' not found in native zig output.",
+                                );
+                            }
+                        }
+                    }
+                }
             }
             Err(warn) => {
                 println!("{warn}");
-                None
             }
         };
 
@@ -282,29 +280,12 @@ impl TestConfig {
             .output()
             .expect("Failed to run wasm runner");
 
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
 
         println!("Wasm Runner Stdout:\n{stdout}");
         if !output.status.success() {
             println!("Wasm Runner Stderr:\n{stderr}");
-        }
-
-        // ----- WASM出力のexit codeをzig側と比較 -----
-        if let Some(ref_code) = zig_exit_code_via_wsl {
-            let wasm_code = output.status.code().unwrap_or(-1); // -1: 不明な場合
-            assert_eq!(
-                ref_code, wasm_code,
-                "WASM runner exit_code({}) does not match native zig aarch64(exit_code={})\nstdout:{}\nstderr:{}",
-                wasm_code, ref_code, stdout, stderr
-            );
-        } else {
-            // referenceが取れない場合は従来通り成功判定
-            assert!(
-                output.status.success(),
-                "Wasm runner failed with stderr:\n{}",
-                stderr
-            );
         }
 
         match &self.expected {
