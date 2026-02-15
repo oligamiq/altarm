@@ -181,6 +181,7 @@ impl OpcodeContext {
             Opcode::FMOV => self.emit_fmov(ctx, token, inst),
             Opcode::FADD => self.emit_fadd(ctx, token, inst),
             Opcode::FCMP => self.emit_fcmp(ctx, token, inst),
+            Opcode::FCCMP => self.emit_fccmp(ctx, token, inst),
             _ => {
                 // NOT ERASE!!!
                 panic!("Unimplemented instruction: {:?}", inst);
