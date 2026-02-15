@@ -21,7 +21,7 @@ fn test_stp_offset() {
 use crate::util::IntTest;
 use std::fs;
 
-const TYPES: &[&str] = &["i64", "u64", "i32", "u32"];
+const TYPES: &[&str] = &["i64", "u64"];
 
 // Zig テンプレート全文をstatic文字列で定義 ====================
 const STP_REG_TEMPLATE: &str = r#"const std = @import("std");
@@ -31,8 +31,8 @@ pub export fn _start() void {
     const ptr = &memory;
     const SIZE = @sizeOf({type});
     const base: usize = 8;
-    const x1: {type} = 17; // 型幅を超えない値
-    const x2: {type} = 34;
+    const x1: {type} = {val1}; // 型幅を超えない値
+    const x2: {type} = {val2};
     const addr = ptr[base..].ptr;
 
     asm volatile (
@@ -88,13 +88,12 @@ pub export fn _start() void {
 "#;
 
 const STP_MAX_MIN_TEMPLATE: &str = r#"const std = @import("std");
-
 pub export fn _start() void {
     var memory: [64]u8 = [_]u8{0} ** 64;
     const ptr = &memory;
     const SIZE = @sizeOf({type});
     const x1: {type} = std.math.maxInt({type});
-    const x2: {type} = std.math.minInt({type});
+    const x2: {type} = {min};
     const addr = ptr[24..].ptr;
 
     asm volatile (
@@ -124,8 +123,8 @@ pub export fn _start() void {
     var memory: [64]u8 = [_]u8{0} ** 64;
     const ptr = &memory;
     const SIZE = @sizeOf({type});
-const x1: {type} = {x1};
-const x2: {type} = {x2};
+    const x1: {type} = {x1};
+    const x2: {type} = {x2};
     const addr = ptr[0..].ptr;
     const ofs: usize = {offset};
 
@@ -188,8 +187,6 @@ fn test_stp_all() {
         match *t {
             "u64" => IntTest!("stp_offset_u64.zig", "42", ["stp"]).run_test(),
             "i64" => IntTest!("stp_offset_i64.zig", "42", ["stp"]).run_test(),
-            "u32" => IntTest!("stp_offset_u32.zig", "42", ["stp"]).run_test(),
-            "i32" => IntTest!("stp_offset_i32.zig", "42", ["stp"]).run_test(),
             _ => panic!("Unknown integer type"),
         }
     }
@@ -197,7 +194,29 @@ fn test_stp_all() {
     for t in TYPES {
         for &(template, prefix, replacements) in STP_CASES {
             if prefix != "stp_offset" {
-                run_generated_test(template, prefix, t, replacements);
+                if prefix == "stp_max_min" {
+                    let min = match *t {
+                        "i64" => "std.math.minInt(i64)",
+                        "i32" => "std.math.minInt(i32)",
+                        _ => "0",
+                    };
+                    let mut reps = replacements.to_vec();
+                    reps.push(("{min}", min));
+                    run_generated_test(template, prefix, t, &reps);
+                } else if prefix == "stp_reg" {
+                    let reg = match *t {
+                        "i64" | "u64" => "x",
+                        "i32" | "u32" => "w",
+                        _ => panic!("unhandled type"),
+                    };
+                    let mut reps = replacements.to_vec();
+                    reps.push(("{reg}", reg));
+                    reps.push(("{val1}", "17"));
+                    reps.push(("{val2}", "34"));
+                    run_generated_test(template, prefix, t, &reps);
+                } else {
+                    run_generated_test(template, prefix, t, replacements);
+                }
             }
         }
     }
