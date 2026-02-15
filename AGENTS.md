@@ -2,18 +2,38 @@
 
 ## Project Overview
 `altarm` is a binary translation system converting AArch64 (ARMv8) ELF binaries to WebAssembly (WASI).
-It statically lifts instructions to run ARM Linux executables in Wasm environments (browsers, standalone).
-The core pipeline involves: **Parsing ELF** (goblin) -> **Decoding Instructions** (yaxpeax) -> **Lifting to Wasm** (walrus).
+It statically lifts instructions to run ARM Linux executables in Wasm environments.
+
+**Key Pipeline:**
+ELF Parser (goblin) -> Decoder (yaxpeax) -> Lifter (walrus) -> Wasm Binary.
 
 **Goals:** Run AArch64 Linux apps in Wasm runtimes.
 **Non-Goals:** Thread support (complexity), Dynamic linking.
+
+## Architecture & Codebase Map
+
+### Directory Structure
+*   `src/main.rs`: Entry point (`altarm`).
+*   `src/bin/tester.rs`: Ad-hoc verification tool comparing native vs. translated execution.
+*   `src/wasm_emitter/`: Core translation logic.
+    *   `mod.rs`: Main dispatcher (`WasmEmitter`).
+    *   `instrs/`: Instruction handlers (dispatches opcodes).
+    *   `context.rs`: Maps ARM registers to Wasm locals/globals.
+*   `src/lib.rs`: Shared library components (`lifter`, `cfg`, `relooper_adapter`).
+*   `run_zig.sh`: Helper script to compile & run Zig files via QEMU/WSL for reference output.
+
+### Key Dependencies
+*   **`yaxpeax-arm`**: Decoder. (Note: Known issues with some System Register operands).
+*   **`walrus`**: Wasm binary generator (`FunctionBuilder`).
+*   **`relooper`**: Reconstructs structured control flow from CFG.
+*   **`ghost-cell`**: `GhostToken` for safe shared mutability in the emitter.
 
 ## Environment & Build
 
 ### Prerequisites
 *   **Rust:** Latest stable (Edition 2024).
-*   **Zig:** Version 0.13.0+ (Required for compiling integration test sources/cross-compilation).
-*   **WSL/QEMU:** Required for running native verification. `run_zig.sh` and `tester` rely on `qemu-aarch64` (usually via WSL on Windows) to execute the reference AArch64 binaries.
+*   **Zig:** Version 0.13.0+ (Required for compiling integration test sources).
+*   **WSL/QEMU:** Required for running native verification. `run_zig.sh` and `tester` rely on `qemu-aarch64` (usually via WSL on Windows).
 
 ### Core Commands
 *   **Build:** `cargo build --release` (Use release for performance).
@@ -34,23 +54,20 @@ cargo fmt && cargo clippy && cargo test
 
 ### 1. Integration Tests (Strict)
 The primary verification mechanism is the integration suite rooted in `tests/integration_test.rs`.
-Tests compile Zig code to AArch64, translate it to Wasm, run the Wasm, and verify behavior via **exit codes**.
 
 **Rules:**
 1.  **One Test, One Purpose:** Create a separate `.zig` file for each specific test case.
-2.  **No Stdout:** Tests cannot rely on `std.debug.print` or `printf`.
+2.  **No Stdout:** Tests cannot rely on `std.debug.print`.
 3.  **Exit Code Verification:** Tests must verify results by exiting with a specific code (syscall 93).
-    *   **Success:** Typically code `42` (or checked specific value).
-    *   **Failure:** `1`, `2`, `3`, etc., to indicate specific failure points.
-    *   **Limit:** Exit code must be 0-127.
+    *   **Success:** typically code `42`.
+    *   **Failure:** `1`, `2`, `3` to indicate failure points.
 
 **Running Specific Integration Tests:**
+To run a single test, use the `integration_test` target with a filter.
 ```bash
-# Pattern: cargo test --test integration_test <module_path>::<function_name>
-cargo test --test integration_test test_end_to_end_zig_add
-cargo test --test integration_test arith::adds::adds_test::test_adds_reg
+# Pattern: cargo test --test integration_test <path>::<test_name>
+cargo test --test integration_test arith::add::test_add_reg_i64
 ```
-
 ### 2. Test Structure & Organization
 
 The integration test suite follows a hierarchical structure mapping to AArch64 instruction categories.
@@ -58,66 +75,59 @@ The integration test suite follows a hierarchical structure mapping to AArch64 i
 **Directory Hierarchy:**
 ```text
 tests/
-├── integration_test.rs       # Entry point (declares top-level modules)
-├── util.rs                   # Compilation & Execution harness
+├── integration_test.rs       # Entry point
+├── util.rs                   # Harness
 ├── arith/                    # Arithmetic Instructions
 │   ├── add/
-│   │   ├── mod.rs            # Rust test definitions for ADD
-│   │   └── add_reg_i64.zig   # Specific test case source
+│   │   ├── mod.rs            # Rust test definitions
+│   │   └── add_reg_i64.zig   # Zig source
 │   └── sub/ ...
-├── memory/                   # Memory Operations
-│   ├── stp/
-│   │   ├── mod.rs            # Rust test definitions for STP
-│   │   └── stp_basic.zig     # Specific test case source
-│   └── ldr/ ...
-└── ... (base, binop, cond)
+└── ...
 ```
-
-**Adding a New Test Case:**
-1.  **Locate Category:** Find the appropriate folder (e.g., `tests/arith/add/`).
-2.  **Create Zig File:** Add your test case (e.g., `new_edge_case.zig`).
-    *   Ensure it exits with code 42 (success) or distinct error codes.
-    *   No `stdout` usage.
-3.  **Register in Rust:** Edit the corresponding `mod.rs` to add the test function.
-    *   Use the `test_file!` macro (or equivalent pattern in `mod.rs`) to bind the `.zig` file to a Rust test.
-    *   Example: `test_file!(test_name, "path/to/file.zig");`
-4.  **Verify:** Run `cargo test --test integration_test <path_to_mod>::<test_name>`.
 
 ### 3. Ad-hoc Verification (`tester` & `run_zig.sh`)
-Use these tools for end-to-end verification of arbitrary Zig files during development (especially for files with Stdout output).
+For rapid feedback on a specific Zig file without registering it in the test suite:
 
-#### A. Automated Comparison (`tester`)
-Runs the full cycle: Zig -> AArch64 -> Native Run (Reference) vs Zig -> AArch64 -> Wasm -> Wasm Run (Target).
-It automatically handles invoking WSL for the native part.
+**A. Automated Comparison (`tester`)**
+Runs: Zig -> AArch64 -> Native Run (Reference) vs Zig -> AArch64 -> Wasm -> Wasm Run (Target).
 ```bash
-cargo run --bin tester tests/memory/stp/stp_basic.zig
+cargo run --bin tester tests/arith/add/add_reg_i64.zig
 ```
 
-#### B. Manual Native Reference (`run_zig.sh`)
-If you need to see *only* how the code behaves natively on AArch64 (via QEMU) or debug the reference behavior:
+**B. Manual Native Reference (`run_zig.sh`)**
+See *only* how the code behaves natively on AArch64 (via QEMU):
 ```bash
-# Usage: wsl ./run_zig.sh <path_to_zig_file>
-wsl ./run_zig.sh tests/memory/stp/stp_basic.zig
+wsl ./run_zig.sh tests/arith/add/add_reg_i64.zig
 ```
-*Note: This script compiles the Zig file to `aarch64-linux-musl` and runs it immediately.*
 
-## Architecture & Codebase Map
+## Code Style & Conventions
 
-### Directory Structure
-*   `run_zig.sh`: Helper script to compile & run Zig files via QEMU/WSL for reference output.
-*   `src/main.rs`: Entry point (`altarm`).
-*   `src/bin/tester.rs`: Ad-hoc verification tool comparing native vs. translated execution.
-*   `src/wasm_emitter/`: Core translation logic.
-    *   `mod.rs`: Main dispatcher (`WasmEmitter`).
-    *   `instrs/`: Instruction handlers (dispatches opcodes).
-    *   `context.rs`: Maps ARM registers to Wasm locals/globals.
-*   `src/lib.rs`: Shared library components (`lifter`, `cfg`, `relooper_adapter`).
+### Reference Implementation
+When implementing new features, **mimic the style of these reference files**:
 
-### Key Dependencies
-*   **`yaxpeax-arm`**: Decoder. (Note: Known issues with some System Register operands).
-*   **`walrus`**: Wasm binary generator (`FunctionBuilder`).
-*   **`relooper`**: Reconstructs structured control flow from CFG.
-*   **`ghost-cell`**: `GhostToken` for safe shared mutability in the emitter.
+*   **Instruction Emission:** See `src/wasm_emitter/instrs/normal/binary.rs` (specifically `emit_ands`).
+    *   Observe how `SimulationCtx` and `GhostToken` are used.
+    *   Follow the pattern: `ctx.pass(token).operand(...).binop(...)`.
+    *   Handle 32-bit vs 64-bit operations explicitly (see `is_32bit` logic in `emit_ands`).
+
+*   **Integration Tests:** See `tests/arith/add/`.
+    *   **Structure:** `mod.rs` registers tests using the `IntTest!` macro.
+    *   **Content:** `.zig` files are self-contained and exit with code 42 on success.
+
+### Formatting & Imports
+*   **Formatting:** Strictly follow `rustfmt`.
+*   **Imports:** Group imports by:
+    1.  Standard Library (`std`)
+    2.  External Crates (`walrus`, `yaxpeax_arm`, `ghost_cell`)
+    3.  Internal Modules (`crate`, `super`)
+*   **Naming:** `snake_case` (fns/vars), `CamelCase` (types), `SCREAMING_SNAKE` (consts).
+
+### Types & Error Handling
+*   **Safety:** The codebase uses `ghost_cell` for safe shared mutability. Respect `GhostToken` usage.
+*   **Errors:**
+    *   Top-level binaries: `anyhow::Result`.
+    *   Libraries: `Result` or `Option`.
+    *   **Panics:** Only for unreachable states or unimplemented instruction variants that are invalid in this context.
 
 ## Implementation Guidelines
 
@@ -125,25 +135,16 @@ wsl ./run_zig.sh tests/memory/stp/stp_basic.zig
 1.  **Analyze**: Use `llvm-objdump -d` or `disasm` to see AArch64 encoding.
 2.  **Decode**: Identify the `yaxpeax_arm::Opcode`.
 3.  **Implement**: Add handler in `src/wasm_emitter/instrs/normal/` or `simd/`.
-    *   **Model**: See `arithmetic.rs` (ALU) or `memory.rs` (Load/Store).
+    *   **Model**: See `binary.rs` (specifically `emit_ands`) for best practices.
     *   Use `walrus::FunctionBuilder` to emit Wasm opcodes.
     *   Map ARM registers via `SimulationCtx`.
 4.  **Register**: Update `src/wasm_emitter/instrs/mod.rs`.
-5.  **Test**: Create `.zig` file in `tests/`, add `_test.rs`, run specific test case.
+5.  **Test**: Create `.zig` file in `tests/<category>/<instruction>/`.
+    *   **Reference**: See `tests/arith/add` for directory structure and file content.
+    *   Run specific test: `cargo test --test integration_test <path>::<test_name>`.
 
-### Code Style
-*   **Formatting**: Strictly `rustfmt`.
-*   **Imports**: Group standard (`std`), external crates, then internal (`crate`, `super`).
-*   **Naming**: `snake_case` (fns/vars), `CamelCase` (types), `SCREAMING_SNAKE` (consts).
-*   **Idiomatic Rust**: Use `match` for control flow. Prefer `Option`/`Result` over panics.
-*   **Error Handling**: Use `anyhow::Result` for top-level binaries (`main`, `tester`), `Result<T, E>` for libraries.
-*   **Comments**: Explain *why* complex logic exists. Do NOT use commented-out code as reference.
-
-## Agent Protocol & Safety
-1.  **Path Handling**: ALWAYS use absolute paths. Resolve relative paths against `D:\projects\altarm`.
-2.  **Git Workflow**:
-    *   **Commits**: Conventional Commits (`feat:`, `fix:`, `refactor:`, `test:`, `docs:`).
-    *   **Atomic**: One logical change per commit.
-    *   **Safety**: No force push. No secrets.
-3.  **Assumptions**: Never assume file content. `read` before `edit`.
-4.  **Dependencies**: Do not add new `Cargo.toml` deps without explicit approval.
+## Agent Protocol
+1.  **Paths:** ALWAYS use absolute paths. Resolve relative paths against `D:\projects\altarm`.
+2.  **Git Workflow**: Atomic commits with Conventional Commits (`feat:`, `fix:`, `refactor:`, `test:`, `docs:`).
+3.  **Assumptions:** Never assume file content. `read` before `edit`.
+4.  **Verification:** ALWAYS run `cargo test` before claiming a task is done.
