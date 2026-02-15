@@ -24,6 +24,56 @@ use std::fs;
 const TYPES: &[&str] = &["i64", "u64"];
 
 // Zig テンプレート全文をstatic文字列で定義 ====================
+
+// --- stp wN, wN, [pN] (i32ペア) 用テンプレート ---
+const STP_W_I32_TEMPLATE: &str = r#"const std = @import("std");
+
+pub export fn _start() void {
+    var memory: [16]u8 = [_]u8{0} ** 16;
+    const base: usize = 4;
+    const x1: i32 = {val1};
+    const x2: i32 = {val2};
+    const p = &memory[base];
+
+    asm volatile (
+        "stp w1, w2, [%[p]]"
+        :
+        : [p] "r" (p), [w1] "r" (x1), [w2] "r" (x2)
+        : .{ .memory = true }
+    );
+
+    var ok: bool = true;
+    if (std.mem.bytesToValue(i32, memory[base..base+4]) != x1) ok = false;
+    if (std.mem.bytesToValue(i32, memory[base+4..base+8]) != x2) ok = false;
+
+    const code: u64 = if (ok) 42 else 1;
+    asm volatile (
+        "mov x0, %[code]\\nmov x8, #93\\nsvc #0"
+        :
+        : [code] "r" (code)
+        : .{ .memory = true }
+    );
+}
+"#;
+
+const STP_W_I32_CASES: &[(&str, &str)] = &[("{val1}", "0x12345678"), ("{val2}", "-0x23456789")];
+
+#[test]
+fn test_stp_w_i32() {
+    let mut content = STP_W_I32_TEMPLATE.to_owned();
+    for &(k, v) in STP_W_I32_CASES {
+        content = content.replace(k, v);
+    }
+    let file_name = "__gen_stp_w_i32.zig";
+    let file_path = std::path::Path::new(file!())
+        .parent()
+        .unwrap()
+        .join(file_name);
+    std::fs::write(&file_path, &content).expect("Failed to write generated zig file");
+    IntTest!(file_name, "42", ["stp"]).run_test();
+    let _ = std::fs::remove_file(file_path);
+}
+
 const STP_REG_TEMPLATE: &str = r#"const std = @import("std");
 
 pub export fn _start() void {
