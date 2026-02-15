@@ -46,9 +46,7 @@ impl OpcodeContext {
                         ctx.pass(token)
                             .const_(walrus::ir::Value::V128(0))
                             .const_(walrus::ir::Value::F32(*imm as f32))
-                            .binop(walrus::ir::BinaryOp::F32x4ReplaceLane { idx: 0 })
-                            .unop(UnaryOp::I32WrapI64)
-                            .unop(UnaryOp::I64ExtendUI32);
+                            .binop(walrus::ir::BinaryOp::F32x4ReplaceLane { idx: 0 });
                         ctx.pass(token).vreg_set(*idx as usize);
                         return;
                     }
@@ -81,6 +79,7 @@ impl OpcodeContext {
                         ctx.pass(token).const_(walrus::ir::Value::V128(0));
                         ctx.pass(token).reg_with_zero(*src_idx as usize); // Load Wn (i32)
                         ctx.pass(token)
+                            .unop(UnaryOp::I32WrapI64)
                             .unop(UnaryOp::F32ReinterpretI32)
                             .binop(walrus::ir::BinaryOp::F32x4ReplaceLane { idx: 0 });
                         ctx.pass(token).vreg_set(*dest_idx as usize);
@@ -112,7 +111,8 @@ impl OpcodeContext {
                         ctx.pass(token)
                             .vreg(*src_idx as usize)
                             .unop(UnaryOp::F32x4ExtractLane { idx: 0 })
-                            .unop(UnaryOp::I32ReinterpretF32);
+                            .unop(UnaryOp::I32ReinterpretF32)
+                            .unop(UnaryOp::I64ExtendUI32);
                         ctx.pass(token).reg_with_zero_set(*dest_idx as usize);
                         return;
                     }
@@ -180,68 +180,61 @@ impl OpcodeContext {
         let op1 = &inst.operands[1];
         let op2 = &inst.operands[2];
 
-        // 対応: D(64bit)ならF64, S(32bit)ならF32でWASMに分岐
-        let (ty, lane_extract, lane_replace, binop) = match (&op1, &op2, &dest) {
+        match (dest, op1, op2) {
+            // Scalar f64 (D register)
             (
+                Operand::SIMDRegister(SIMDSizeCode::D, dest_idx),
                 Operand::SIMDRegister(SIMDSizeCode::D, op1_idx),
                 Operand::SIMDRegister(SIMDSizeCode::D, op2_idx),
-                Operand::SIMDRegister(SIMDSizeCode::D, dest_idx),
-            ) => (
-                "f64",
-                UnaryOp::F64x2ExtractLane { idx: 0 },
-                walrus::ir::BinaryOp::F64x2ReplaceLane { idx: 0 },
-                BinaryOp::F64Add,
-            ),
+            ) => {
+                ctx.pass(token).const_(walrus::ir::Value::V128(0));
+                ctx.pass(token)
+                    .vreg(*op1_idx as usize)
+                    .unop(UnaryOp::F64x2ExtractLane { idx: 0 });
+                ctx.pass(token)
+                    .vreg(*op2_idx as usize)
+                    .unop(UnaryOp::F64x2ExtractLane { idx: 0 });
+                ctx.pass(token).binop(BinaryOp::F64Add);
+                ctx.pass(token)
+                    .binop(walrus::ir::BinaryOp::F64x2ReplaceLane { idx: 0 });
+                ctx.pass(token).vreg_set(*dest_idx as usize);
+            }
+            // Scalar f32 (S register)
             (
+                Operand::SIMDRegister(SIMDSizeCode::S, dest_idx),
                 Operand::SIMDRegister(SIMDSizeCode::S, op1_idx),
                 Operand::SIMDRegister(SIMDSizeCode::S, op2_idx),
-                Operand::SIMDRegister(SIMDSizeCode::S, dest_idx),
-            ) => (
-                "f32",
-                UnaryOp::F32x4ExtractLane { idx: 0 },
-                walrus::ir::BinaryOp::F32x4ReplaceLane { idx: 0 },
-                BinaryOp::F32Add,
-            ),
+            ) => {
+                ctx.pass(token).const_(walrus::ir::Value::V128(0));
+                ctx.pass(token)
+                    .vreg(*op1_idx as usize)
+                    .unop(UnaryOp::F32x4ExtractLane { idx: 0 });
+                ctx.pass(token)
+                    .vreg(*op2_idx as usize)
+                    .unop(UnaryOp::F32x4ExtractLane { idx: 0 });
+                ctx.pass(token).binop(BinaryOp::F32Add);
+                ctx.pass(token)
+                    .binop(walrus::ir::BinaryOp::F32x4ReplaceLane { idx: 0 });
+                ctx.pass(token).vreg_set(*dest_idx as usize);
+            }
+            // Vector (Q register) f32x4 add
+            (
+                Operand::SIMDRegister(SIMDSizeCode::Q, dest_idx),
+                Operand::SIMDRegister(SIMDSizeCode::Q, op1_idx),
+                Operand::SIMDRegister(SIMDSizeCode::Q, op2_idx),
+            ) => {
+                // 128bit SIMD: need to know if elements are f32 or f64, but we'll assume f32 for now
+                // (if f64: use F64x2Add instead)
+                // TODO: This section may need refinement if element width can be determined from instruction
+                ctx.pass(token).vreg(*op1_idx as usize);
+                ctx.pass(token).vreg(*op2_idx as usize);
+                ctx.pass(token).binop(BinaryOp::F32x4Add);
+                ctx.pass(token).vreg_set(*dest_idx as usize);
+            }
             _ => panic!(
                 "FADD: unsupported operand combination: {:?} {:?} {:?}",
                 op1, op2, dest
             ),
-        };
-
-        // Prepare result vector: v128(0)
-        ctx.pass(token).const_(walrus::ir::Value::V128(0));
-
-        // Load op1
-        if let Operand::SIMDRegister(_, idx) = op1 {
-            ctx.pass(token)
-                .vreg(*idx as usize)
-                .unop(lane_extract.clone());
-        } else {
-            panic!("FADD op1 not SIMD register");
-        }
-        // Load op2
-        if let Operand::SIMDRegister(_, idx) = op2 {
-            ctx.pass(token)
-                .vreg(*idx as usize)
-                .unop(lane_extract.clone());
-        } else {
-            panic!("FADD op2 not SIMD register");
-        }
-        // Add (type-specific)
-        ctx.pass(token).binop(binop);
-        // Insert result into lane 0 of v128
-        ctx.pass(token).binop(lane_replace);
-        // Store (for S: i32->i64 slot)
-        if let Operand::SIMDRegister(size, idx) = dest {
-            match size {
-                SIMDSizeCode::S => {
-                    ctx.pass(token).unop(UnaryOp::I32WrapI64);
-                }
-                _ => {}
-            }
-            ctx.pass(token).vreg_set(*idx as usize);
-        } else {
-            panic!("FADD dest not SIMD register");
         }
     }
 
@@ -367,30 +360,46 @@ impl OpcodeContext {
                     ctx.pass(token).save_scratch_i64(1);
                     // f32 flag logic (parallels f64)
                     // Z Flag
-                    ctx.pass(token).load_scratch_i64(0).unop(UnaryOp::I32WrapI64);
+                    ctx.pass(token)
+                        .load_scratch_i64(0)
+                        .unop(UnaryOp::I32WrapI64);
                     ctx.pass(token).unop(UnaryOp::F32ReinterpretI32);
-                    ctx.pass(token).load_scratch_i64(1).unop(UnaryOp::I32WrapI64);
+                    ctx.pass(token)
+                        .load_scratch_i64(1)
+                        .unop(UnaryOp::I32WrapI64);
                     ctx.pass(token).unop(UnaryOp::F32ReinterpretI32);
                     ctx.pass(token).binop(BinaryOp::F32Eq);
                     ctx.pass(token).flag_z_set();
                     // N Flag
-                    ctx.pass(token).load_scratch_i64(0).unop(UnaryOp::I32WrapI64);
+                    ctx.pass(token)
+                        .load_scratch_i64(0)
+                        .unop(UnaryOp::I32WrapI64);
                     ctx.pass(token).unop(UnaryOp::F32ReinterpretI32);
-                    ctx.pass(token).load_scratch_i64(1).unop(UnaryOp::I32WrapI64);
+                    ctx.pass(token)
+                        .load_scratch_i64(1)
+                        .unop(UnaryOp::I32WrapI64);
                     ctx.pass(token).unop(UnaryOp::F32ReinterpretI32);
                     ctx.pass(token).binop(BinaryOp::F32Lt);
                     ctx.pass(token).flag_n_set();
                     // V flag (unordered)
                     // Is op1 NaN
-                    ctx.pass(token).load_scratch_i64(0).unop(UnaryOp::I32WrapI64);
+                    ctx.pass(token)
+                        .load_scratch_i64(0)
+                        .unop(UnaryOp::I32WrapI64);
                     ctx.pass(token).unop(UnaryOp::F32ReinterpretI32);
-                    ctx.pass(token).load_scratch_i64(0).unop(UnaryOp::I32WrapI64);
+                    ctx.pass(token)
+                        .load_scratch_i64(0)
+                        .unop(UnaryOp::I32WrapI64);
                     ctx.pass(token).unop(UnaryOp::F32ReinterpretI32);
                     ctx.pass(token).binop(BinaryOp::F32Ne);
                     // Is op2 NaN?
-                    ctx.pass(token).load_scratch_i64(1).unop(UnaryOp::I32WrapI64);
+                    ctx.pass(token)
+                        .load_scratch_i64(1)
+                        .unop(UnaryOp::I32WrapI64);
                     ctx.pass(token).unop(UnaryOp::F32ReinterpretI32);
-                    ctx.pass(token).load_scratch_i64(1).unop(UnaryOp::I32WrapI64);
+                    ctx.pass(token)
+                        .load_scratch_i64(1)
+                        .unop(UnaryOp::I32WrapI64);
                     ctx.pass(token).unop(UnaryOp::F32ReinterpretI32);
                     ctx.pass(token).binop(BinaryOp::F32Ne);
                     ctx.pass(token).binop(BinaryOp::I32Or);
@@ -401,9 +410,13 @@ impl OpcodeContext {
                     ctx.pass(token).unop(UnaryOp::I32WrapI64);
                     ctx.pass(token).flag_v_set();
                     // C flag
-                    ctx.pass(token).load_scratch_i64(0).unop(UnaryOp::I32WrapI64);
+                    ctx.pass(token)
+                        .load_scratch_i64(0)
+                        .unop(UnaryOp::I32WrapI64);
                     ctx.pass(token).unop(UnaryOp::F32ReinterpretI32);
-                    ctx.pass(token).load_scratch_i64(1).unop(UnaryOp::I32WrapI64);
+                    ctx.pass(token)
+                        .load_scratch_i64(1)
+                        .unop(UnaryOp::I32WrapI64);
                     ctx.pass(token).unop(UnaryOp::F32ReinterpretI32);
                     ctx.pass(token).binop(BinaryOp::F32Ge);
                     ctx.pass(token).load_scratch_i64(2); // Unordered

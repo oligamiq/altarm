@@ -293,10 +293,13 @@ impl OpcodeContext {
         let dest = &inst.operands[0];
         let mem_operand = &inst.operands[1];
 
-        let size = match dest {
-            Operand::Register(SizeCode::X, _) | Operand::RegisterOrSP(SizeCode::X, _) => 8,
-            Operand::Register(SizeCode::W, _) | Operand::RegisterOrSP(SizeCode::W, _) => 4,
-            _ => 8,
+        let (size, is_simd) = match dest {
+            Operand::SIMDRegister(SIMDSizeCode::Q, _) => (16, true),
+            Operand::SIMDRegister(SIMDSizeCode::D, _) => (8, true),
+            Operand::SIMDRegister(SIMDSizeCode::S, _) => (4, true),
+            Operand::Register(SizeCode::X, _) | Operand::RegisterOrSP(SizeCode::X, _) => (8, false),
+            Operand::Register(SizeCode::W, _) | Operand::RegisterOrSP(SizeCode::W, _) => (4, false),
+            _ => (8, false),
         };
 
         match mem_operand {
@@ -317,13 +320,46 @@ impl OpcodeContext {
                 // Wrap address for load
                 ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
 
-                if size == 4 {
-                    ctx.pass(token).load_mem_i32();
-                    ctx.pass(token).unop(walrus::ir::UnaryOp::I64ExtendUI32);
+                if is_simd {
+                    if size == 16 {
+                        ctx.pass(token).load_mem_v128();
+                        if let Operand::SIMDRegister(_, idx) = dest {
+                            ctx.pass(token).vreg_set(*idx as usize);
+                        }
+                    } else if size == 8 {
+                        ctx.pass(token).load_mem(); // i64
+                        ctx.pass(token).save_scratch_i64(0);
+                        ctx.pass(token).const_(walrus::ir::Value::V128(0));
+                        ctx.pass(token).load_scratch_i64(0);
+                        ctx.pass(token).unop(walrus::ir::UnaryOp::F64ReinterpretI64);
+                        ctx.pass(token)
+                            .binop(walrus::ir::BinaryOp::F64x2ReplaceLane { idx: 0 });
+                        if let Operand::SIMDRegister(_, idx) = dest {
+                            ctx.pass(token).vreg_set(*idx as usize);
+                        }
+                    } else if size == 4 {
+                        ctx.pass(token).load_mem_i32(); // i32
+                        ctx.pass(token).unop(walrus::ir::UnaryOp::I64ExtendUI32);
+                        ctx.pass(token).save_scratch_i64(0);
+                        ctx.pass(token).const_(walrus::ir::Value::V128(0));
+                        ctx.pass(token).load_scratch_i64(0);
+                        ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
+                        ctx.pass(token).unop(walrus::ir::UnaryOp::F32ReinterpretI32);
+                        ctx.pass(token)
+                            .binop(walrus::ir::BinaryOp::F32x4ReplaceLane { idx: 0 });
+                        if let Operand::SIMDRegister(_, idx) = dest {
+                            ctx.pass(token).vreg_set(*idx as usize);
+                        }
+                    }
                 } else {
-                    ctx.pass(token).load_mem();
+                    if size == 4 {
+                        ctx.pass(token).load_mem_i32();
+                        ctx.pass(token).unop(walrus::ir::UnaryOp::I64ExtendUI32);
+                    } else {
+                        ctx.pass(token).load_mem();
+                    }
+                    ctx.pass(token).reg_operand_set(dest);
                 }
-                ctx.pass(token).reg_operand_set(dest);
             }
             Operand::RegPostIndex(base, offset) => {
                 let base_idx = *base as usize;
@@ -333,16 +369,49 @@ impl OpcodeContext {
                 // Stack: [Addr]
 
                 ctx.pass(token).twice(); // [Addr, Addr]
-                // Wrap address for load
+                                         // Wrap address for load
                 ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
 
-                if size == 4 {
-                    ctx.pass(token).load_mem_i32();
-                    ctx.pass(token).unop(walrus::ir::UnaryOp::I64ExtendUI32);
+                if is_simd {
+                    if size == 16 {
+                        ctx.pass(token).load_mem_v128();
+                        if let Operand::SIMDRegister(_, idx) = dest {
+                            ctx.pass(token).vreg_set(*idx as usize);
+                        }
+                    } else if size == 8 {
+                        ctx.pass(token).load_mem(); // i64
+                        ctx.pass(token).save_scratch_i64(0);
+                        ctx.pass(token).const_(walrus::ir::Value::V128(0));
+                        ctx.pass(token).load_scratch_i64(0);
+                        ctx.pass(token).unop(walrus::ir::UnaryOp::F64ReinterpretI64);
+                        ctx.pass(token)
+                            .binop(walrus::ir::BinaryOp::F64x2ReplaceLane { idx: 0 });
+                        if let Operand::SIMDRegister(_, idx) = dest {
+                            ctx.pass(token).vreg_set(*idx as usize);
+                        }
+                    } else if size == 4 {
+                        ctx.pass(token).load_mem_i32(); // i32
+                        ctx.pass(token).unop(walrus::ir::UnaryOp::I64ExtendUI32);
+                        ctx.pass(token).save_scratch_i64(0);
+                        ctx.pass(token).const_(walrus::ir::Value::V128(0));
+                        ctx.pass(token).load_scratch_i64(0);
+                        ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
+                        ctx.pass(token).unop(walrus::ir::UnaryOp::F32ReinterpretI32);
+                        ctx.pass(token)
+                            .binop(walrus::ir::BinaryOp::F32x4ReplaceLane { idx: 0 });
+                        if let Operand::SIMDRegister(_, idx) = dest {
+                            ctx.pass(token).vreg_set(*idx as usize);
+                        }
+                    }
                 } else {
-                    ctx.pass(token).load_mem();
+                    if size == 4 {
+                        ctx.pass(token).load_mem_i32();
+                        ctx.pass(token).unop(walrus::ir::UnaryOp::I64ExtendUI32);
+                    } else {
+                        ctx.pass(token).load_mem();
+                    }
+                    ctx.pass(token).reg_operand_set(dest);
                 }
-                ctx.pass(token).reg_operand_set(dest);
 
                 // Stack: [Addr] (Old base)
                 ctx.pass(token).i64_const(offset);
@@ -371,12 +440,13 @@ impl OpcodeContext {
         let dest2 = &inst.operands[1];
         let mem_operand = &inst.operands[2];
 
-        let size = match dest1 {
-            Operand::SIMDRegister(SIMDSizeCode::Q, _) => 16,
-            Operand::SIMDRegister(SIMDSizeCode::D, _) => 8,
-            Operand::Register(SizeCode::X, _) | Operand::RegisterOrSP(SizeCode::X, _) => 8,
-            Operand::Register(SizeCode::W, _) | Operand::RegisterOrSP(SizeCode::W, _) => 4,
-            _ => 8,
+        let (size, is_simd) = match dest1 {
+            Operand::SIMDRegister(SIMDSizeCode::Q, _) => (16, true),
+            Operand::SIMDRegister(SIMDSizeCode::D, _) => (8, true),
+            Operand::SIMDRegister(SIMDSizeCode::S, _) => (4, true),
+            Operand::Register(SizeCode::X, _) | Operand::RegisterOrSP(SizeCode::X, _) => (8, false),
+            Operand::Register(SizeCode::W, _) | Operand::RegisterOrSP(SizeCode::W, _) => (4, false),
+            _ => (8, false),
         };
 
         match mem_operand {
@@ -405,19 +475,44 @@ impl OpcodeContext {
                 // Load Dest1 at [Addr]
                 ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
 
-                if size == 16 {
-                    ctx.pass(token).load_mem_v128();
-                    if let Operand::SIMDRegister(_, idx) = dest1 {
-                        ctx.pass(token).vreg_set(*idx as usize);
-                    } else {
-                        panic!("LDP: Expected SIMD register for vector dest1");
+                if is_simd {
+                    if size == 16 {
+                        ctx.pass(token).load_mem_v128();
+                        if let Operand::SIMDRegister(_, idx) = dest1 {
+                            ctx.pass(token).vreg_set(*idx as usize);
+                        }
+                    } else if size == 8 {
+                        ctx.pass(token).load_mem(); // i64
+                        ctx.pass(token).save_scratch_i64(0);
+                        ctx.pass(token).const_(walrus::ir::Value::V128(0));
+                        ctx.pass(token).load_scratch_i64(0);
+                        ctx.pass(token).unop(walrus::ir::UnaryOp::F64ReinterpretI64);
+                        ctx.pass(token)
+                            .binop(walrus::ir::BinaryOp::F64x2ReplaceLane { idx: 0 });
+                        if let Operand::SIMDRegister(_, idx) = dest1 {
+                            ctx.pass(token).vreg_set(*idx as usize);
+                        }
+                    } else if size == 4 {
+                        ctx.pass(token).load_mem_i32();
+                        ctx.pass(token).unop(walrus::ir::UnaryOp::I64ExtendUI32);
+                        ctx.pass(token).save_scratch_i64(0);
+                        ctx.pass(token).const_(walrus::ir::Value::V128(0));
+                        ctx.pass(token).load_scratch_i64(0);
+                        ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
+                        ctx.pass(token).unop(walrus::ir::UnaryOp::F32ReinterpretI32);
+                        ctx.pass(token)
+                            .binop(walrus::ir::BinaryOp::F32x4ReplaceLane { idx: 0 });
+                        if let Operand::SIMDRegister(_, idx) = dest1 {
+                            ctx.pass(token).vreg_set(*idx as usize);
+                        }
                     }
-                } else if size == 4 {
-                    ctx.pass(token).load_mem_i32();
-                    ctx.pass(token).unop(walrus::ir::UnaryOp::I64ExtendUI32);
-                    ctx.pass(token).reg_operand_set(dest1);
                 } else {
-                    ctx.pass(token).load_mem();
+                    if size == 4 {
+                        ctx.pass(token).load_mem_i32();
+                        ctx.pass(token).unop(walrus::ir::UnaryOp::I64ExtendUI32);
+                    } else {
+                        ctx.pass(token).load_mem();
+                    }
                     ctx.pass(token).reg_operand_set(dest1);
                 }
 
@@ -428,19 +523,44 @@ impl OpcodeContext {
                 ctx.pass(token).binop(BinaryOp::I64Add);
                 ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
 
-                if size == 16 {
-                    ctx.pass(token).load_mem_v128();
-                    if let Operand::SIMDRegister(_, idx) = dest2 {
-                        ctx.pass(token).vreg_set(*idx as usize);
-                    } else {
-                        panic!("LDP: Expected SIMD register for vector dest2");
+                if is_simd {
+                    if size == 16 {
+                        ctx.pass(token).load_mem_v128();
+                        if let Operand::SIMDRegister(_, idx) = dest2 {
+                            ctx.pass(token).vreg_set(*idx as usize);
+                        }
+                    } else if size == 8 {
+                        ctx.pass(token).load_mem(); // i64
+                        ctx.pass(token).save_scratch_i64(0);
+                        ctx.pass(token).const_(walrus::ir::Value::V128(0));
+                        ctx.pass(token).load_scratch_i64(0);
+                        ctx.pass(token).unop(walrus::ir::UnaryOp::F64ReinterpretI64);
+                        ctx.pass(token)
+                            .binop(walrus::ir::BinaryOp::F64x2ReplaceLane { idx: 0 });
+                        if let Operand::SIMDRegister(_, idx) = dest2 {
+                            ctx.pass(token).vreg_set(*idx as usize);
+                        }
+                    } else if size == 4 {
+                        ctx.pass(token).load_mem_i32();
+                        ctx.pass(token).unop(walrus::ir::UnaryOp::I64ExtendUI32);
+                        ctx.pass(token).save_scratch_i64(0);
+                        ctx.pass(token).const_(walrus::ir::Value::V128(0));
+                        ctx.pass(token).load_scratch_i64(0);
+                        ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
+                        ctx.pass(token).unop(walrus::ir::UnaryOp::F32ReinterpretI32);
+                        ctx.pass(token)
+                            .binop(walrus::ir::BinaryOp::F32x4ReplaceLane { idx: 0 });
+                        if let Operand::SIMDRegister(_, idx) = dest2 {
+                            ctx.pass(token).vreg_set(*idx as usize);
+                        }
                     }
-                } else if size == 4 {
-                    ctx.pass(token).load_mem_i32();
-                    ctx.pass(token).unop(walrus::ir::UnaryOp::I64ExtendUI32);
-                    ctx.pass(token).reg_operand_set(dest2);
                 } else {
-                    ctx.pass(token).load_mem();
+                    if size == 4 {
+                        ctx.pass(token).load_mem_i32();
+                        ctx.pass(token).unop(walrus::ir::UnaryOp::I64ExtendUI32);
+                    } else {
+                        ctx.pass(token).load_mem();
+                    }
                     ctx.pass(token).reg_operand_set(dest2);
                 }
             }
@@ -460,19 +580,44 @@ impl OpcodeContext {
                 // Load Dest1
                 ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
 
-                if size == 16 {
-                    ctx.pass(token).load_mem_v128();
-                    if let Operand::SIMDRegister(_, idx) = dest1 {
-                        ctx.pass(token).vreg_set(*idx as usize);
-                    } else {
-                        panic!("LDP: Expected SIMD register for vector dest1");
+                if is_simd {
+                    if size == 16 {
+                        ctx.pass(token).load_mem_v128();
+                        if let Operand::SIMDRegister(_, idx) = dest1 {
+                            ctx.pass(token).vreg_set(*idx as usize);
+                        }
+                    } else if size == 8 {
+                        ctx.pass(token).load_mem(); // i64
+                        ctx.pass(token).save_scratch_i64(0);
+                        ctx.pass(token).const_(walrus::ir::Value::V128(0));
+                        ctx.pass(token).load_scratch_i64(0);
+                        ctx.pass(token).unop(walrus::ir::UnaryOp::F64ReinterpretI64);
+                        ctx.pass(token)
+                            .binop(walrus::ir::BinaryOp::F64x2ReplaceLane { idx: 0 });
+                        if let Operand::SIMDRegister(_, idx) = dest1 {
+                            ctx.pass(token).vreg_set(*idx as usize);
+                        }
+                    } else if size == 4 {
+                        ctx.pass(token).load_mem_i32();
+                        ctx.pass(token).unop(walrus::ir::UnaryOp::I64ExtendUI32);
+                        ctx.pass(token).save_scratch_i64(0);
+                        ctx.pass(token).const_(walrus::ir::Value::V128(0));
+                        ctx.pass(token).load_scratch_i64(0);
+                        ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
+                        ctx.pass(token).unop(walrus::ir::UnaryOp::F32ReinterpretI32);
+                        ctx.pass(token)
+                            .binop(walrus::ir::BinaryOp::F32x4ReplaceLane { idx: 0 });
+                        if let Operand::SIMDRegister(_, idx) = dest1 {
+                            ctx.pass(token).vreg_set(*idx as usize);
+                        }
                     }
-                } else if size == 4 {
-                    ctx.pass(token).load_mem_i32();
-                    ctx.pass(token).unop(walrus::ir::UnaryOp::I64ExtendUI32);
-                    ctx.pass(token).reg_operand_set(dest1);
                 } else {
-                    ctx.pass(token).load_mem();
+                    if size == 4 {
+                        ctx.pass(token).load_mem_i32();
+                        ctx.pass(token).unop(walrus::ir::UnaryOp::I64ExtendUI32);
+                    } else {
+                        ctx.pass(token).load_mem();
+                    }
                     ctx.pass(token).reg_operand_set(dest1);
                 }
                 // Stack: [Addr, Addr]
@@ -482,19 +627,44 @@ impl OpcodeContext {
                 ctx.pass(token).binop(BinaryOp::I64Add);
                 ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
 
-                if size == 16 {
-                    ctx.pass(token).load_mem_v128();
-                    if let Operand::SIMDRegister(_, idx) = dest2 {
-                        ctx.pass(token).vreg_set(*idx as usize);
-                    } else {
-                        panic!("LDP: Expected SIMD register for vector dest2");
+                if is_simd {
+                    if size == 16 {
+                        ctx.pass(token).load_mem_v128();
+                        if let Operand::SIMDRegister(_, idx) = dest2 {
+                            ctx.pass(token).vreg_set(*idx as usize);
+                        }
+                    } else if size == 8 {
+                        ctx.pass(token).load_mem(); // i64
+                        ctx.pass(token).save_scratch_i64(0);
+                        ctx.pass(token).const_(walrus::ir::Value::V128(0));
+                        ctx.pass(token).load_scratch_i64(0);
+                        ctx.pass(token).unop(walrus::ir::UnaryOp::F64ReinterpretI64);
+                        ctx.pass(token)
+                            .binop(walrus::ir::BinaryOp::F64x2ReplaceLane { idx: 0 });
+                        if let Operand::SIMDRegister(_, idx) = dest2 {
+                            ctx.pass(token).vreg_set(*idx as usize);
+                        }
+                    } else if size == 4 {
+                        ctx.pass(token).load_mem_i32();
+                        ctx.pass(token).unop(walrus::ir::UnaryOp::I64ExtendUI32);
+                        ctx.pass(token).save_scratch_i64(0);
+                        ctx.pass(token).const_(walrus::ir::Value::V128(0));
+                        ctx.pass(token).load_scratch_i64(0);
+                        ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
+                        ctx.pass(token).unop(walrus::ir::UnaryOp::F32ReinterpretI32);
+                        ctx.pass(token)
+                            .binop(walrus::ir::BinaryOp::F32x4ReplaceLane { idx: 0 });
+                        if let Operand::SIMDRegister(_, idx) = dest2 {
+                            ctx.pass(token).vreg_set(*idx as usize);
+                        }
                     }
-                } else if size == 4 {
-                    ctx.pass(token).load_mem_i32();
-                    ctx.pass(token).unop(walrus::ir::UnaryOp::I64ExtendUI32);
-                    ctx.pass(token).reg_operand_set(dest2);
                 } else {
-                    ctx.pass(token).load_mem();
+                    if size == 4 {
+                        ctx.pass(token).load_mem_i32();
+                        ctx.pass(token).unop(walrus::ir::UnaryOp::I64ExtendUI32);
+                    } else {
+                        ctx.pass(token).load_mem();
+                    }
                     ctx.pass(token).reg_operand_set(dest2);
                 }
                 // Stack: [Addr]
