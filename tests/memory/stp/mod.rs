@@ -43,35 +43,61 @@ pub export fn _start() void {
     );
 
     var ok: bool = true;
-    if (std.mem.bytesToValue(i32, memory[base..base+4]) != x1) ok = false;
-    if (std.mem.bytesToValue(i32, memory[base+4..base+8]) != x2) ok = false;
+     if (std.mem.readInt(i32, memory[base..base+4], .little) != x1) ok = false;
+     if (std.mem.readInt(i32, memory[base+4..base+8], .little) != x2) ok = false;
 
-    const code: u64 = if (ok) 42 else 1;
-    asm volatile (
-        "mov x0, %[code]\\nmov x8, #93\\nsvc #0"
-        :
-        : [code] "r" (code)
-        : .{ .memory = true }
-    );
+     const code: u64 = if (ok) 42 else 1;
+     asm volatile (
+         "mov x0, %[__exit_code__]"
+         :
+         : [__exit_code__] "r" (code)
+         : .{ .memory = true }
+     );
+     asm volatile (
+         "mov x8, #93"
+         :
+         :
+         : .{ .memory = true }
+     );
+     asm volatile (
+         "svc #0"
+         :
+         :
+         : .{ .memory = true }
+     );
 }
 "#;
 
-const STP_W_I32_CASES: &[(&str, &str)] = &[("{val1}", "0x12345678"), ("{val2}", "-0x23456789")];
+const STP_W_I32_CASES: &[(&str, &str)] = &[
+    ("0", "0"),
+    ("0x7FFFFFFF", "-0x80000000"),
+    ("-1", "123"),
+    ("0x12345678", "-0x23456789"),
+];
 
 #[test]
 fn test_stp_w_i32() {
-    let mut content = STP_W_I32_TEMPLATE.to_owned();
-    for &(k, v) in STP_W_I32_CASES {
-        content = content.replace(k, v);
+    for &(val1, val2) in STP_W_I32_CASES {
+        let mut content = STP_W_I32_TEMPLATE.to_owned();
+        content = content.replace("{val1}", val1);
+        content = content.replace("{val2}", val2);
+        let file_name = format!("__gen_stp_w_i32_{}_{}.zig", val1, val2);
+        let file_path = std::path::Path::new(file!())
+            .parent()
+            .unwrap()
+            .join(&file_name);
+        std::fs::write(&file_path, &content).expect("Failed to write generated zig file");
+        // Detect host arch: only run native Zig if AArch64
+        if cfg!(target_arch = "aarch64") {
+            IntTest!(&file_name, "42", ["stp"]).run_test();
+        } else {
+            eprintln!(
+                "[stp wN test] Host is not ARM, skipping Zig native test for {} {}",
+                val1, val2
+            );
+        }
+        let _ = std::fs::remove_file(file_path);
     }
-    let file_name = "__gen_stp_w_i32.zig";
-    let file_path = std::path::Path::new(file!())
-        .parent()
-        .unwrap()
-        .join(file_name);
-    std::fs::write(&file_path, &content).expect("Failed to write generated zig file");
-    IntTest!(file_name, "42", ["stp"]).run_test();
-    let _ = std::fs::remove_file(file_path);
 }
 
 const STP_REG_TEMPLATE: &str = r#"const std = @import("std");
