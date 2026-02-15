@@ -362,48 +362,62 @@ impl<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, R: Root, B: Borrow<Simulati
         self
     }
 
+    /// N Flag
+    /// Type is i32
     pub fn flag_n(&mut self) -> &mut Self {
         let id = self.inner().cpu.flag_n;
         self.builder_mut().global_get(id);
         self
     }
 
+    /// N Flag set
+    /// Type is i32
     pub fn flag_n_set(&mut self) -> &mut Self {
         let id = self.inner().cpu.flag_n;
         self.builder_mut().global_set(id);
         self
     }
 
+    /// Z Flag
+    /// Type is i32
     pub fn flag_z(&mut self) -> &mut Self {
         let id = self.inner().cpu.flag_z;
         self.builder_mut().global_get(id);
         self
     }
 
+    /// Z Flag set
     pub fn flag_z_set(&mut self) -> &mut Self {
         let id = self.inner().cpu.flag_z;
         self.builder_mut().global_set(id);
         self
     }
 
+    /// C Flag
     pub fn flag_c(&mut self) -> &mut Self {
         let id = self.inner().cpu.flag_c;
         self.builder_mut().global_get(id);
         self
     }
 
+    /// C Flag set
+    /// Type is i32
     pub fn flag_c_set(&mut self) -> &mut Self {
         let id = self.inner().cpu.flag_c;
         self.builder_mut().global_set(id);
         self
     }
 
+    /// V Flag
+    /// Type is i32
     pub fn flag_v(&mut self) -> &mut Self {
         let id = self.inner().cpu.flag_v;
         self.builder_mut().global_get(id);
         self
     }
 
+    /// V Flag set
+    /// Type is i32
     pub fn flag_v_set(&mut self) -> &mut Self {
         let id = self.inner().cpu.flag_v;
         self.builder_mut().global_set(id);

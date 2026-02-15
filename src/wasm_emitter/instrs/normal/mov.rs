@@ -154,9 +154,7 @@ impl OpcodeContext {
             _ => 0, // Fallback
         };
 
-        ctx.pass(token)
-            .builder_mut()
-            .const_(walrus::ir::Value::V128(val));
+        ctx.pass(token).const_(walrus::ir::Value::V128(val));
 
         match dest {
             Operand::Register(_, idx) => {
