@@ -93,17 +93,17 @@ impl OpcodeContext {
 
         // Load op1
         ctx.pass(token).reg_operand(op1);
-        ctx.pass(token).save_scratch(0);
+        ctx.pass(token).save_scratch_i64(0);
 
         // Load op2
         ctx.pass(token).reg_or_imm_operand(op2);
-        ctx.pass(token).save_scratch(1);
+        ctx.pass(token).save_scratch_i64(1);
 
         // Do Sub
-        ctx.pass(token).load_scratch(0);
-        ctx.pass(token).load_scratch(1);
+        ctx.pass(token).load_scratch_i64(0);
+        ctx.pass(token).load_scratch_i64(1);
         ctx.pass(token).binop(BinaryOp::I64Sub);
-        ctx.pass(token).save_scratch(2);
+        ctx.pass(token).save_scratch_i64(2);
 
         let is_32bit = match inst.operands[0] {
             Operand::Register(size, _) | Operand::RegisterOrSP(size, _) => {
@@ -113,7 +113,7 @@ impl OpcodeContext {
         };
 
         // Write result to dest
-        ctx.pass(token).load_scratch(2);
+        ctx.pass(token).load_scratch_i64(2);
         if is_32bit {
             ctx.pass(token).unop(UnaryOp::I32WrapI64);
             ctx.pass(token).unop(UnaryOp::I64ExtendUI32);
@@ -141,14 +141,14 @@ impl OpcodeContext {
         if is_32bit {
             // N flag: result < 0 (signed 32-bit)
             // Use truncated result (scratch 2 is 64-bit result, wrap it)
-            ctx.pass(token).load_scratch(2);
+            ctx.pass(token).load_scratch_i64(2);
             ctx.pass(token).unop(UnaryOp::I32WrapI64);
             ctx.pass(token).i32_const(0);
             ctx.pass(token).binop(BinaryOp::I32LtS);
             ctx.pass(token).flag_n_set();
 
             // Z flag: result == 0 (32-bit)
-            ctx.pass(token).load_scratch(2);
+            ctx.pass(token).load_scratch_i64(2);
             ctx.pass(token).unop(UnaryOp::I32WrapI64);
             ctx.pass(token).i32_const(0);
             ctx.pass(token).binop(BinaryOp::I32Eq);
@@ -157,24 +157,24 @@ impl OpcodeContext {
             // C flag: !borrow (unsigned >=)
             // C = 1 if result >= 0 (no borrow)
             // Or C = 1 if op1 >= op2 (unsigned 32-bit)
-            ctx.pass(token).load_scratch(0);
+            ctx.pass(token).load_scratch_i64(0);
             ctx.pass(token).unop(UnaryOp::I32WrapI64);
-            ctx.pass(token).load_scratch(1);
+            ctx.pass(token).load_scratch_i64(1);
             ctx.pass(token).unop(UnaryOp::I32WrapI64);
             ctx.pass(token).binop(BinaryOp::I32GeU);
             ctx.pass(token).flag_c_set();
 
             // V flag: signed overflow 32-bit
             // ((op1 ^ op2) & (op1 ^ result)) < 0 (high bit set)
-            ctx.pass(token).load_scratch(0);
+            ctx.pass(token).load_scratch_i64(0);
             ctx.pass(token).unop(UnaryOp::I32WrapI64);
-            ctx.pass(token).load_scratch(1);
+            ctx.pass(token).load_scratch_i64(1);
             ctx.pass(token).unop(UnaryOp::I32WrapI64);
             ctx.pass(token).binop(BinaryOp::I32Xor);
 
-            ctx.pass(token).load_scratch(0);
+            ctx.pass(token).load_scratch_i64(0);
             ctx.pass(token).unop(UnaryOp::I32WrapI64);
-            ctx.pass(token).load_scratch(2);
+            ctx.pass(token).load_scratch_i64(2);
             ctx.pass(token).unop(UnaryOp::I32WrapI64);
             ctx.pass(token).binop(BinaryOp::I32Xor);
 
@@ -185,13 +185,13 @@ impl OpcodeContext {
             ctx.pass(token).flag_v_set();
         } else {
             // N flag: result < 0 (signed)
-            ctx.pass(token).load_scratch(2);
+            ctx.pass(token).load_scratch_i64(2);
             ctx.pass(token).i64_const(0);
             ctx.pass(token).binop(BinaryOp::I64LtS);
             ctx.pass(token).flag_n_set();
 
             // Z flag: result == 0
-            ctx.pass(token).load_scratch(2);
+            ctx.pass(token).load_scratch_i64(2);
             ctx.pass(token).i64_const(0);
             ctx.pass(token).binop(BinaryOp::I64Eq);
             ctx.pass(token).flag_z_set();
@@ -199,8 +199,8 @@ impl OpcodeContext {
             // C flag: !borrow (unsigned >=)
             // For SUB, C = 1 if result >= 0 (no borrow)
             // Or C = 1 if op1 >= op2 (unsigned)
-            ctx.pass(token).load_scratch(0);
-            ctx.pass(token).load_scratch(1);
+            ctx.pass(token).load_scratch_i64(0);
+            ctx.pass(token).load_scratch_i64(1);
             ctx.pass(token).binop(BinaryOp::I64GeU);
             ctx.pass(token).flag_c_set();
 
@@ -209,12 +209,12 @@ impl OpcodeContext {
             // (op1 ^ op2) & (op1 ^ result) & 0x80...00 != 0
             // V = ((op1 ^ op2) & (op1 ^ result)) < 0 ?
 
-            ctx.pass(token).load_scratch(0);
-            ctx.pass(token).load_scratch(1);
+            ctx.pass(token).load_scratch_i64(0);
+            ctx.pass(token).load_scratch_i64(1);
             ctx.pass(token).binop(BinaryOp::I64Xor);
 
-            ctx.pass(token).load_scratch(0);
-            ctx.pass(token).load_scratch(2);
+            ctx.pass(token).load_scratch_i64(0);
+            ctx.pass(token).load_scratch_i64(2);
             ctx.pass(token).binop(BinaryOp::I64Xor);
 
             ctx.pass(token).binop(BinaryOp::I64And);
@@ -292,17 +292,17 @@ impl OpcodeContext {
 
         // Load op1
         ctx.pass(token).reg_operand(op1);
-        ctx.pass(token).save_scratch(0);
+        ctx.pass(token).save_scratch_i64(0);
 
         // Load op2
         ctx.pass(token).reg_or_imm_operand(op2);
-        ctx.pass(token).save_scratch(1);
+        ctx.pass(token).save_scratch_i64(1);
 
         // Do Add
-        ctx.pass(token).load_scratch(0);
-        ctx.pass(token).load_scratch(1);
+        ctx.pass(token).load_scratch_i64(0);
+        ctx.pass(token).load_scratch_i64(1);
         ctx.pass(token).binop(BinaryOp::I64Add);
-        ctx.pass(token).save_scratch(2);
+        ctx.pass(token).save_scratch_i64(2);
 
         let is_32bit = match inst.operands[0] {
             Operand::Register(size, _) | Operand::RegisterOrSP(size, _) => {
@@ -312,7 +312,7 @@ impl OpcodeContext {
         };
 
         // Write result to dest
-        ctx.pass(token).load_scratch(2);
+        ctx.pass(token).load_scratch_i64(2);
         if is_32bit {
             ctx.pass(token).unop(UnaryOp::I32WrapI64);
             ctx.pass(token).unop(UnaryOp::I64ExtendUI32);
@@ -346,14 +346,14 @@ impl OpcodeContext {
     ) {
         if is_32bit {
             // Z flag: result == 0 (32-bit)
-            ctx.pass(token).load_scratch(2);
+            ctx.pass(token).load_scratch_i64(2);
             ctx.pass(token).unop(UnaryOp::I32WrapI64);
             ctx.pass(token).i32_const(0);
             ctx.pass(token).binop(BinaryOp::I32Eq);
             ctx.pass(token).flag_z_set();
 
             // N flag: result < 0 (signed 32-bit)
-            ctx.pass(token).load_scratch(2);
+            ctx.pass(token).load_scratch_i64(2);
             ctx.pass(token).unop(UnaryOp::I32WrapI64);
             ctx.pass(token).i32_const(0);
             ctx.pass(token).binop(BinaryOp::I32LtS);
@@ -361,9 +361,9 @@ impl OpcodeContext {
 
             // C flag: unsigned carry out
             // C = (u32)result < (u32)op1
-            ctx.pass(token).load_scratch(2);
+            ctx.pass(token).load_scratch_i64(2);
             ctx.pass(token).unop(UnaryOp::I32WrapI64);
-            ctx.pass(token).load_scratch(0);
+            ctx.pass(token).load_scratch_i64(0);
             ctx.pass(token).unop(UnaryOp::I32WrapI64);
             ctx.pass(token).binop(BinaryOp::I32LtU);
             ctx.pass(token).flag_c_set();
@@ -372,9 +372,9 @@ impl OpcodeContext {
             // V = (~(op1 ^ op2) & (op1 ^ result)) < 0 (sign bit set)
 
             // t1 = op1 ^ op2
-            ctx.pass(token).load_scratch(0);
+            ctx.pass(token).load_scratch_i64(0);
             ctx.pass(token).unop(UnaryOp::I32WrapI64);
-            ctx.pass(token).load_scratch(1);
+            ctx.pass(token).load_scratch_i64(1);
             ctx.pass(token).unop(UnaryOp::I32WrapI64);
             ctx.pass(token).binop(BinaryOp::I32Xor);
 
@@ -383,9 +383,9 @@ impl OpcodeContext {
             ctx.pass(token).binop(BinaryOp::I32Xor);
 
             // t2 = op1 ^ result
-            ctx.pass(token).load_scratch(0);
+            ctx.pass(token).load_scratch_i64(0);
             ctx.pass(token).unop(UnaryOp::I32WrapI64);
-            ctx.pass(token).load_scratch(2);
+            ctx.pass(token).load_scratch_i64(2);
             ctx.pass(token).unop(UnaryOp::I32WrapI64);
             ctx.pass(token).binop(BinaryOp::I32Xor);
 
@@ -398,21 +398,21 @@ impl OpcodeContext {
             ctx.pass(token).flag_v_set();
         } else {
             // Z flag: result == 0
-            ctx.pass(token).load_scratch(2);
+            ctx.pass(token).load_scratch_i64(2);
             ctx.pass(token).i64_const(0);
             ctx.pass(token).binop(BinaryOp::I64Eq);
             ctx.pass(token).flag_z_set();
 
             // N flag: result < 0 (signed)
-            ctx.pass(token).load_scratch(2);
+            ctx.pass(token).load_scratch_i64(2);
             ctx.pass(token).i64_const(0);
             ctx.pass(token).binop(BinaryOp::I64LtS);
             ctx.pass(token).flag_n_set();
 
             // C flag: unsigned carry out
             // C = (u64)result < (u64)op1
-            ctx.pass(token).load_scratch(2);
-            ctx.pass(token).load_scratch(0);
+            ctx.pass(token).load_scratch_i64(2);
+            ctx.pass(token).load_scratch_i64(0);
             ctx.pass(token).binop(BinaryOp::I64LtU);
             ctx.pass(token).flag_c_set();
 
@@ -420,8 +420,8 @@ impl OpcodeContext {
             // V = (~(op1 ^ op2) & (op1 ^ result)) < 0
 
             // t1 = op1 ^ op2
-            ctx.pass(token).load_scratch(0);
-            ctx.pass(token).load_scratch(1);
+            ctx.pass(token).load_scratch_i64(0);
+            ctx.pass(token).load_scratch_i64(1);
             ctx.pass(token).binop(BinaryOp::I64Xor);
 
             // t1 = ~t1
@@ -429,8 +429,8 @@ impl OpcodeContext {
             ctx.pass(token).binop(BinaryOp::I64Xor);
 
             // t2 = op1 ^ result
-            ctx.pass(token).load_scratch(0);
-            ctx.pass(token).load_scratch(2);
+            ctx.pass(token).load_scratch_i64(0);
+            ctx.pass(token).load_scratch_i64(2);
             ctx.pass(token).binop(BinaryOp::I64Xor);
 
             // t3 = t1 & t2

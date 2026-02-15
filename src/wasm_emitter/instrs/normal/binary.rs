@@ -32,7 +32,7 @@ impl OpcodeContext {
             .reg_or_imm_operand(&inst.operands[2])
             .binop(BinaryOp::I64And);
 
-        ctx.pass(token).save_scratch(0);
+        ctx.pass(token).save_scratch_i64(0);
 
         let is_32bit = match inst.operands[0] {
             Operand::Register(size, _) | Operand::RegisterOrSP(size, _) => {
@@ -41,7 +41,7 @@ impl OpcodeContext {
             _ => false,
         };
 
-        ctx.pass(token).load_scratch(0);
+        ctx.pass(token).load_scratch_i64(0);
         if is_32bit {
             ctx.pass(token).unop(UnaryOp::I32WrapI64);
             ctx.pass(token).unop(UnaryOp::I64ExtendUI32);
@@ -68,27 +68,27 @@ impl OpcodeContext {
     ) {
         if is_32bit {
             // Z flag: result == 0 (32-bit)
-            ctx.pass(token).load_scratch(0);
+            ctx.pass(token).load_scratch_i64(0);
             ctx.pass(token).unop(UnaryOp::I32WrapI64);
             ctx.pass(token).i32_const(0);
             ctx.pass(token).binop(BinaryOp::I32Eq);
             ctx.pass(token).flag_z_set();
 
             // N flag: result < 0 (signed 32-bit)
-            ctx.pass(token).load_scratch(0);
+            ctx.pass(token).load_scratch_i64(0);
             ctx.pass(token).unop(UnaryOp::I32WrapI64);
             ctx.pass(token).i32_const(0);
             ctx.pass(token).binop(BinaryOp::I32LtS);
             ctx.pass(token).flag_n_set();
         } else {
             // Z flag: result == 0
-            ctx.pass(token).load_scratch(0);
+            ctx.pass(token).load_scratch_i64(0);
             ctx.pass(token).i64_const(0);
             ctx.pass(token).binop(BinaryOp::I64Eq);
             ctx.pass(token).flag_z_set();
 
             // N flag: result < 0 (signed)
-            ctx.pass(token).load_scratch(0);
+            ctx.pass(token).load_scratch_i64(0);
             ctx.pass(token).i64_const(0);
             ctx.pass(token).binop(BinaryOp::I64LtS);
             ctx.pass(token).flag_n_set();

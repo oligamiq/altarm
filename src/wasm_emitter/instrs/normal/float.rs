@@ -235,9 +235,7 @@ impl OpcodeContext {
         if let Operand::SIMDRegister(size, idx) = dest {
             match size {
                 SIMDSizeCode::S => {
-                    ctx.pass(token)
-                        .unop(UnaryOp::I32WrapI64)
-                        .unop(UnaryOp::I64ExtendUI32);
+                    ctx.pass(token).unop(UnaryOp::I32WrapI64);
                 }
                 _ => {}
             }
@@ -273,7 +271,7 @@ impl OpcodeContext {
                         .vreg(*idx as usize)
                         .unop(UnaryOp::F64x2ExtractLane { idx: 0 })
                         .unop(UnaryOp::I64ReinterpretF64);
-                    ctx.pass(token).save_scratch(0);
+                    ctx.pass(token).save_scratch_i64(0);
 
                     // Load op2
                     if let Operand::SIMDRegister(size2, idx2) = op2 {
@@ -289,57 +287,57 @@ impl OpcodeContext {
                         panic!("FCMP op2 not supported: {:?}", op2);
                     }
                     ctx.pass(token).unop(UnaryOp::I64ReinterpretF64);
-                    ctx.pass(token).save_scratch(1);
+                    ctx.pass(token).save_scratch_i64(1);
 
                     // f64 flag logic (unchanged)
                     // Z Flag
                     ctx.pass(token)
-                        .load_scratch(0)
+                        .load_scratch_i64(0)
                         .unop(UnaryOp::F64ReinterpretI64);
                     ctx.pass(token)
-                        .load_scratch(1)
+                        .load_scratch_i64(1)
                         .unop(UnaryOp::F64ReinterpretI64)
                         .binop(BinaryOp::F64Eq);
                     ctx.pass(token).flag_z_set();
                     // N Flag
                     ctx.pass(token)
-                        .load_scratch(0)
+                        .load_scratch_i64(0)
                         .unop(UnaryOp::F64ReinterpretI64);
                     ctx.pass(token)
-                        .load_scratch(1)
+                        .load_scratch_i64(1)
                         .unop(UnaryOp::F64ReinterpretI64)
                         .binop(BinaryOp::F64Lt);
                     ctx.pass(token).flag_n_set();
                     // V flag (unordered)
                     // Is op1 NaN?
-                    ctx.pass(token).load_scratch(0);
+                    ctx.pass(token).load_scratch_i64(0);
                     ctx.pass(token).unop(UnaryOp::F64ReinterpretI64);
-                    ctx.pass(token).load_scratch(0);
+                    ctx.pass(token).load_scratch_i64(0);
                     ctx.pass(token).unop(UnaryOp::F64ReinterpretI64);
                     ctx.pass(token).binop(BinaryOp::F64Ne);
                     // Is op2 NaN?
-                    ctx.pass(token).load_scratch(1);
+                    ctx.pass(token).load_scratch_i64(1);
                     ctx.pass(token).unop(UnaryOp::F64ReinterpretI64);
-                    ctx.pass(token).load_scratch(1);
+                    ctx.pass(token).load_scratch_i64(1);
                     ctx.pass(token).unop(UnaryOp::F64ReinterpretI64);
                     ctx.pass(token).binop(BinaryOp::F64Ne);
                     ctx.pass(token).binop(BinaryOp::I32Or);
                     ctx.pass(token).unop(UnaryOp::I64ExtendUI32);
-                    ctx.pass(token).save_scratch(2);
+                    ctx.pass(token).save_scratch_i64(2);
                     // Set V flag
-                    ctx.pass(token).load_scratch(2);
+                    ctx.pass(token).load_scratch_i64(2);
                     ctx.pass(token).unop(UnaryOp::I32WrapI64);
                     ctx.pass(token).flag_v_set();
                     // C flag
                     ctx.pass(token)
-                        .load_scratch(0)
+                        .load_scratch_i64(0)
                         .unop(UnaryOp::F64ReinterpretI64);
                     ctx.pass(token)
-                        .load_scratch(1)
+                        .load_scratch_i64(1)
                         .unop(UnaryOp::F64ReinterpretI64)
                         .binop(BinaryOp::F64Ge);
                     ctx.pass(token)
-                        .load_scratch(2) // Unordered
+                        .load_scratch_i64(2) // Unordered
                         .unop(UnaryOp::I32WrapI64)
                         .binop(BinaryOp::I32Or);
                     ctx.pass(token).flag_c_set();
@@ -350,7 +348,7 @@ impl OpcodeContext {
                     ctx.pass(token).unop(UnaryOp::F32x4ExtractLane { idx: 0 });
                     ctx.pass(token).unop(UnaryOp::I32ReinterpretF32);
                     ctx.pass(token).unop(UnaryOp::I64ExtendSI32);
-                    ctx.pass(token).save_scratch(0);
+                    ctx.pass(token).save_scratch_i64(0);
 
                     // Load op2
                     if let Operand::SIMDRegister(size2, idx2) = op2 {
@@ -366,49 +364,50 @@ impl OpcodeContext {
                     }
                     ctx.pass(token).unop(UnaryOp::I32ReinterpretF32);
                     ctx.pass(token).unop(UnaryOp::I64ExtendSI32);
-                    ctx.pass(token).save_scratch(1);
-
+                    ctx.pass(token).save_scratch_i64(1);
                     // f32 flag logic (parallels f64)
                     // Z Flag
-                    ctx.pass(token).load_scratch(0);
+                    ctx.pass(token).load_scratch_i64(0).unop(UnaryOp::I32WrapI64);
                     ctx.pass(token).unop(UnaryOp::F32ReinterpretI32);
-                    ctx.pass(token).load_scratch(1);
+                    ctx.pass(token).load_scratch_i64(1).unop(UnaryOp::I32WrapI64);
                     ctx.pass(token).unop(UnaryOp::F32ReinterpretI32);
                     ctx.pass(token).binop(BinaryOp::F32Eq);
                     ctx.pass(token).flag_z_set();
                     // N Flag
-                    ctx.pass(token).load_scratch(0);
+                    ctx.pass(token).load_scratch_i64(0).unop(UnaryOp::I32WrapI64);
                     ctx.pass(token).unop(UnaryOp::F32ReinterpretI32);
-                    ctx.pass(token).load_scratch(1);
+                    ctx.pass(token).load_scratch_i64(1).unop(UnaryOp::I32WrapI64);
                     ctx.pass(token).unop(UnaryOp::F32ReinterpretI32);
                     ctx.pass(token).binop(BinaryOp::F32Lt);
                     ctx.pass(token).flag_n_set();
                     // V flag (unordered)
-                    // Is op1 NaN?
-                    ctx.pass(token).load_scratch(0);
+                    // Is op1 NaN
+                    ctx.pass(token).load_scratch_i64(0).unop(UnaryOp::I32WrapI64);
                     ctx.pass(token).unop(UnaryOp::F32ReinterpretI32);
-                    ctx.pass(token).load_scratch(0);
+                    ctx.pass(token).load_scratch_i64(0).unop(UnaryOp::I32WrapI64);
                     ctx.pass(token).unop(UnaryOp::F32ReinterpretI32);
                     ctx.pass(token).binop(BinaryOp::F32Ne);
                     // Is op2 NaN?
-                    ctx.pass(token).load_scratch(1);
+                    ctx.pass(token).load_scratch_i64(1).unop(UnaryOp::I32WrapI64);
                     ctx.pass(token).unop(UnaryOp::F32ReinterpretI32);
-                    ctx.pass(token).load_scratch(1);
+                    ctx.pass(token).load_scratch_i64(1).unop(UnaryOp::I32WrapI64);
                     ctx.pass(token).unop(UnaryOp::F32ReinterpretI32);
                     ctx.pass(token).binop(BinaryOp::F32Ne);
                     ctx.pass(token).binop(BinaryOp::I32Or);
-                    ctx.pass(token).save_scratch(2);
+                    ctx.pass(token).unop(UnaryOp::I64ExtendUI32);
+                    ctx.pass(token).save_scratch_i64(2);
                     // Set V flag
-                    ctx.pass(token).load_scratch(2);
+                    ctx.pass(token).load_scratch_i64(2);
                     ctx.pass(token).unop(UnaryOp::I32WrapI64);
                     ctx.pass(token).flag_v_set();
                     // C flag
-                    ctx.pass(token).load_scratch(0);
+                    ctx.pass(token).load_scratch_i64(0).unop(UnaryOp::I32WrapI64);
                     ctx.pass(token).unop(UnaryOp::F32ReinterpretI32);
-                    ctx.pass(token).load_scratch(1);
+                    ctx.pass(token).load_scratch_i64(1).unop(UnaryOp::I32WrapI64);
                     ctx.pass(token).unop(UnaryOp::F32ReinterpretI32);
                     ctx.pass(token).binop(BinaryOp::F32Ge);
-                    ctx.pass(token).load_scratch(2); // Unordered
+                    ctx.pass(token).load_scratch_i64(2); // Unordered
+                    ctx.pass(token).unop(UnaryOp::I32WrapI64);
                     ctx.pass(token).binop(BinaryOp::I32Or);
                     ctx.pass(token).flag_c_set();
                 }

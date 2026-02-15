@@ -196,15 +196,15 @@ impl OpcodeContext {
         // Step 1: Compute SUBS results (don't update flags yet)
         // Load op1, op2
         ctx.pass(token).reg_operand(op1);
-        ctx.pass(token).save_scratch(0);
+        ctx.pass(token).save_scratch_i64(0);
         ctx.pass(token).reg_or_imm_operand(op2);
-        ctx.pass(token).save_scratch(1);
+        ctx.pass(token).save_scratch_i64(1);
 
         // Result = op1 - op2
-        ctx.pass(token).load_scratch(0);
-        ctx.pass(token).load_scratch(1);
+        ctx.pass(token).load_scratch_i64(0);
+        ctx.pass(token).load_scratch_i64(1);
         ctx.pass(token).binop(BinaryOp::I64Sub);
-        ctx.pass(token).save_scratch(2);
+        ctx.pass(token).save_scratch_i64(2);
 
         // Now calculate Flag values for CMP case.
         // We need the condition value available for each select.
@@ -213,7 +213,7 @@ impl OpcodeContext {
         self.emit_cond_check(ctx, token, cond_code);
         // Extend boolean (i32) to i64 for storage in scratch register
         ctx.pass(token).unop(walrus::ir::UnaryOp::I64ExtendUI32);
-        ctx.pass(token).save_scratch(3); // cond_result (0 or 1)
+        ctx.pass(token).save_scratch_i64(3); // cond_result (0 or 1)
 
         let is_32bit = match op1 {
             Operand::Register(size, _) | Operand::RegisterOrSP(size, _) => {
@@ -224,7 +224,7 @@ impl OpcodeContext {
 
         // --- N Flag ---
         // CMP_N: result < 0
-        ctx.pass(token).load_scratch(2);
+        ctx.pass(token).load_scratch_i64(2);
         if is_32bit {
             ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
             ctx.pass(token).i32_const(0);
@@ -239,7 +239,7 @@ impl OpcodeContext {
         ctx.pass(token).i32_const(imm_n as i32);
 
         // Cond
-        ctx.pass(token).load_scratch(3); // i64
+        ctx.pass(token).load_scratch_i64(3); // i64
         // Wrap back to i32 for select condition
         ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
 
@@ -249,7 +249,7 @@ impl OpcodeContext {
 
         // --- Z Flag ---
         // CMP_Z: result == 0
-        ctx.pass(token).load_scratch(2);
+        ctx.pass(token).load_scratch_i64(2);
         if is_32bit {
             ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
             ctx.pass(token).i32_const(0);
@@ -262,18 +262,18 @@ impl OpcodeContext {
         let imm_z = (nzcv_val >> 2) & 1;
         ctx.pass(token).i32_const(imm_z as i32);
 
-        ctx.pass(token).load_scratch(3);
+        ctx.pass(token).load_scratch_i64(3);
         ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
         ctx.pass(token).select(Some(ValType::I32));
         ctx.pass(token).flag_z_set();
 
         // --- C Flag ---
         // CMP_C: !borrow (op1 >= op2 unsigned)
-        ctx.pass(token).load_scratch(0);
+        ctx.pass(token).load_scratch_i64(0);
         if is_32bit {
             ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
         }
-        ctx.pass(token).load_scratch(1);
+        ctx.pass(token).load_scratch_i64(1);
         if is_32bit {
             ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
             ctx.pass(token).binop(BinaryOp::I32GeU);
@@ -284,7 +284,7 @@ impl OpcodeContext {
         let imm_c = (nzcv_val >> 1) & 1;
         ctx.pass(token).i32_const(imm_c as i32);
 
-        ctx.pass(token).load_scratch(3);
+        ctx.pass(token).load_scratch_i64(3);
         ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
         ctx.pass(token).select(Some(ValType::I32));
         ctx.pass(token).flag_c_set();
@@ -293,11 +293,11 @@ impl OpcodeContext {
         // CMP_V: signed overflow
         // V = ((op1 ^ op2) & (op1 ^ result)) < 0
 
-        ctx.pass(token).load_scratch(0);
+        ctx.pass(token).load_scratch_i64(0);
         if is_32bit {
             ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
         }
-        ctx.pass(token).load_scratch(1);
+        ctx.pass(token).load_scratch_i64(1);
         if is_32bit {
             ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
             ctx.pass(token).binop(BinaryOp::I32Xor);
@@ -305,11 +305,11 @@ impl OpcodeContext {
             ctx.pass(token).binop(BinaryOp::I64Xor);
         }
 
-        ctx.pass(token).load_scratch(0);
+        ctx.pass(token).load_scratch_i64(0);
         if is_32bit {
             ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
         }
-        ctx.pass(token).load_scratch(2);
+        ctx.pass(token).load_scratch_i64(2);
         if is_32bit {
             ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
             ctx.pass(token).binop(BinaryOp::I32Xor);
@@ -330,7 +330,7 @@ impl OpcodeContext {
         let imm_v = nzcv_val & 1;
         ctx.pass(token).i32_const(imm_v as i32);
 
-        ctx.pass(token).load_scratch(3);
+        ctx.pass(token).load_scratch_i64(3);
         ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
         ctx.pass(token).select(Some(ValType::I32));
         ctx.pass(token).flag_v_set();

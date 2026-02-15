@@ -645,13 +645,13 @@ impl<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, R: Root, B: Borrow<Simulati
         self
     }
 
-    pub fn save_scratch(&mut self, idx: usize) -> &mut Self {
+    pub fn save_scratch_i64(&mut self, idx: usize) -> &mut Self {
         let id = self.inner().scratch_i64()[idx];
         self.builder_mut().local_set(id);
         self
     }
 
-    pub fn load_scratch(&mut self, idx: usize) -> &mut Self {
+    pub fn load_scratch_i64(&mut self, idx: usize) -> &mut Self {
         let id = self.inner().scratch_i64()[idx];
         self.builder_mut().local_get(id);
         self
