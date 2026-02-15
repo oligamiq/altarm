@@ -1,6 +1,6 @@
 const std = @import("std");
 
-pub fn main() !void {
+pub export fn _start() !void {
     // Test STP instruction
     asm volatile (
         \\ mov x0, #123
