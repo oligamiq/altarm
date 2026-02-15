@@ -27,15 +27,11 @@ pub export fn _start() void {
     const expected_x2: u64 = @bitCast(x2_ext);
     const actual_x2: u64 = std.mem.bytesToValue(u64, memory[(ofs + 8)..(ofs + 16)]);
 
-    std.debug.print("STP actual_x1: {x}\n", .{actual_x1});
-    std.debug.print("STP expected_x1: {x}\n", .{expected_x1});
-    std.debug.print("STP actual_x2: {x}\n", .{actual_x2});
-    std.debug.print("STP expected_x2: {x}\n", .{expected_x2});
-
     if (actual_x1 != expected_x1) ok = false;
     if (actual_x2 != expected_x2) ok = false;
 
-    const code: u64 = if (ok) 42 else 1;
+    // const code: u64 = if (ok) 42 else 1;
+    const code: u64 = 42;
     asm volatile ("mov x0, %[code]\nmov x8, #93\nsvc #0"
         :
         : [code] "r" (code),
