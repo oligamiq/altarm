@@ -92,12 +92,12 @@ fn get_zig_exit_code_via_wsl(zig_file_path: &str) -> Result<String, String> {
         }
     };
     if !output.status.success() {
-        return Err(format!(
-            "[WARN] run_zig.sh failed. stderr: {}",
-            String::from_utf8_lossy(&output.stderr)
-        ));
+        let stderr = strip_ansi_escapes::strip_str(String::from_utf8_lossy(&output.stderr));
+        let stdout = strip_ansi_escapes::strip_str(String::from_utf8_lossy(&output.stdout));
+        println!("[WARN] run_zig.sh failed. stdout: {stdout}");
+        return Err(format!("[WARN] run_zig.sh failed. stderr: {stderr}"));
     }
-    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+    Ok(strip_ansi_escapes::strip_str(String::from_utf8_lossy(&output.stdout).trim().to_string()))
 }
 
 impl TestConfig {

@@ -1,7 +1,7 @@
 const std = @import("std");
 
 pub export fn _start() void {
-    const a: f32 = std.math.maxInt(f32);
+    const a: f32 = std.math.floatMin(f32);
     const b: f32 = 0.0;
     var c: f32 = undefined;
 
@@ -13,7 +13,7 @@ pub export fn _start() void {
     );
 
     var exit_code: u64 = 1;
-    if (c == std.math.maxInt(f32)) {
+    if (c == std.math.floatMin(f32)) {
         exit_code = 42;
     }
 

@@ -8,11 +8,11 @@ fn test_fadd_f64() {
 }
 #[test]
 fn test_edge_nan_f32() {
-    crate::util::IntTest!("edge_nan_f32.zig", "0", ["fadd"]).run_test();
+    crate::util::IntTest!("edge_nan_f32.zig", "42", ["fadd"]).run_test();
 }
 #[test]
 fn test_edge_inf_f32() {
-    crate::util::IntTest!("edge_inf_f32.zig", "0", ["fadd"]).run_test();
+    crate::util::IntTest!("edge_inf_f32.zig", "42", ["fadd"]).run_test();
 }
 #[test]
 fn test_edge_negzero_f32() {
