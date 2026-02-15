@@ -172,62 +172,15 @@ impl OpcodeContext {
             Opcode::CSINC => self.emit_csinc(ctx, token, inst),
             Opcode::CSNEG => self.emit_csneg(ctx, token, inst),
             Opcode::CCMP => self.emit_ccmp(ctx, token, inst),
-            // Opcode::CMHS => Self::emit_cmhs(builder, inst, vreg_globals),
-            // Opcode::DUP => Self::emit_dup(builder, inst, reg_globals, vreg_globals),
-            // Opcode::XTN => Self::emit_xtn(builder, inst, vreg_globals),
-            // Opcode::UZP1 => Self::emit_uzp1(builder, inst, vreg_globals),
-            // Opcode::UMOV => Self::emit_umov(builder, inst, reg_globals, vreg_globals),
-            // Opcode::RET => {
-            //     // RET [Xn] (default X30)
-            //     // If this block has no successors in Relooper, it's a function return.
-            //     // If it has successors, it's an internal return (CFG edge).
-
-            //     // How do we check successors?
-            //     // `block.next` is Option<ShapedBlock>.
-            //     // `block.branches` is map of targets.
-            //     // If both are empty/None, it's a terminal block.
-
-            //     // In emit_simple, we don't have direct access to 'block' structural info easily
-            //     // inside emit_instruction without passing it down, but emit_simple handles logic.
-            //     // However, the `emit_instruction` loop usually processes instructions sequentially.
-            //     // If RET is encountered, it should be the terminator.
-            //     //
-            //     // The `emit_simple` function handles the terminator logic *after* the loop for
-            //     // B, B.cond, etc.
-            //     // But RET is an instruction in the block?
-            //     // Yes, `bb.terminator` handles it.
-            //     //
-            //     // Wait, in `emit_simple` (lines 399-419), there IS logic for Opcode::RET
-            //     // inside the `term` match block.
-            //     //
-            //     // Does `emit_instruction` ALSO see the RET?
-            //     // `bb.instructions` contains the body. `bb.terminator` contains the final branch/ret.
-            //     // If RET is in `terminator`, it WON'T be in `instructions`.
-            //     // So `emit_instruction` will NOT see RET usually.
-            //     //
-            //     // But just in case it is in instructions (e.g. some lifters duplicate it),
-            //     // we can handle it or ignore it.
-            //     //
-            //     // If `emit_instruction` is called for RET, it means it was in the instruction list.
-            //     // Let's just do a return here to be safe, or leave it to the terminator logic?
-            //     // If we return here, we might miss `emit_simple`'s cleanup or fallthrough logic?
-            //     //
-            //     // Actually, the previous code had logic for RET in `emit_simple`'s terminator match.
-            //     // It seems `emit_instruction` (line 1172 in original) didn't have RET?
-            //     // No, the original file had `emit_instruction` ending at line 1172 with CSNEG.
-            //     //
-            //     // The block I'm editing (match inst.opcode) ends around line 1172.
-            //     //
-            //     // Let's just finish the match block correctly.
-            // }
             Opcode::B => {
                 unreachable!("B should be handled in emit_simple after instruction emission");
             }
             Opcode::MOVI => {
                 self.emit_movi(ctx, token, inst);
             }
-            //     MOVI implementation above
-            // }
+            Opcode::FMOV => self.emit_fmov(ctx, token, inst),
+            Opcode::FADD => self.emit_fadd(ctx, token, inst),
+            Opcode::FCMP => self.emit_fcmp(ctx, token, inst),
             _ => {
                 // NOT ERASE!!!
                 panic!("Unimplemented instruction: {:?}", inst);
