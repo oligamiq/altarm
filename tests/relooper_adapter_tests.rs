@@ -10,7 +10,7 @@ fn test_relooper_linear() {
     blocks.insert(
         0,
         BasicBlock {
-            id: 0,
+            addr: 0,
             instructions: vec![],
             terminator: None,
             targets: vec![1],
@@ -19,7 +19,7 @@ fn test_relooper_linear() {
     blocks.insert(
         1,
         BasicBlock {
-            id: 1,
+            addr: 1,
             instructions: vec![],
             terminator: None,
             targets: vec![],
@@ -55,7 +55,7 @@ fn test_relooper_simple_loop() {
     blocks.insert(
         0,
         BasicBlock {
-            id: 0,
+            addr: 0,
             instructions: vec![],
             terminator: None,
             targets: vec![1],
@@ -65,7 +65,7 @@ fn test_relooper_simple_loop() {
     blocks.insert(
         1,
         BasicBlock {
-            id: 1,
+            addr: 1,
             instructions: vec![],
             terminator: None,
             targets: vec![0],
