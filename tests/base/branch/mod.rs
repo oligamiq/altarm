@@ -15,5 +15,15 @@ fn test_branch_switch() {
 
 #[test]
 fn test_branch_merged() {
-    crate::util::IntTest!("merged.zig", "42").run_test();
+    crate::util::IntTest!("merged.zig", "42", "b.").run_test();
+}
+
+#[test]
+fn test_branch_switch_table() {
+    crate::util::IntTest!("branch_switch_table.zig", "42", "br").run_test();
+}
+
+#[test]
+fn test_branch_table_asm() {
+    crate::util::IntTest!("branch_table_asm.zig", "42", "br").run_test();
 }

@@ -151,7 +151,10 @@ impl ImmOperand<'_> {
     pub fn is(code: &Operand) -> bool {
         matches!(
             code,
-            Operand::Immediate(..) | Operand::ImmShift(..) | Operand::Imm64(..) | Operand::Imm16(..)
+            Operand::Immediate(..)
+                | Operand::ImmShift(..)
+                | Operand::Imm64(..)
+                | Operand::Imm16(..)
         )
     }
 }

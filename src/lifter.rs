@@ -1,8 +1,8 @@
 use crate::cfg::{BasicBlock, ControlFlowGraph};
 use core::panic;
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use yaxpeax_arch::{Arch, Decoder};
-use yaxpeax_arm::armv8::a64::{ARMv8, Opcode, Operand};
+use yaxpeax_arm::armv8::a64::{ARMv8, Instruction, Opcode, Operand};
 
 pub struct Lifter;
 
@@ -11,21 +11,15 @@ impl Lifter {
         let mut cfg = ControlFlowGraph::new(entry);
 
         // --- Pass 1: Identify Cut Points ---
-        // A "cut point" is any address that must start a basic block.
-        // This includes:
-        // 1. The entry point.
-        // 2. Targets of any branch (conditional or unconditional).
-        // 3. Fallthrough addresses after conditional branches or calls.
-        // 4. Fallthrough addresses after terminators (to allow consecutive terminators/dead code blocks).
         let mut cut_points = HashSet::new();
         cut_points.insert(entry);
 
         let mut visited_addrs = HashSet::new();
         let mut discovery_queue = VecDeque::new();
+        let mut br_targets: HashMap<u64, Vec<u64>> = HashMap::new();
 
         discovery_queue.push_back(entry);
 
-        // Helper to check if an address is valid code
         let is_valid_addr = |addr: u64| -> bool {
             if addr < base_addr {
                 return false;
@@ -34,7 +28,6 @@ impl Lifter {
             offset < code.len()
         };
 
-        // Reuse decoder
         let decoder = <ARMv8 as Arch>::Decoder::default();
 
         while let Some(curr_start) = discovery_queue.pop_front() {
@@ -44,8 +37,8 @@ impl Lifter {
             visited_addrs.insert(curr_start);
 
             let mut curr_addr = curr_start;
+            let mut history: Vec<(u64, Instruction)> = Vec::new();
 
-            // Linear scan from state.addr until we hit a terminator or end of code
             loop {
                 if !is_valid_addr(curr_addr) {
                     break;
@@ -56,13 +49,13 @@ impl Lifter {
 
                 match decoder.decode(&mut reader) {
                     Ok(inst) => {
-                        let len = 4; // ARMv8 instructions are 4 bytes
+                        let len = 4;
                         let next_addr = curr_addr + len;
 
                         let is_terminator = matches!(
                             inst.opcode,
                             Opcode::B
-                            | Opcode::BRK
+                                | Opcode::BRK
                                 | Opcode::BR
                                 | Opcode::BL
                                 | Opcode::BLR
@@ -75,7 +68,6 @@ impl Lifter {
                         );
 
                         if is_terminator {
-                            // Helper to add target
                             let mut add_target = |target: u64| {
                                 cut_points.insert(target);
                                 discovery_queue.push_back(target);
@@ -88,13 +80,9 @@ impl Lifter {
                                     } else {
                                         panic!("B instruction without valid PC offset operand");
                                     }
-                                    // Allow consecutive terminators
-                                    // add_target(next_addr);
-                                    // cut_points.insert(next_addr);
+                                    // cut_points.insert(next_addr); // No fallthrough for B
                                 }
                                 Opcode::BRK => {
-                                    // BRK is a special case: it's a software breakpoint, but it also acts as a terminator.
-                                    // We should treat it as a terminator with no targets, but allow fallthrough to the next instruction.
                                     cut_points.insert(next_addr);
                                 }
                                 Opcode::BL => {
@@ -108,14 +96,27 @@ impl Lifter {
                                 Opcode::RET => {
                                     cut_points.insert(next_addr);
                                 }
-                                Opcode::BR | Opcode::BLR => {
+                                Opcode::BR => {
+                                    if let Some(targets) =
+                                        Self::analyze_jump_table(&inst, &history, code, base_addr)
+                                    {
+                                        for &t in &targets {
+                                            add_target(t);
+                                        }
+                                        br_targets.insert(curr_addr, targets);
+                                    }
+                                    cut_points.insert(next_addr);
+                                }
+                                Opcode::BLR => {
                                     cut_points.insert(next_addr);
                                 }
                                 Opcode::CBZ | Opcode::CBNZ => {
                                     if let Some(offset) = Self::get_pc_offset(&inst.operands[1]) {
                                         add_target(curr_addr.wrapping_add(offset as u64));
                                     } else {
-                                        panic!("CBZ/CBNZ instruction without valid PC offset operand");
+                                        panic!(
+                                            "CBZ/CBNZ instruction without valid PC offset operand"
+                                        );
                                     }
                                     cut_points.insert(next_addr);
                                 }
@@ -123,7 +124,9 @@ impl Lifter {
                                     if let Some(offset) = Self::get_pc_offset(&inst.operands[2]) {
                                         add_target(curr_addr.wrapping_add(offset as u64));
                                     } else {
-                                        panic!("TBZ/TBNZ instruction without valid PC offset operand");
+                                        panic!(
+                                            "TBZ/TBNZ instruction without valid PC offset operand"
+                                        );
                                     }
                                     cut_points.insert(next_addr);
                                 }
@@ -139,21 +142,22 @@ impl Lifter {
                             }
                         }
 
+                        if is_terminator {
+                            break;
+                        } else {
+                            history.push((curr_addr, inst));
+                        }
                         curr_addr = next_addr;
                     }
-                    Err(_) => panic!("Failed to decode instruction at address 0x{:x}", curr_addr), // Decode error
+                    Err(_) => panic!("Failed to decode instruction at address 0x{:x}", curr_addr),
                 }
             }
         }
 
-        // Sort cut points
         let mut sorted_cut_points: Vec<u64> = cut_points.into_iter().collect();
         sorted_cut_points.sort();
 
         // --- Pass 2: Build Blocks ---
-        // Iterate over all identified block start addresses (cut points)
-        // and build the blocks.
-
         for &start_addr in &sorted_cut_points {
             if !is_valid_addr(start_addr) {
                 continue;
@@ -168,7 +172,6 @@ impl Lifter {
 
             let mut curr_addr = start_addr;
 
-            // Helper to push target ensuring uniqueness
             let mut push_target = |target: u64| {
                 if !current_block.targets.contains(&target) {
                     current_block.targets.push(target);
@@ -176,10 +179,7 @@ impl Lifter {
             };
 
             loop {
-                // Check if we hit a cut point (that isn't the start of this block)
-                // This means we fell through into another block
                 if curr_addr != start_addr && sorted_cut_points.binary_search(&curr_addr).is_ok() {
-                    // Fallthrough to the next block
                     push_target(curr_addr);
                     current_block.terminator = None;
                     break;
@@ -226,12 +226,15 @@ impl Lifter {
                                     }
                                     push_target(next_addr);
                                 }
-                                Opcode::RET => {
-                                    // No static target for RET in flat lifting
+                                Opcode::RET => {}
+                                Opcode::BR => {
+                                    if let Some(targets) = br_targets.get(&curr_addr) {
+                                        for &t in targets {
+                                            push_target(t);
+                                        }
+                                    }
                                 }
-                                Opcode::BR | Opcode::BLR => {
-                                    // No static target
-                                }
+                                Opcode::BLR => {}
                                 Opcode::CBZ | Opcode::CBNZ => {
                                     if let Some(offset) = Self::get_pc_offset(&inst.operands[1]) {
                                         push_target(curr_addr.wrapping_add(offset as u64));
@@ -255,16 +258,28 @@ impl Lifter {
                                 }
                                 _ => {}
                             }
-                            break; // End of block
+                            break;
                         } else {
                             current_block.instructions.push(inst);
                         }
                         curr_addr = next_addr;
                     }
-                    Err(_) => panic!("Failed to decode instruction at address 0x{:x}", curr_addr), // Decode error
+                    Err(_) => panic!("Failed to decode instruction at address 0x{:x}", curr_addr),
                 }
             }
             cfg.blocks.insert(current_block.addr, current_block);
+        }
+
+        // --- Pass 3: Validate CFG ---
+        for block in cfg.blocks.values() {
+            for &target in &block.targets {
+                if !cfg.blocks.contains_key(&target) {
+                    panic!(
+                        "Block at 0x{:x} has target 0x{:x} which is not in the CFG! (Terminator: {:?})",
+                        block.addr, target, block.terminator
+                    );
+                }
+            }
         }
 
         cfg
@@ -275,5 +290,123 @@ impl Lifter {
             Operand::PCOffset(off) => Some(*off as i64),
             _ => None,
         }
+    }
+
+    fn analyze_jump_table(
+        br_inst: &Instruction,
+        history: &[(u64, Instruction)],
+        code: &[u8],
+        base_addr: u64,
+    ) -> Option<Vec<u64>> {
+        let br_reg = match br_inst.operands[0] {
+            Operand::Register(_, reg) => reg,
+            _ => return None,
+        };
+
+        let (add_idx, add_inst) = history.iter().enumerate().rev().find(|(_, (_, inst))| {
+            if inst.opcode == Opcode::ADD {
+                match inst.operands[0] {
+                    Operand::Register(_, r) if r == br_reg => true,
+                    _ => false,
+                }
+            } else {
+                false
+            }
+        })?;
+
+        let (ref_reg, offset_reg) = match (add_inst.1.operands[1], add_inst.1.operands[2]) {
+            (Operand::Register(_, r1), Operand::Register(_, r2)) => (r1, r2),
+            (Operand::Register(_, r1), Operand::RegShift(_, _, _, r2)) => (r1, r2),
+            _ => return None,
+        };
+
+        let history_before_add = &history[..add_idx];
+
+        let ref_val = history_before_add.iter().rev().find_map(|(addr, inst)| {
+            if inst.opcode == Opcode::ADR {
+                if let Operand::Register(_, r) = inst.operands[0] {
+                    if r == ref_reg {
+                        if let Operand::PCOffset(off) = inst.operands[1] {
+                            return Some(addr.wrapping_add(off as u64));
+                        }
+                    }
+                }
+            }
+            None
+        })?;
+
+        let (ldrsw_idx, ldrsw_inst) =
+            history_before_add
+                .iter()
+                .enumerate()
+                .rev()
+                .find(|(_, (_, inst))| {
+                    if inst.opcode == Opcode::LDRSW {
+                        if let Operand::Register(_, r) = inst.operands[0] {
+                            return r == offset_reg;
+                        }
+                    }
+                    false
+                })?;
+
+        let (base_reg, index_reg) = match ldrsw_inst.1.operands[1] {
+            Operand::RegRegOffset(base, index, _, _, _) => (base, index),
+            _ => return None,
+        };
+
+        let history_before_ldrsw = &history_before_add[..ldrsw_idx];
+
+        let table_base = history_before_ldrsw.iter().rev().find_map(|(addr, inst)| {
+            if inst.opcode == Opcode::ADR {
+                if let Operand::Register(_, r) = inst.operands[0] {
+                    if r == base_reg {
+                        if let Operand::PCOffset(off) = inst.operands[1] {
+                            return Some(addr.wrapping_add(off as u64));
+                        }
+                    }
+                }
+            }
+            None
+        })?;
+
+        let table_size = history_before_ldrsw.iter().rev().find_map(|(_, inst)| {
+            if inst.opcode == Opcode::AND {
+                let is_dest_index = match inst.operands[0] {
+                    Operand::RegisterOrSP(_, r) => r == index_reg,
+                    Operand::Register(_, r) => r == index_reg,
+                    _ => false,
+                };
+
+                if is_dest_index {
+                    if let Operand::Imm64(imm) = inst.operands[2] {
+                        return Some(imm + 1);
+                    }
+                    if let Operand::Immediate(imm) = inst.operands[2] {
+                        return Some((imm as u64) + 1);
+                    }
+                }
+            }
+            None
+        })?;
+
+        let mut targets = Vec::new();
+        for i in 0..table_size {
+            let entry_addr = table_base + (i * 4);
+            if entry_addr < base_addr {
+                continue;
+            }
+            let offset_in_code = (entry_addr - base_addr) as usize;
+            if offset_in_code + 4 > code.len() {
+                break;
+            }
+
+            let entry_bytes: [u8; 4] = code[offset_in_code..offset_in_code + 4].try_into().ok()?;
+            let entry_val = i32::from_le_bytes(entry_bytes);
+
+            let target = ref_val.wrapping_add(entry_val as u64);
+            targets.push(target);
+        }
+
+        Some(targets)
     }
 }

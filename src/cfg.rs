@@ -8,7 +8,7 @@ pub struct BasicBlock {
     pub addr: u64,
     pub instructions: Vec<Instruction>,
     pub terminator: Option<Instruction>, // The branch/ret instruction
-    pub targets: Vec<BlockAddr>,           // Where this block can jump to
+    pub targets: Vec<BlockAddr>,         // Where this block can jump to
 }
 
 #[derive(Debug)]
