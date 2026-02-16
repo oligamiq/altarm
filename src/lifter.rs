@@ -49,104 +49,104 @@ impl Lifter {
 
                 match decoder.decode(&mut reader) {
                     Ok(inst) => {
+                        // println!("PASS1 decode at 0x{:x}: {:?}", curr_addr, inst.opcode);
                         let len = 4;
                         let next_addr = curr_addr + len;
 
-                        let is_terminator = matches!(
+                        let is_unconditional_terminator = matches!(
                             inst.opcode,
-                            Opcode::B
-                                | Opcode::BRK
-                                | Opcode::BR
-                                | Opcode::BL
-                                | Opcode::BLR
-                                | Opcode::RET
-                                | Opcode::CBZ
+                            Opcode::B | Opcode::BR | Opcode::RET | Opcode::BRK | Opcode::BLR
+                        );
+                        let is_conditional_terminator = matches!(
+                            inst.opcode,
+                            Opcode::CBZ
                                 | Opcode::CBNZ
                                 | Opcode::TBZ
                                 | Opcode::TBNZ
                                 | Opcode::Bcc(_)
                         );
 
-                        if is_terminator {
-                            let mut add_target = |target: u64| {
+                        let mut add_target = |target: u64| {
+                            if is_valid_addr(target) {
                                 cut_points.insert(target);
                                 discovery_queue.push_back(target);
-                            };
-
-                            match inst.opcode {
-                                Opcode::B => {
-                                    if let Some(offset) = Self::get_pc_offset(&inst.operands[0]) {
-                                        add_target(curr_addr.wrapping_add(offset as u64));
-                                    } else {
-                                        panic!("B instruction without valid PC offset operand");
-                                    }
-                                    // cut_points.insert(next_addr); // No fallthrough for B
-                                }
-                                Opcode::BRK => {
-                                    cut_points.insert(next_addr);
-                                }
-                                Opcode::BL => {
-                                    if let Some(offset) = Self::get_pc_offset(&inst.operands[0]) {
-                                        add_target(curr_addr.wrapping_add(offset as u64));
-                                    } else {
-                                        panic!("BL instruction without valid PC offset operand");
-                                    }
-                                    cut_points.insert(next_addr);
-                                }
-                                Opcode::RET => {
-                                    cut_points.insert(next_addr);
-                                }
-                                Opcode::BR => {
-                                    if let Some(targets) =
-                                        Self::analyze_jump_table(&inst, &history, code, base_addr)
-                                    {
-                                        for &t in &targets {
-                                            add_target(t);
-                                        }
-                                        br_targets.insert(curr_addr, targets);
-                                    }
-                                    cut_points.insert(next_addr);
-                                }
-                                Opcode::BLR => {
-                                    cut_points.insert(next_addr);
-                                }
-                                Opcode::CBZ | Opcode::CBNZ => {
-                                    if let Some(offset) = Self::get_pc_offset(&inst.operands[1]) {
-                                        add_target(curr_addr.wrapping_add(offset as u64));
-                                    } else {
-                                        panic!(
-                                            "CBZ/CBNZ instruction without valid PC offset operand"
-                                        );
-                                    }
-                                    cut_points.insert(next_addr);
-                                }
-                                Opcode::TBZ | Opcode::TBNZ => {
-                                    if let Some(offset) = Self::get_pc_offset(&inst.operands[2]) {
-                                        add_target(curr_addr.wrapping_add(offset as u64));
-                                    } else {
-                                        panic!(
-                                            "TBZ/TBNZ instruction without valid PC offset operand"
-                                        );
-                                    }
-                                    cut_points.insert(next_addr);
-                                }
-                                Opcode::Bcc(_) => {
-                                    if let Some(offset) = Self::get_pc_offset(&inst.operands[0]) {
-                                        add_target(curr_addr.wrapping_add(offset as u64));
-                                    } else {
-                                        panic!("Bcc instruction without valid PC offset operand");
-                                    }
-                                    cut_points.insert(next_addr);
-                                }
-                                _ => unreachable!(),
                             }
+                        };
+
+                        match inst.opcode {
+                            Opcode::B => {
+                                if let Some(offset) = Self::get_pc_offset(&inst.operands[0]) {
+                                    let dest = curr_addr.wrapping_add(offset as u64);
+                                    add_target(dest);
+                                } else {
+                                    panic!("B instruction without valid PC offset operand");
+                                }
+                                // No fallthrough for B
+                                // DO NOT add_target(next_addr)
+                            }
+                            Opcode::BRK => {
+                                // No fallthrough for BRK
+                            }
+                            Opcode::BL => {
+                                if let Some(offset) = Self::get_pc_offset(&inst.operands[0]) {
+                                    add_target(curr_addr.wrapping_add(offset as u64));
+                                } else {
+                                    panic!("BL instruction without valid PC offset operand");
+                                }
+                                add_target(next_addr);
+                            }
+                            Opcode::RET => {
+                                // No fallthrough for RET
+                            }
+                            Opcode::BR => {
+                                if let Some(targets) =
+                                    Self::analyze_jump_table(&inst, &history, code, base_addr)
+                                {
+                                    for &t in &targets {
+                                        add_target(t);
+                                    }
+                                    br_targets.insert(curr_addr, targets);
+                                }
+                                // No fallthrough for BR
+                            }
+                            Opcode::BLR => {
+                                // No fallthrough for BLR
+                            }
+                            Opcode::CBZ | Opcode::CBNZ => {
+                                if let Some(offset) = Self::get_pc_offset(&inst.operands[1]) {
+                                    add_target(curr_addr.wrapping_add(offset as u64));
+                                } else {
+                                    panic!("CBZ/CBNZ instruction without valid PC offset operand");
+                                }
+                                add_target(next_addr); // queue fallthrough
+                            }
+                            Opcode::TBZ | Opcode::TBNZ => {
+                                if let Some(offset) = Self::get_pc_offset(&inst.operands[2]) {
+                                    add_target(curr_addr.wrapping_add(offset as u64));
+                                } else {
+                                    panic!("TBZ/TBNZ instruction without valid PC offset operand");
+                                }
+                                // only add once for fallthrough
+                                add_target(next_addr);
+                            }
+                            Opcode::Bcc(_) => {
+                                if let Some(offset) = Self::get_pc_offset(&inst.operands[0]) {
+                                    add_target(curr_addr.wrapping_add(offset as u64));
+                                } else {
+                                    panic!("Bcc instruction without valid PC offset operand");
+                                }
+                                // only add once for fallthrough
+                                add_target(next_addr);
+                            }
+                            _ => {}
                         }
 
-                        if is_terminator {
+                        history.push((curr_addr, inst));
+
+                        if is_unconditional_terminator {
                             break;
-                        } else {
-                            history.push((curr_addr, inst));
                         }
+
                         curr_addr = next_addr;
                     }
                     Err(_) => panic!("Failed to decode instruction at address 0x{:x}", curr_addr),
@@ -154,15 +154,57 @@ impl Lifter {
             }
         }
 
-        let mut sorted_cut_points: Vec<u64> = cut_points.into_iter().collect();
+        let mut sorted_cut_points: Vec<u64> = cut_points
+            .into_iter()
+            .filter(|&addr| is_valid_addr(addr))
+            .collect();
         sorted_cut_points.sort();
+        // println!("LIFTER CUT POINTS: {:?}", sorted_cut_points);
 
         // --- Pass 2: Build Blocks ---
         for &start_addr in &sorted_cut_points {
+            let offset = (start_addr - base_addr) as usize;
+            println!(
+                "PASS2: cut point 0x{:x} offset={} is_valid_addr={} code.len={}",
+                start_addr,
+                offset,
+                is_valid_addr(start_addr),
+                code.len()
+            );
             if !is_valid_addr(start_addr) {
+                println!(
+                    "  SKIP: 0x{:x} is not a valid addr (not inserted)",
+                    start_addr
+                );
                 continue;
             }
 
+            // Special case: if start_addr is EXACTLY at the end, insert empty block, skip decoding.
+            if offset >= code.len() {
+                println!(
+                    "  INSERT EMPTY BLOCK: 0x{:x} (offset {} == code.len {})",
+                    start_addr,
+                    offset,
+                    code.len()
+                );
+                cfg.blocks.insert(
+                    start_addr,
+                    BasicBlock {
+                        addr: start_addr,
+                        instructions: Vec::new(),
+                        terminator: None,
+                        targets: Vec::new(),
+                    },
+                );
+                println!("  INSERTED (empty): 0x{:x}", start_addr);
+                println!(
+                    "  CFG KEYS NOW: {:?}",
+                    cfg.blocks.keys().collect::<Vec<_>>()
+                );
+                continue;
+            }
+
+            println!("  INSERT NORMAL BLOCK: 0x{:x}", start_addr);
             let mut current_block = BasicBlock {
                 addr: start_addr,
                 instructions: Vec::new(),
@@ -271,7 +313,9 @@ impl Lifter {
         }
 
         // --- Pass 3: Validate CFG ---
+        // println!("LIFTER BLOCKS: {:?}", cfg.blocks.keys().collect::<Vec<_>>());
         for block in cfg.blocks.values() {
+            // println!("BLOCK 0x{:x} TARGETS: {:?}", block.addr, block.targets);
             for &target in &block.targets {
                 if !cfg.blocks.contains_key(&target) {
                     panic!(
