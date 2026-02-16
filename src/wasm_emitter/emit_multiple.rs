@@ -193,6 +193,56 @@ impl<
                         term.opcode
                     );
                 }
+                Opcode::BR => {
+                    self.pass(token)
+                        .reg_operand(&term.operands[0])
+                        .save_scratch_i64(0);
+                    if self.ctx().debug() {
+                        self.pass(token)
+                            .load_scratch_i64(0)
+                            .contains_i64::<u64, _>(targets)
+                            .if_else(
+                                None,
+                                |_| {},
+                                |builder| {
+                                    builder.unreachable();
+                                },
+                            );
+                    }
+
+                    let mut not_br_afters = Vec::with_capacity(handled.len());
+                    for handled_block in handled {
+                        let labels = handled_block.get_labels();
+                        self.pass(token)
+                            .load_scratch_i64(0)
+                            .contains_i64::<u64, _>(labels.iter().chain(not_br_afters.iter()))
+                            .if_else(
+                                None,
+                                |seq_builder| {
+                                    with_builder_macro!(
+                                        self,
+                                        seq_builder,
+                                        |emitter, token, root_token| {
+                                            emitter.emit_recursive(
+                                                token,
+                                                root_token,
+                                                &handled_block.inner,
+                                                None,
+                                                None,
+                                                false,
+                                            );
+                                        }
+                                    );
+                                },
+                                |_| {},
+                            );
+                        if handled_block.break_after {
+                            not_br_afters.clear();
+                        } else {
+                            not_br_afters.extend(labels);
+                        }
+                    }
+                }
                 Opcode::Bcc(cond) => {
                     if handled.len() == 2 {
                         // Conditional branch with two targets: if-true and if-false.
