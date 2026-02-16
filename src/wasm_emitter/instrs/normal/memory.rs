@@ -369,7 +369,7 @@ impl OpcodeContext {
                 // Stack: [Addr]
 
                 ctx.pass(token).twice(); // [Addr, Addr]
-                // Wrap address for load
+                                         // Wrap address for load
                 ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
 
                 if is_simd {
@@ -831,6 +831,25 @@ impl OpcodeContext {
         self.emit_load_mem_op(ctx, token, dest, mem_operand, 2, false);
     }
 
+    pub fn emit_ldrsw<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        let dest = &inst.operands[0];
+        let mem_operand = &inst.operands[1];
+        self.emit_load_mem_op(ctx, token, dest, mem_operand, 4, true);
+    }
+
     // Helper to consolidate Store logic
     fn emit_store_mem_op<
         'a: 'b,
@@ -914,6 +933,42 @@ impl OpcodeContext {
                 ctx.pass(token).i64_const(offset);
                 ctx.pass(token).binop(BinaryOp::I64Add);
                 ctx.pass(token).reg_with_sp_set(base_idx);
+            }
+            Operand::RegRegOffset(base, index, _size_code, shift_style, shift_amt) => {
+                use yaxpeax_arm::armv8::a64::ShiftStyle;
+                assert!(
+                    *shift_style == ShiftStyle::LSL,
+                    "Only LSL supported for RegRegOffset"
+                );
+                let base_idx = *base as usize;
+                let index_idx = *index as usize;
+                let shift_amt = *shift_amt as u32;
+                // Compute base + (index << shift_amt)
+                ctx.pass(token).reg_with_sp(base_idx);
+                ctx.pass(token).reg_with_sp(index_idx);
+                if shift_amt > 0 {
+                    ctx.pass(token).i64_const(shift_amt as i64);
+                    ctx.pass(token).binop(BinaryOp::I64Shl);
+                }
+                ctx.pass(token).binop(BinaryOp::I64Add);
+                ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
+                ctx.pass(token).reg_operand(src_reg);
+                ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
+                match size_bytes {
+                    1 => {
+                        ctx.pass(token).store_mem_i32_8();
+                    }
+                    2 => {
+                        ctx.pass(token).store_mem_i32_16();
+                    }
+                    4 => {
+                        ctx.pass(token).store_mem_i32();
+                    }
+                    8 => {
+                        ctx.pass(token).store_mem();
+                    }
+                    _ => panic!("Unsupported store size: {}", size_bytes),
+                }
             }
             _ => panic!("Unsupported store operand: {:?}", mem_operand),
         }
@@ -1029,6 +1084,60 @@ impl OpcodeContext {
                 ctx.pass(token).i64_const(offset);
                 ctx.pass(token).binop(BinaryOp::I64Add);
                 ctx.pass(token).reg_with_sp_set(base_idx);
+            }
+            Operand::RegRegOffset(base, index, _size_code, shift_style, shift_amt) => {
+                use yaxpeax_arm::armv8::a64::ShiftStyle;
+                assert!(
+                    *shift_style == ShiftStyle::LSL,
+                    "Only LSL supported for RegRegOffset"
+                );
+
+                let base_idx = *base as usize;
+                let index_idx = *index as usize;
+                let shift_amt = *shift_amt as u32;
+
+                // Compute: base + (index << shift_amt)
+                ctx.pass(token).reg_with_sp(base_idx); // Push base reg
+                ctx.pass(token).reg_with_sp(index_idx); // Push index reg
+                if shift_amt > 0 {
+                    ctx.pass(token).i64_const(shift_amt as i64); // Push shift amount
+                    ctx.pass(token).binop(BinaryOp::I64Shl); // index << shift_amt
+                }
+                ctx.pass(token).binop(BinaryOp::I64Add); // base + ...
+
+                ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
+
+                match (size_bytes, signed) {
+                    (1, false) => {
+                        ctx.pass(token).load_mem_i32_8_u();
+                    }
+                    (1, true) => {
+                        ctx.pass(token).load_mem_i32_8_s();
+                    }
+                    (2, false) => {
+                        ctx.pass(token).load_mem_i32_16_u();
+                    }
+                    (2, true) => {
+                        ctx.pass(token).load_mem_i32_16_s();
+                    }
+                    (4, _) => {
+                        ctx.pass(token).load_mem_i32();
+                    }
+                    (8, _) => {
+                        ctx.pass(token).load_mem();
+                    }
+                    _ => panic!("Unsupported load size: {}", size_bytes),
+                }
+
+                if size_bytes < 8 {
+                    if signed {
+                        ctx.pass(token).unop(walrus::ir::UnaryOp::I64ExtendSI32);
+                    } else {
+                        ctx.pass(token).unop(walrus::ir::UnaryOp::I64ExtendUI32);
+                    }
+                }
+
+                ctx.pass(token).reg_operand_set(dest);
             }
             _ => panic!("Unsupported load operand: {:?}", mem_operand),
         }

@@ -149,6 +149,7 @@ impl OpcodeContext {
             Opcode::ADRP => self.emit_adrp(ctx, token, inst, pc),
             Opcode::STR => self.emit_str(ctx, token, inst),
             Opcode::LDR => self.emit_ldr(ctx, token, inst),
+            Opcode::LDRSW => self.emit_ldrsw(ctx, token, inst),
             Opcode::STRB => self.emit_strb(ctx, token, inst),
             Opcode::LDRB => self.emit_ldrb(ctx, token, inst),
             Opcode::STRH => self.emit_strh(ctx, token, inst),
