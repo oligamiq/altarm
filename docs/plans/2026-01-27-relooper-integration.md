@@ -4,7 +4,7 @@
 
 **Goal:** Refactor the binary lifter to use the `relooper` algorithm for reconstructing control flow graphs (CFG) from linear ARM64 disassembly, enabling proper handling of branches and loops in the generated WebAssembly.
 
-**Architecture:** 
+**Architecture:**
 1.  **Phase 1 (CFG Construction):** Instead of emitting Wasm instructions immediately during decoding, we will build a Control Flow Graph (CFG) where nodes are basic blocks of instructions and edges represent jumps/branches.
 2.  **Phase 2 (Relooper):** Feed this CFG into the `relooper` library to generate a structured `ShapedBlock` tree (loops, blocks, ifs).
 3.  **Phase 3 (Wasm Emission):** Traverse the `ShapedBlock` tree to emit Wasm structured control flow instructions (`block`, `loop`, `br`, `br_if`) and the instruction bodies.
@@ -29,22 +29,22 @@ We need a structure to hold decoded instructions before they become Wasm.
 use std::collections::HashMap;
 use yaxpeax_arm::armv8::a64::Instruction;
 
-pub type BlockId = u64; // Use address as ID
+pub type BlockAddr = u64; // Use address as ID
 
 pub struct BasicBlock {
-    pub id: BlockId,
+    pub id: BlockAddr,
     pub instructions: Vec<Instruction>,
     pub terminator: Option<Instruction>, // The branch/ret instruction
-    pub targets: Vec<BlockId>, // Where this block can jump to
+    pub targets: Vec<BlockAddr>, // Where this block can jump to
 }
 
 pub struct ControlFlowGraph {
-    pub blocks: HashMap<BlockId, BasicBlock>,
-    pub entry: BlockId,
+    pub blocks: HashMap<BlockAddr, BasicBlock>,
+    pub entry: BlockAddr,
 }
 
 impl ControlFlowGraph {
-    pub fn new(entry: BlockId) -> Self {
+    pub fn new(entry: BlockAddr) -> Self {
         Self {
             blocks: HashMap::new(),
             entry,
@@ -91,7 +91,7 @@ fn test_cfg_creation() {
 
 ```rust
 // src/lifter.rs
-use crate::cfg::{ControlFlowGraph, BasicBlock, BlockId};
+use crate::cfg::{ControlFlowGraph, BasicBlock, BlockAddr};
 use yaxpeax_arch::{Decoder, Reader};
 use yaxpeax_arm::armv8::a64::{ARMv8, Instruction, Opcode};
 
@@ -151,7 +151,7 @@ pub fn run_relooper(cfg: &ControlFlowGraph) -> Box<ShapedBlock<u64>> {
     }
     // Relooper requires sorted blocks?
     blocks.sort_by_key(|b| b.0);
-    
+
     reloop(blocks, cfg.entry)
 }
 ```

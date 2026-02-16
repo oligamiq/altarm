@@ -1,24 +1,24 @@
 use std::collections::HashMap;
 use yaxpeax_arm::armv8::a64::Instruction;
 
-pub type BlockId = u64; // Use address as ID
+pub type BlockAddr = u64; // Use address as ID
 
 #[derive(Debug)]
 pub struct BasicBlock {
-    pub id: BlockId,
+    pub addr: u64,
     pub instructions: Vec<Instruction>,
     pub terminator: Option<Instruction>, // The branch/ret instruction
-    pub targets: Vec<BlockId>,           // Where this block can jump to
+    pub targets: Vec<BlockAddr>,           // Where this block can jump to
 }
 
 #[derive(Debug)]
 pub struct ControlFlowGraph {
-    pub blocks: HashMap<BlockId, BasicBlock>,
-    pub entry: BlockId,
+    pub blocks: HashMap<BlockAddr, BasicBlock>,
+    pub entry: BlockAddr,
 }
 
 impl ControlFlowGraph {
-    pub fn new(entry: BlockId) -> Self {
+    pub fn new(entry: BlockAddr) -> Self {
         Self {
             blocks: HashMap::new(),
             entry,
