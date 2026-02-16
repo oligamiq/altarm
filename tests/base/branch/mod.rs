@@ -27,3 +27,8 @@ fn test_branch_switch_table() {
 fn test_branch_table_asm() {
     crate::util::IntTest!("branch_table_asm.zig", "42", "br").run_test();
 }
+
+#[test]
+fn test_cbnz_branch() {
+    crate::util::IntTest!("cbnz_branch.zig", "42", "cbnz").run_test();
+}

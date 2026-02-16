@@ -135,8 +135,7 @@ impl<
                         "emit_multiple: CBZ handled block should have exactly one label"
                     );
 
-                    // VBZではない場合に、対称のラベルに飛ぶ。
-                    // VBZならば、飛ぶ。つまり、次のブロックに移動するため
+                    // CBZ: if reg == 0, branch to target.
                     self.pass(token)
                         .reg_operand(&term.operands[0])
                         .i64_const(0)
@@ -167,6 +166,62 @@ impl<
                             .i64_const(target_label as i64)
                             .binop(walrus::ir::BinaryOp::I64Eq);
 
+                        self.pass(token).binop(walrus::ir::BinaryOp::I32Or);
+                    }
+
+                    self.pass(token).if_else(
+                        None,
+                        |seq_builder| {
+                            with_builder_macro!(self, seq_builder, |emitter, token, root_token| {
+                                emitter.emit_recursive(
+                                    token,
+                                    root_token,
+                                    &handled_block.inner,
+                                    None,
+                                    None,
+                                    false,
+                                );
+                            });
+                        },
+                        |_| {},
+                    );
+                }
+                Opcode::CBNZ => {
+                    let handled_block = &handled[0];
+                    assert!(
+                        handled_block.labels.len() == 1,
+                        "emit_multiple: CBNZ handled block should have exactly one label"
+                    );
+
+                    // CBNZ: if reg != 0, branch to target.
+                    self.pass(token)
+                        .reg_operand(&term.operands[0])
+                        .i64_const(0)
+                        .binop(walrus::ir::BinaryOp::I64Ne); // reg != 0
+
+                    let target_label = handled_block.labels[0];
+                    if is_merged_into_multi {
+                        if self.ctx().debug() {
+                            self.pass(token).block(None, |builder| {
+                                with_builder_macro!(self, builder, |emitter, token, root_token| {
+                                    emitter
+                                        .pass(token)
+                                        .get_branch_id()
+                                        .contains_i64([target_label])
+                                        .if_else(
+                                            None,
+                                            |_| {},
+                                            |builder| {
+                                                builder.unreachable();
+                                            },
+                                        );
+                                });
+                            });
+                        }
+                        self.pass(token)
+                            .get_branch_id()
+                            .i64_const(target_label as i64)
+                            .binop(walrus::ir::BinaryOp::I64Eq);
                         self.pass(token).binop(walrus::ir::BinaryOp::I32Or);
                     }
 
