@@ -116,6 +116,8 @@ impl Lifter {
                                         add_target(t);
                                     }
                                     br_targets.insert(curr_addr, targets);
+                                } else {
+                                    panic!("Failed to analyze BR instruction at 0x{:x} for jump table targets\ninstrs: {:?}", curr_addr, history);
                                 }
                                 // No fallthrough for BR
                             }
