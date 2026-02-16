@@ -2,10 +2,7 @@ use std::{borrow::Borrow, collections::HashMap};
 
 use fnv::FnvHashMap;
 use ghost_cell::GhostToken;
-use walrus::{
-    FunctionBuilder,
-    ir::InstrSeqId, // Removed unused imports 'Const' and 'Value'
-};
+use walrus::FunctionBuilder;
 use yaxpeax_arm::armv8::a64::Opcode;
 
 use crate::wasm_emitter::{

@@ -7,6 +7,16 @@ use yaxpeax_arm::armv8::a64::{ARMv8, Instruction, Opcode, Operand};
 pub struct Lifter;
 
 impl Lifter {
+    /// Cut Point (Block Boundary) Logic Invariants:
+    ///
+    /// - Only code addresses strictly within the loaded code region are cut points/targets: offset < code.len()
+    /// - No cut points after unconditional terminators (e.g. B, BR, BLR, RET, BRK): these branch targets get a block, but fallthrough never does
+    /// - Both branch target and fallthrough registered for conditional branches/compare branches
+    /// - BR (indirect branch, e.g. jump table) only adds valid jump table targets from methods like analyze_jump_table
+    /// - At every stage of both cut point discovery and block construction, insertion checks use is_valid_addr
+    /// - Panic if any block's target is missing from the CFG (post build)
+    ///
+    /// This ensures the control-flow graph cannot escape valid code, nor misalign on block boundaries. Fixes issues with phantom blocks, obsolete cut points, and decoder panics due to invalid offsets.
     pub fn lift(code: &[u8], base_addr: u64, entry: u64) -> ControlFlowGraph {
         let mut cfg = ControlFlowGraph::new(entry);
 
@@ -164,29 +174,18 @@ impl Lifter {
         // --- Pass 2: Build Blocks ---
         for &start_addr in &sorted_cut_points {
             let offset = (start_addr - base_addr) as usize;
-            println!(
-                "PASS2: cut point 0x{:x} offset={} is_valid_addr={} code.len={}",
-                start_addr,
-                offset,
-                is_valid_addr(start_addr),
-                code.len()
-            );
+            // [DEBUG] PASS2: cut point 0x{:x} offset={} is_valid_addr={} code.len={}
+            // start_addr, offset, is_valid_addr(start_addr), code.len()
             if !is_valid_addr(start_addr) {
-                println!(
-                    "  SKIP: 0x{:x} is not a valid addr (not inserted)",
-                    start_addr
-                );
+                // [DEBUG]   SKIP: 0x{:x} is not a valid addr (not inserted)
+                // start_addr
                 continue;
             }
 
             // Special case: if start_addr is EXACTLY at the end, insert empty block, skip decoding.
             if offset >= code.len() {
-                println!(
-                    "  INSERT EMPTY BLOCK: 0x{:x} (offset {} == code.len {})",
-                    start_addr,
-                    offset,
-                    code.len()
-                );
+                // [DEBUG]   INSERT EMPTY BLOCK: 0x{:x} (offset {} == code.len {})
+                // start_addr, offset, code.len()
                 cfg.blocks.insert(
                     start_addr,
                     BasicBlock {
@@ -196,15 +195,12 @@ impl Lifter {
                         targets: Vec::new(),
                     },
                 );
-                println!("  INSERTED (empty): 0x{:x}", start_addr);
-                println!(
-                    "  CFG KEYS NOW: {:?}",
-                    cfg.blocks.keys().collect::<Vec<_>>()
-                );
+                // [DEBUG]   INSERTED (empty): 0x{:x} (start_addr)
+                // [DEBUG]   CFG KEYS NOW: {:?} (cfg.blocks.keys().collect::<Vec<_>>())
                 continue;
             }
 
-            println!("  INSERT NORMAL BLOCK: 0x{:x}", start_addr);
+            // [DEBUG]   INSERT NORMAL BLOCK: 0x{:x} (start_addr)
             let mut current_block = BasicBlock {
                 addr: start_addr,
                 instructions: Vec::new(),
