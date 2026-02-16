@@ -8,5 +8,5 @@ fn test_constant_folding_addition() {
 #[test]
 fn test_hello_world() {
     // Simple Hello World test to verify basic functionality.
-    crate::util::IntTest!("zig_hello.zig", "hello").run_test();
+    crate::util::IntTest!("zig_hello.zig", "Hello").run_test();
 }
