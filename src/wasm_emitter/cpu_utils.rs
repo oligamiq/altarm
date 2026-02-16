@@ -1310,6 +1310,24 @@ impl SimulationAround {
             |_| {},
         );
 
+        // // Check for brk (12) with x0 == 1
+        // b.global_get(cpu.reg()[8]);
+        // b.i64_const(12);
+        // b.binop(walrus::ir::BinaryOp::I64Eq);
+        // b.global_get(cpu.reg()[0]);
+        // b.i64_const(1);
+        // b.binop(walrus::ir::BinaryOp::I64Eq);
+        // b.binop(walrus::ir::BinaryOp::I32And); // (x8 == 12) && (x0 == 1)
+        // b.if_else(
+        //     None,
+        //     |then| {
+        //         then.i32_const(5);
+        //         then.call(wasi.proc_exit);
+        //         then.unreachable();
+        //     },
+        //     |_| {},
+        // );
+
         // // Check for mmap/brk (allocation) - VERY ROUGH APPROXIMATION
         // // Syscall 222 (mmap) or 214 (brk)
         // // For now, if x8 == 222 (mmap), we just call malloc(x1) -> x0

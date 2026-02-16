@@ -141,6 +141,7 @@ impl Calculator for ImmOperand<'_> {
             Operand::Immediate(imm) => *imm as u64,
             Operand::ImmShift(imm, shift) => ((*imm as u64) << *shift) as u64,
             Operand::Imm64(imm) => *imm,
+            Operand::Imm16(imm) => *imm as u64,
             _ => panic!("Calculator can only process immediate operands"),
         }
     }
@@ -150,7 +151,7 @@ impl ImmOperand<'_> {
     pub fn is(code: &Operand) -> bool {
         matches!(
             code,
-            Operand::Immediate(..) | Operand::ImmShift(..) | Operand::Imm64(..)
+            Operand::Immediate(..) | Operand::ImmShift(..) | Operand::Imm64(..) | Operand::Imm16(..)
         )
     }
 }

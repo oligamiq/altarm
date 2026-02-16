@@ -122,6 +122,7 @@ impl OpcodeContext {
                 passed.syscall();
             }
             Opcode::HINT => self.emit_hint(ctx, token, inst),
+            Opcode::BRK => self.emit_brk(ctx, token, inst),
             // Opcode::HINT => {
             //     // HINT (YIELD, WFE, WFI, SEV, SEVL, etc.) - Treat as NOP
             // }
