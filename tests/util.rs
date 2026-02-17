@@ -44,6 +44,24 @@ macro_rules! IntTest {
     };
 }
 
+macro_rules! printwinln {
+    ($($arg:tt)*) => {
+        #[cfg(windows)]
+        {
+            let output = format!("{}\n", format!($($arg)*));
+            // print!("\x1b[?7h");
+            // print!("\x1b[c");
+            // print!("\x1b[!p");
+            let crlf_output = to_crlf(&output);
+            print!("{crlf_output}");
+        }
+        #[cfg(not(windows))]
+        {
+            println!($($arg)*);
+        }
+    };
+}
+
 // Define TestConfig structure
 pub struct TestConfig {
     fno_entry: bool,
@@ -80,11 +98,18 @@ fn windows_path_to_wsl(win_path: &str) -> String {
 fn get_zig_exit_code_via_wsl(zig_file_path: &str) -> Result<String, String> {
     use std::process::Command;
     let linux_path = windows_path_to_wsl(zig_file_path);
-    let wsl_cmd = if cfg!(windows) { "wsl" } else { "/bin/bash" };
-    let script_cmd = Command::new(wsl_cmd)
+
+    #[cfg(windows)]
+    let script_cmd = Command::new("wsl")
         .arg("./run_zig.sh")
         .arg(&linux_path)
         .output();
+
+    #[cfg(not(windows))]
+    let script_cmd = Command::new("./run_zig.sh")
+        .arg(&linux_path)
+        .output();
+
     let output = match script_cmd {
         Ok(o) => o,
         Err(e) => {
@@ -97,13 +122,18 @@ fn get_zig_exit_code_via_wsl(zig_file_path: &str) -> Result<String, String> {
         |s: &str| s.to_string() // No-op on non-Windows
     };
     if !output.status.success() {
-        let stderr = to_crlf(&strip_ansi_escapes::strip_str(String::from_utf8_lossy(&output.stderr)));
-        let stdout = to_crlf(&strip_ansi_escapes::strip_str(String::from_utf8_lossy(&output.stdout)));
-        println!("[WARN] run_zig.sh failed. stdout: {stdout}");
+        let stderr = to_crlf(&strip_ansi_escapes::strip_str(String::from_utf8_lossy(
+            &output.stderr,
+        )));
+        let stdout = to_crlf(&strip_ansi_escapes::strip_str(String::from_utf8_lossy(
+            &output.stdout,
+        )));
+        printwinln!("[WARN] run_zig.sh failed. stdout: {stdout}");
         return Err(format!("[WARN] run_zig.sh failed. stderr: {stderr}"));
     }
+    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
     Ok(to_crlf(&strip_ansi_escapes::strip_str(
-        String::from_utf8_lossy(&output.stdout).trim().to_string(),
+        stdout
     )))
 }
 
@@ -131,7 +161,10 @@ impl TestConfig {
     pub fn run_test(&self) {
         match get_zig_exit_code_via_wsl(&self.input_file) {
             Ok(native_output) => {
-                println!("[INFO] reference zig exit code (run_zig.sh+WSL): {native_output}");
+                // print!("\x1b[?7h");
+                // print!("\x1b[c");
+                // print!("\x1b[!p");
+                printwinln!("[INFO] reference zig exit code (run_zig.sh+WSL): {native_output}");
 
                 match &self.expected {
                     ExpectedResult::Contains(expected_str) => {
@@ -153,7 +186,7 @@ impl TestConfig {
                 }
             }
             Err(warn) => {
-                println!("{warn}");
+                printwinln!("{warn}");
             }
         };
 
@@ -209,7 +242,7 @@ impl TestConfig {
             );
         }
 
-        println!(
+        printwinln!(
             "Objdump Output:\n{}",
             String::from_utf8_lossy(&objdump_output.stdout)
         );
@@ -254,21 +287,13 @@ impl TestConfig {
             .expect("Failed to run altarm");
 
         if !output.status.success() {
-            println!(
-                "Altarm Stdout:\n{}",
-                String::from_utf8_lossy(&output.stdout)
-            );
-            println!(
-                "Altarm Stderr:\n{}",
-                String::from_utf8_lossy(&output.stderr)
-            );
+            printwinln!("Altarm Stdout:",);
+            printwinln!("{}", String::from_utf8_lossy(&output.stderr));
             panic!("altarm failed");
         } else {
             // Show stdout for debugging
-            println!(
-                "Altarm Stdout:\n{}",
-                String::from_utf8_lossy(&output.stdout)
-            );
+            printwinln!("Altarm Stdout:");
+            printwinln!("{}", String::from_utf8_lossy(&output.stdout));
         }
 
         assert!(
@@ -290,9 +315,11 @@ impl TestConfig {
         let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
 
-        println!("Wasm Runner Stdout:\n{stdout}");
+        printwinln!("Wasm Runner Stdout:");
+        printwinln!("{stdout}");
         if !output.status.success() {
-            println!("Wasm Runner Stderr:\n{stderr}");
+            printwinln!("Wasm Runner Stderr:");
+            printwinln!("{stderr}");
         }
 
         match &self.expected {
