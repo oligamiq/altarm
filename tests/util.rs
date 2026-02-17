@@ -95,8 +95,67 @@ fn windows_path_to_wsl(win_path: &str) -> String {
     win_path.replace('\\', "/")
 }
 
-fn get_zig_exit_code_via_wsl(zig_file_path: &str) -> Result<String, String> {
-    use std::process::Command;
+// --- imports ---
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::fs;
+use std::io::{Read, Write};
+use std::path::PathBuf;
+use std::process::Command;
+// --- end imports ---
+
+#[derive(Serialize, Deserialize)]
+pub struct NativeCacheEntry {
+    stdout: String,
+    stderr: Option<String>,
+    success: bool,
+}
+
+fn get_zig_exit_code_with_cache_via_wsl(zig_file_path: &str) -> Result<String, String> {
+    // キャッシュディレクトリ
+    let base = std::env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "target".to_string());
+    let cache_dir = PathBuf::from(base).join("native_zig_cache");
+    if let Err(e) = fs::create_dir_all(&cache_dir) {
+        return Err(format!("Could not create cache dir: {e}"));
+    }
+    // ハッシュ
+    let content = match fs::read(zig_file_path) {
+        Ok(c) => c,
+        Err(e) => return Err(format!("[WARN] Could not read zig file: {e}")),
+    };
+    let hash_hex = hex::encode(Sha256::digest(&content));
+    let cache_file = cache_dir.join(format!("{hash_hex}.json"));
+
+    // キャッシュヒット
+    if cache_file.exists() {
+        match fs::File::open(&cache_file)
+            .map_err(|e| e.to_string())
+            .and_then(|f| {
+                serde_json::from_reader::<_, NativeCacheEntry>(f).map_err(|e| e.to_string())
+            }) {
+            Ok(entry) => {
+                if entry.success {
+                    return Ok(entry.stdout);
+                } else {
+                    // 失敗分岐でもキャッシュされた情報を即返す
+                    let err_msg = entry.stderr.as_deref().unwrap_or("");
+                    return Err(format!(
+                        "[CACHED_FAIL] {stderr}\n{stdout}",
+                        stderr = err_msg,
+                        stdout = entry.stdout
+                    ));
+                }
+            }
+            Err(e) => {
+                // キャッシュ破損なら削除して再実行
+                let _ = fs::remove_file(&cache_file);
+                printwinln!("[WARN] Corrupt cache; cleared: {e}");
+            } // fall through, don't return here
+        }
+    }
+    // 通常実行
+
+    // Translate path for WSL (Windows)/Linux
     let linux_path = windows_path_to_wsl(zig_file_path);
 
     #[cfg(windows)]
@@ -104,11 +163,8 @@ fn get_zig_exit_code_via_wsl(zig_file_path: &str) -> Result<String, String> {
         .arg("./run_zig.sh")
         .arg(&linux_path)
         .output();
-
     #[cfg(not(windows))]
-    let script_cmd = Command::new("./run_zig.sh")
-        .arg(&linux_path)
-        .output();
+    let script_cmd = Command::new("./run_zig.sh").arg(&linux_path).output();
 
     let output = match script_cmd {
         Ok(o) => o,
@@ -119,22 +175,29 @@ fn get_zig_exit_code_via_wsl(zig_file_path: &str) -> Result<String, String> {
     let to_crlf = if cfg!(windows) {
         to_crlf
     } else {
-        |s: &str| s.to_string() // No-op on non-Windows
+        |s: &str| s.to_string()
     };
-    if !output.status.success() {
-        let stderr = to_crlf(&strip_ansi_escapes::strip_str(String::from_utf8_lossy(
-            &output.stderr,
-        )));
-        let stdout = to_crlf(&strip_ansi_escapes::strip_str(String::from_utf8_lossy(
-            &output.stdout,
-        )));
-        printwinln!("[WARN] run_zig.sh failed. stdout: {stdout}");
-        return Err(format!("[WARN] run_zig.sh failed. stderr: {stderr}"));
+    let stdout = to_crlf(&strip_ansi_escapes::strip_str(String::from_utf8_lossy(
+        &output.stdout,
+    )));
+    let stderr = to_crlf(&strip_ansi_escapes::strip_str(String::from_utf8_lossy(
+        &output.stderr,
+    )));
+    let success = output.status.success();
+    let entry = NativeCacheEntry {
+        stdout: stdout.clone(),
+        stderr: Some(stderr.clone()),
+        success,
+    };
+    if let Ok(mut f) = fs::File::create(&cache_file) {
+        let _ = serde_json::to_writer_pretty(&mut f, &entry);
     }
-    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    Ok(to_crlf(&strip_ansi_escapes::strip_str(
-        stdout
-    )))
+    if success {
+        Ok(stdout)
+    } else {
+        printwinln!("[WARN] run_zig.sh failed. stdout: {stdout}");
+        Err(format!("[WARN] run_zig.sh failed. stderr: {stderr}"))
+    }
 }
 
 impl TestConfig {
@@ -159,7 +222,7 @@ impl TestConfig {
     }
 
     pub fn run_test(&self) {
-        match get_zig_exit_code_via_wsl(&self.input_file) {
+        match get_zig_exit_code_with_cache_via_wsl(&self.input_file) {
             Ok(native_output) => {
                 // print!("\x1b[?7h");
                 // print!("\x1b[c");
