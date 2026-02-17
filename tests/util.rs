@@ -351,6 +351,8 @@ impl TestConfig {
 
         if !output.status.success() {
             printwinln!("Altarm Stdout:",);
+            printwinln!("{}", String::from_utf8_lossy(&output.stdout));
+            printwinln!("Altarm Stderr:",);
             printwinln!("{}", String::from_utf8_lossy(&output.stderr));
             panic!("altarm failed");
         } else {
