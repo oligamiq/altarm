@@ -115,7 +115,7 @@ impl<
 
                 //     panic!("emit_multiple: BL handling is not yet implemented");
                 // }
-                Opcode::CBZ | Opcode::CBNZ => {
+                Opcode::CBZ | Opcode::CBNZ | Opcode::TBZ => {
                     assert!(
                         handled
                             .iter()
@@ -150,12 +150,24 @@ impl<
                             .reg_operand(&term.operands[0])
                             .i64_const(0)
                             .binop(walrus::ir::BinaryOp::I64Eq);
-                    } else {
+                    } else if &term.opcode == &Opcode::CBNZ {
                         // CBNZ: if reg != 0, branch to target.
                         self.pass(token)
                             .reg_operand(&term.operands[0])
                             .i64_const(0)
                             .binop(walrus::ir::BinaryOp::I64Ne); // reg != 0
+                    } else if &term.opcode == &Opcode::TBZ {
+                        // TBZ: if bit in reg is ZERO, branch to target.
+                        self.pass(token).reg_operand(&term.operands[0]);
+                        let bit_idx = match &term.operands[1] {
+                            yaxpeax_arm::armv8::a64::Operand::Imm16(v) => *v as u8,
+                            yaxpeax_arm::armv8::a64::Operand::Immediate(v) => *v as u8,
+                            _ => panic!(
+                                "TBZ second operand is not Immediate/Imm16: {:?}",
+                                term.operands[1]
+                            ),
+                        };
+                        self.pass(token).test_bit_is_zero_i64(bit_idx);
                     }
 
                     if is_merged_into_multi {

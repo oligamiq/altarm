@@ -894,6 +894,14 @@ impl<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, R: Root, B: Borrow<Simulati
         self.builder_mut().global_get(id);
         self
     }
+
+    pub fn test_bit_is_zero_i64(&mut self, bit_idx: u8) -> &mut Self {
+        self.builder_mut()
+            .i64_const(1 << bit_idx)
+            .binop(walrus::ir::BinaryOp::I64And)
+            .unop(walrus::ir::UnaryOp::I64Eqz);
+        self
+    }
 }
 
 impl<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, R: Root, B: Borrow<SimulationAround> + Clone>
