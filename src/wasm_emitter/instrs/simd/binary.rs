@@ -88,6 +88,89 @@ impl OpcodeContext {
         ctx.pass(token).vreg_set(dest as usize);
     }
 
+    pub fn emit_cmhs<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        // CMHS Vd.<T>, Vn.<T>, Vm.<T>
+        // Compare Unsigned Higher or Same (>= Unsigned)
+        let dest = match inst.operands[0] {
+            Operand::SIMDRegisterElements(_, idx, _) => idx,
+            _ => panic!("CMHS dest must be vector"),
+        };
+        let op1_idx = match inst.operands[1] {
+            Operand::SIMDRegisterElements(_, idx, _) => idx,
+            _ => panic!("CMHS op1 must be vector"),
+        };
+        let op2_idx = match inst.operands[2] {
+            Operand::SIMDRegisterElements(_, idx, _) => idx,
+            _ => panic!("CMHS op2 must be vector"),
+        };
+
+        // Size
+        let size = match inst.operands[0] {
+            Operand::SIMDRegisterElements(_, _, s) => s,
+            _ => panic!("CMHS size"),
+        };
+
+        match size {
+            SIMDSizeCode::B => {
+                ctx.pass(token).vreg(op1_idx as usize);
+                ctx.pass(token).vreg(op2_idx as usize);
+                ctx.pass(token).binop(BinaryOp::I8x16GeU);
+            }
+            SIMDSizeCode::H => {
+                ctx.pass(token).vreg(op1_idx as usize);
+                ctx.pass(token).vreg(op2_idx as usize);
+                ctx.pass(token).binop(BinaryOp::I16x8GeU);
+            }
+            SIMDSizeCode::S => {
+                ctx.pass(token).vreg(op1_idx as usize);
+                ctx.pass(token).vreg(op2_idx as usize);
+                ctx.pass(token).binop(BinaryOp::I32x4GeU);
+            }
+            SIMDSizeCode::D => {
+                // Wasm i64x2.ge_u emulation: (a ^ MIN) >=_s (b ^ MIN)
+                let min_i64 = i64::MIN;
+
+                // Load v1, xor MIN
+                ctx.pass(token).vreg(op1_idx as usize);
+                ctx.pass(token).const_(walrus::ir::Value::V128(0)); // Zero
+                ctx.pass(token).const_(walrus::ir::Value::I64(min_i64)); // MIN
+                ctx.pass(token).binop(BinaryOp::I64x2ReplaceLane { idx: 0 });
+                ctx.pass(token).const_(walrus::ir::Value::I64(min_i64)); // MIN
+                ctx.pass(token).binop(BinaryOp::I64x2ReplaceLane { idx: 1 });
+                // Now stack: v1, mask
+                ctx.pass(token).binop(BinaryOp::V128Xor); // v1 ^ mask
+
+                // Load v2, xor MIN
+                ctx.pass(token).vreg(op2_idx as usize);
+                ctx.pass(token).const_(walrus::ir::Value::V128(0));
+                ctx.pass(token).const_(walrus::ir::Value::I64(min_i64));
+                ctx.pass(token).binop(BinaryOp::I64x2ReplaceLane { idx: 0 });
+                ctx.pass(token).const_(walrus::ir::Value::I64(min_i64));
+                ctx.pass(token).binop(BinaryOp::I64x2ReplaceLane { idx: 1 });
+                ctx.pass(token).binop(BinaryOp::V128Xor); // v2 ^ mask
+
+                // Compare signed >=
+                ctx.pass(token).binop(BinaryOp::I64x2GeS);
+            }
+            _ => unimplemented!("CMHS size {:?}", size),
+        };
+
+        ctx.pass(token).vreg_set(dest as usize);
+    }
+
     pub fn emit_orr_vector<
         'a: 'b,
         'b,

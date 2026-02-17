@@ -160,6 +160,8 @@ impl OpcodeContext {
         token: &mut GhostToken<'brand>,
         inst: &Instruction,
     ) {
+        println!("Emitting ORR instruction: {:?}", inst);
+
         // Check if SIMD
         if let Operand::SIMDRegisterElements(_, _, _) = inst.operands[0] {
             self.emit_orr_vector(ctx, token, inst);
@@ -170,6 +172,43 @@ impl OpcodeContext {
             .reg_operand(&inst.operands[1])
             .reg_or_imm_operand(&inst.operands[2])
             .binop(BinaryOp::I64Or);
+
+        let is_32bit = match inst.operands[0] {
+            Operand::Register(size, _) | Operand::RegisterOrSP(size, _) => {
+                matches!(size, SizeCode::W)
+            }
+            _ => false,
+        };
+
+        if is_32bit {
+            ctx.pass(token).unop(UnaryOp::I32WrapI64);
+            ctx.pass(token).unop(UnaryOp::I64ExtendUI32);
+        }
+
+        ctx.pass(token).reg_operand_set(&inst.operands[0]);
+    }
+
+    pub fn emit_bic<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        ctx.pass(token).reg_operand(&inst.operands[1]);
+
+        ctx.pass(token).reg_operand(&inst.operands[2]);
+        ctx.pass(token).i64_const(-1);
+        ctx.pass(token).binop(BinaryOp::I64Xor);
+
+        ctx.pass(token).binop(BinaryOp::I64And);
 
         let is_32bit = match inst.operands[0] {
             Operand::Register(size, _) | Operand::RegisterOrSP(size, _) => {

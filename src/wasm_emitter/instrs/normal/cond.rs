@@ -240,7 +240,7 @@ impl OpcodeContext {
 
         // Cond
         ctx.pass(token).load_scratch_i64(3); // i64
-                                             // Wrap back to i32 for select condition
+        // Wrap back to i32 for select condition
         ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
 
         // Select
