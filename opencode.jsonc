@@ -30,10 +30,7 @@
                     "options": {
                         "reasoningEffort": "max",
                         "textVerbosity": "low",
-                        "reasoningSummary": "auto",
-                        "include": [
-                            "reasoning.encrypted_content"
-                        ],
+                        "reasoningSummary": "auto"
                     },
                 }
             }

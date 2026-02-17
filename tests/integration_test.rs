@@ -1,6 +1,7 @@
 pub mod arith;
 pub mod base;
 pub mod binop;
+pub mod bitops;
 pub mod cond;
 pub mod float;
 pub mod hello;
