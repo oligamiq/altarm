@@ -91,15 +91,20 @@ fn get_zig_exit_code_via_wsl(zig_file_path: &str) -> Result<String, String> {
             return Err(format!("[WARN] Could not invoke WSL or run_zig.sh: {e}"));
         }
     };
+    let to_crlf = if cfg!(windows) {
+        to_crlf
+    } else {
+        |s: &str| s.to_string() // No-op on non-Windows
+    };
     if !output.status.success() {
-        let stderr = strip_ansi_escapes::strip_str(String::from_utf8_lossy(&output.stderr));
-        let stdout = strip_ansi_escapes::strip_str(String::from_utf8_lossy(&output.stdout));
+        let stderr = to_crlf(&strip_ansi_escapes::strip_str(String::from_utf8_lossy(&output.stderr)));
+        let stdout = to_crlf(&strip_ansi_escapes::strip_str(String::from_utf8_lossy(&output.stdout)));
         println!("[WARN] run_zig.sh failed. stdout: {stdout}");
         return Err(format!("[WARN] run_zig.sh failed. stderr: {stderr}"));
     }
-    Ok(strip_ansi_escapes::strip_str(
+    Ok(to_crlf(&strip_ansi_escapes::strip_str(
         String::from_utf8_lossy(&output.stdout).trim().to_string(),
-    ))
+    )))
 }
 
 impl TestConfig {
@@ -321,3 +326,53 @@ pub enum ExpectedResult {
 
 #[allow(unused_imports)]
 pub(crate) use IntTest;
+
+/// Converts all lone LF (\n not already preceded by CR) to CRLF (\r\n).
+/// Existing CRLF is preserved.
+pub fn to_crlf(s: &str) -> String {
+    let mut result = String::with_capacity(s.len());
+    let mut chars = s.chars().peekable();
+
+    while let Some(c) = chars.next() {
+        if c == '\n' {
+            if result.ends_with('\r') {
+                result.push(c); // Preserve existing \r\n
+            } else {
+                result.push('\r');
+                result.push(c); // Convert lone \n to \r\n
+            }
+        } else {
+            result.push(c);
+        }
+    }
+
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::to_crlf;
+
+    #[test]
+    fn test_to_crlf_basic() {
+        assert_eq!(to_crlf("abc\ndef"), "abc\r\ndef");
+        assert_eq!(to_crlf("abc\ndef\nghi"), "abc\r\ndef\r\nghi");
+        assert_eq!(to_crlf("abc\r\ndef"), "abc\r\ndef");
+        assert_eq!(to_crlf("abc\r\ndef\nghi"), "abc\r\ndef\r\nghi");
+        assert_eq!(to_crlf("abc"), "abc");
+        assert_eq!(to_crlf("\n"), "\r\n");
+        assert_eq!(to_crlf("\r\n"), "\r\n");
+        assert_eq!(to_crlf("abc\n\r\ndef"), "abc\r\n\r\ndef");
+    }
+    #[test]
+    fn test_to_crlf_no_double_cr() {
+        // Already CRLF should not become CRCRLF
+        assert_eq!(to_crlf("x\r\n"), "x\r\n");
+    }
+    #[test]
+    fn test_to_crlf_only_lf_and_mixed() {
+        assert_eq!(to_crlf("x\ny\nz"), "x\r\ny\r\nz");
+        assert_eq!(to_crlf("x\ny\r\nz"), "x\r\ny\r\nz");
+        assert_eq!(to_crlf("\nabc\n"), "\r\nabc\r\n");
+    }
+}
