@@ -1,1 +1,171 @@
+use std::borrow::Borrow;
 
+use ghost_cell::GhostToken;
+use walrus::ir::{BinaryOp, UnaryOp};
+use yaxpeax_arm::armv8::a64::{Instruction, Operand, SIMDSizeCode};
+
+use crate::wasm_emitter::{
+    cpu_utils::{Root, SimulationAround, SimulationCtx},
+    opcode_utils::OpcodeContext,
+};
+
+impl OpcodeContext {
+    pub fn emit_umaxv<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        // UMAXV <V>d, <Vn>.<T>
+        let dest_idx = match inst.operands[0] {
+            Operand::SIMDRegister(_, idx) => idx,
+            _ => panic!("UMAXV dest must be SIMD register"),
+        };
+        let src_idx = match inst.operands[1] {
+            Operand::SIMDRegisterElements(_, idx, _) => idx,
+            _ => panic!("UMAXV src must be vector elements"),
+        };
+        let element_size = match inst.operands[1] {
+            Operand::SIMDRegisterElements(_, _, s) => s,
+            _ => panic!("UMAXV size"),
+        };
+
+        match element_size {
+            SIMDSizeCode::S => {
+                // 4x32
+                // max(l0, max(l1, max(l2, l3)))
+
+                let max_u_stack =
+                    |ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+                     token: &mut GhostToken<'brand>| {
+                        // stack: [a, b] -> [max(a,b)]
+                        // Use scratch 0 and 1
+                        ctx.pass(token).save_scratch_i64(1); // b
+                        ctx.pass(token).save_scratch_i64(0); // a
+
+                        ctx.pass(token).load_scratch_i64(0);
+                        ctx.pass(token).load_scratch_i64(1);
+                        ctx.pass(token).load_scratch_i64(0); // value if true
+                        ctx.pass(token).load_scratch_i64(1); // value if false (wait, select is cond, val1, val2)
+
+                        // Select: (c, v1, v2) -> if c then v1 else v2
+                        // We want: if a > b then a else b
+
+                        // stack so far: [a, b] (reloaded)
+                        // we need to push cond (a > b)
+                        // But select expects: [v1, v2, c] (on top).
+                        // Walrus select: pop c, pop v2, pop v1.
+                        // So push v1 (a), push v2 (b), push c (a > b).
+
+                        // My loads: a, b
+                        // I need: a, b, (a > b)
+                        // Wait, re-reading walrus select:
+                        // "Selects one of its first two operands based on the third operand"
+                        // (v1, v2, c) -> result
+
+                        // So:
+                        // load a
+                        // load b
+                        // load a
+                        // load b
+                        // GtU
+                        // Select
+
+                        // But wait, my scratch is i64. The values are i32 on stack?
+                        // `save_scratch_i64` expects i64 on stack.
+                        // `ExtractLane` produces i32.
+                        // So I must extend to i64 before saving.
+                        // And wrap after loading.
+
+                        // But `max` logic is simpler if I assume inputs are i32.
+                        // I can't use `scratch_i64` directly without extend.
+                        // But extending unsigned is fine.
+
+                        // But `ExtractLane` leaves i32.
+                        // So before calling `max_u_stack`, I should have 2 i64s?
+                        // No, `ExtractLane` returns i32.
+                        // So I must extend each extraction.
+                    };
+
+                // Redo extraction with extend
+
+                // l0
+                ctx.pass(token).vreg(src_idx as usize);
+                ctx.pass(token).unop(UnaryOp::I32x4ExtractLane { idx: 0 });
+                ctx.pass(token).unop(UnaryOp::I64ExtendUI32);
+
+                // l1
+                ctx.pass(token).vreg(src_idx as usize);
+                ctx.pass(token).unop(UnaryOp::I32x4ExtractLane { idx: 1 });
+                ctx.pass(token).unop(UnaryOp::I64ExtendUI32);
+
+                // max(l0, l1) (i64 version)
+                Self::emit_max_u_i64(ctx, token);
+
+                // l2
+                ctx.pass(token).vreg(src_idx as usize);
+                ctx.pass(token).unop(UnaryOp::I32x4ExtractLane { idx: 2 });
+                ctx.pass(token).unop(UnaryOp::I64ExtendUI32);
+
+                Self::emit_max_u_i64(ctx, token);
+
+                // l3
+                ctx.pass(token).vreg(src_idx as usize);
+                ctx.pass(token).unop(UnaryOp::I32x4ExtractLane { idx: 3 });
+                ctx.pass(token).unop(UnaryOp::I64ExtendUI32);
+
+                Self::emit_max_u_i64(ctx, token);
+
+                // Result is i64.
+                ctx.pass(token).save_scratch_i64(0);
+
+                // Create vector [0,0,0,0]
+                ctx.pass(token).i32_const(0);
+                ctx.pass(token).unop(UnaryOp::I32x4Splat);
+
+                // Load result (i32)
+                ctx.pass(token).load_scratch_i64(0);
+                ctx.pass(token).unop(UnaryOp::I32WrapI64);
+
+                // Replace lane 0
+                ctx.pass(token).binop(BinaryOp::I32x4ReplaceLane { idx: 0 });
+                ctx.pass(token).vreg_set(dest_idx as usize);
+            }
+            _ => unimplemented!("UMAXV size {:?}", element_size),
+        }
+    }
+
+    fn emit_max_u_i64<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+    ) {
+        // stack: [a, b] (i64)
+        ctx.pass(token).save_scratch_i64(1); // b
+        ctx.pass(token).save_scratch_i64(0); // a
+
+        ctx.pass(token).load_scratch_i64(0);
+        ctx.pass(token).load_scratch_i64(1);
+
+        ctx.pass(token).load_scratch_i64(0);
+        ctx.pass(token).load_scratch_i64(1);
+        ctx.pass(token).binop(BinaryOp::I64GtU);
+
+        ctx.pass(token).select(None); // select(a, b, a > b)
+    }
+}

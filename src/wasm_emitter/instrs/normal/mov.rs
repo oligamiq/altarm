@@ -2,7 +2,7 @@ use std::borrow::Borrow;
 
 use ghost_cell::GhostToken;
 use walrus::ir::{BinaryOp, UnaryOp};
-use yaxpeax_arm::armv8::a64::{Instruction, Operand, SizeCode};
+use yaxpeax_arm::armv8::a64::{Instruction, Operand, SIMDSizeCode, SizeCode};
 
 use crate::wasm_emitter::{
     cpu_utils::{Root, SimulationAround, SimulationCtx},
@@ -296,6 +296,64 @@ impl OpcodeContext {
             ctx.pass(token).i32_const(mask as i32);
             ctx.pass(token).binop(BinaryOp::I32And);
             ctx.pass(token).unop(UnaryOp::I64ExtendUI32);
+        }
+
+        ctx.pass(token).reg_operand_set(dest);
+    }
+
+    pub fn emit_umov<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        let dest = &inst.operands[0];
+        let src = &inst.operands[1];
+
+        // UMOV <Wd>, <Vn>.<T>[index]  (32-bit)
+        // UMOV <Xd>, <Vn>.<T>[index]  (64-bit)
+
+        if let Operand::SIMDRegisterElementsLane(_, idx, lane_size, lane_idx) = src {
+            ctx.pass(token).vreg(*idx as usize);
+            match lane_size {
+                SIMDSizeCode::B => {
+                    ctx.pass(token).unop(UnaryOp::I8x16ExtractLaneU {
+                        idx: *lane_idx as u8,
+                    });
+                    ctx.pass(token).unop(UnaryOp::I64ExtendUI32);
+                }
+                SIMDSizeCode::H => {
+                    ctx.pass(token).unop(UnaryOp::I16x8ExtractLaneU {
+                        idx: *lane_idx as u8,
+                    });
+                    ctx.pass(token).unop(UnaryOp::I64ExtendUI32);
+                }
+                SIMDSizeCode::S => {
+                    ctx.pass(token).unop(UnaryOp::I32x4ExtractLane {
+                        idx: *lane_idx as u8,
+                    });
+                    ctx.pass(token).unop(UnaryOp::I64ExtendUI32);
+                }
+                SIMDSizeCode::D => {
+                    ctx.pass(token).unop(UnaryOp::I64x2ExtractLane {
+                        idx: *lane_idx as u8,
+                    });
+                }
+                _ => panic!("UMOV unsupported lane size {:?}", lane_size),
+            }
+        } else {
+            panic!(
+                "UMOV expected SIMDRegisterElementsLane as src, got {:?}",
+                src
+            );
         }
 
         ctx.pass(token).reg_operand_set(dest);

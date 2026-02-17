@@ -6,9 +6,9 @@ use walrus::FunctionBuilder;
 use yaxpeax_arm::armv8::a64::Opcode;
 
 use crate::wasm_emitter::{
-    BlockBreakTarget, LoopInfo,
     cpu_utils::{Root, SimulationAround, SimulationCtx},
     opcode_utils::OpcodeContext,
+    BlockBreakTarget, LoopInfo,
 };
 
 use super::WasmEmitter;
@@ -17,18 +17,18 @@ pub mod normal;
 pub mod simd;
 
 impl<
-    'a: 'b,
-    'b,
-    'brand,
-    'root_brand: 'root,
-    'root,
-    'cfg,
-    R: Root + 'root,
-    B: Borrow<SimulationAround> + Clone,
-    C: Borrow<SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>> + Clone,
-    H: Borrow<FnvHashMap<u16, LoopInfo>> + Clone,
-    I: Borrow<FnvHashMap<u64, BlockBreakTarget>> + Clone,
-> WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, H, I>
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand: 'root,
+        'root,
+        'cfg,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+        C: Borrow<SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>> + Clone,
+        H: Borrow<FnvHashMap<u16, LoopInfo>> + Clone,
+        I: Borrow<FnvHashMap<u64, BlockBreakTarget>> + Clone,
+    > WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, H, I>
 {
     /// Emits the Wasm instruction sequence corresponding to a given ARM AArch64 instruction.
     ///
@@ -181,6 +181,11 @@ impl OpcodeContext {
             Opcode::FADD => self.emit_fadd(ctx, token, inst),
             Opcode::FCMP => self.emit_fcmp(ctx, token, inst),
             Opcode::FCCMP => self.emit_fccmp(ctx, token, inst),
+            Opcode::DUP => self.emit_dup(ctx, token, inst),
+            Opcode::CMEQ => self.emit_cmeq(ctx, token, inst),
+            Opcode::NOT => self.emit_not(ctx, token, inst),
+            Opcode::UMAXV => self.emit_umaxv(ctx, token, inst),
+            Opcode::UMOV => self.emit_umov(ctx, token, inst),
             _ => {
                 // NOT ERASE!!!
                 panic!("Unimplemented instruction: {:?}", inst);
