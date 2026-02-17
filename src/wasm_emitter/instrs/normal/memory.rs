@@ -61,13 +61,21 @@ impl OpcodeContext {
                 // Wrap address to i32 for Wasm store
                 ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
 
-                ctx.pass(token).reg_operand(src_reg);
-                if size == 4 {
-                    // Truncate i64 reg value to i32 for storage
-                    ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
-                    ctx.pass(token).store_mem_i32();
-                } else {
-                    ctx.pass(token).store_mem();
+                match src_reg {
+                    Operand::SIMDRegister(SIMDSizeCode::Q, idx) => {
+                        ctx.pass(token).vreg(*idx as usize);
+                        ctx.pass(token).store_mem_v128();
+                    }
+                    Operand::Register(SizeCode::W, _) | Operand::RegisterOrSP(SizeCode::W, _) => {
+                        ctx.pass(token).reg_operand(src_reg);
+                        ctx.pass(token).unop(walrus::ir::UnaryOp::I32WrapI64);
+                        ctx.pass(token).store_mem_i32();
+                    }
+                    Operand::Register(SizeCode::X, _) | Operand::RegisterOrSP(SizeCode::X, _) => {
+                        ctx.pass(token).reg_operand(src_reg);
+                        ctx.pass(token).store_mem();
+                    }
+                    _ => panic!("STR: unhandled store operand: {:?}", src_reg),
                 }
             }
             Operand::RegPostIndex(base, offset) => {
