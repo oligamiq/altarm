@@ -288,7 +288,7 @@ impl<
         shape: &ShapedBlock<u64>,
     ) {
         // Emit the structured block recursively.
-        self.emit_recursive(token, root_brand, shape, None, None, &[], false);
+        self.emit_recursive(token, root_brand, shape, None, None, &[], false, true);
     }
 
     fn emit_recursive(
@@ -300,6 +300,7 @@ impl<
         instrs: Option<(u64, &[Instruction])>,
         next_labels: &[u64],
         is_merged_into_multi: bool,
+        non_break: bool,
     ) {
         match shape {
             ShapedBlock::Simple(simple) => {
@@ -307,13 +308,28 @@ impl<
                     instrs.is_none() && term.is_none() && !is_merged_into_multi,
                     "SimpleBlock should not have instrs or terminator passed separately"
                 );
-                self.emit_simple(token, root_token, simple, next_labels);
+                self.emit_simple(token, root_token, simple, next_labels, non_break);
             }
             ShapedBlock::Loop(loop_block) => {
-                self.emit_loop(token, root_token, loop_block, instrs, next_labels, is_merged_into_multi);
+                self.emit_loop(
+                    token,
+                    root_token,
+                    loop_block,
+                    instrs,
+                    next_labels,
+                    is_merged_into_multi,
+                );
             }
             ShapedBlock::Multiple(multi) => {
-                self.emit_multiple(token, root_token, term, instrs, multi, next_labels, is_merged_into_multi);
+                self.emit_multiple(
+                    token,
+                    root_token,
+                    term,
+                    instrs,
+                    multi,
+                    next_labels,
+                    is_merged_into_multi,
+                );
             }
         };
     }
@@ -325,6 +341,7 @@ impl<
         branches: &fnv::FnvHashMap<u64, BranchMode>,
         taken_addr: u64,
         fallthrough_addr: u64,
+        non_break: bool,
         cond_emitter: F,
     ) where
         F: FnOnce(
@@ -374,11 +391,11 @@ impl<
         // root_token is captured by twice in closure below
         // but this is exclusively called within a single pass
         let root_token = &*UnsafeCell::from_mut(root_token);
-        let branch = |builder: &mut InstrSeqBuilder<'_>, addr| {
+        let branch = |builder: &mut InstrSeqBuilder<'_>, addr, non_break: bool| {
             let root_token = unsafe { &mut *root_token.get() };
             if let Some(mode) = branches.get(&addr) {
                 with_builder_macro!(self, builder, |emitter, token, root_token| {
-                    emitter.emit_branch_mode(token, root_token, addr, &mode);
+                    emitter.emit_branch_mode(token, root_token, addr, &mode, non_break);
                 });
             }
             // } else if let Some(block) = self.cfg.blocks.get(&addr) {
@@ -424,10 +441,10 @@ impl<
         self.pass(token).if_else(
             None,
             |then_builder| {
-                branch(then_builder, taken_addr);
+                branch(then_builder, taken_addr, false);
             },
             |else_builder| {
-                branch(else_builder, fallthrough_addr);
+                branch(else_builder, fallthrough_addr, true);
             },
         );
     }
@@ -438,6 +455,7 @@ impl<
         root_token: &mut GhostToken<'root_brand>,
         addr: u64,
         mode: &BranchMode,
+        non_break: bool,
     ) {
         match mode {
             BranchMode::LoopBreak(id) => {
@@ -468,13 +486,13 @@ impl<
                     println!("Emitting LoopContinue to loop ID: {id}");
                     match walrus_block_id {
                         LoopInfo::Continue(loop_id) => {
-                            self.pass(token).br(*loop_id);
+                            self.pass(token).set_branch_id(addr).br(*loop_id);
                         }
                         LoopInfo::ContinueAndBreak {
                             continue_id,
                             break_id: _,
                         } => {
-                            self.pass(token).br(*continue_id);
+                            self.pass(token).set_branch_id(addr).br(*continue_id);
                         }
                         LoopInfo::Break(_) => {
                             panic!(
@@ -490,39 +508,50 @@ impl<
                 // MergedBranch implies the flow merges into the next block naturally
                 // or is handled by the enclosing structure. We don't need an explicit branch.
                 println!("block_map: {:?}", self.block_map());
-                let block_id = self
-                    .block_map()
-                    .get(&addr)
-                    .expect("emit_branch_mode: No block mapping for MergedBranch");
-                println!("Emitting MergedBranch to block ID: {:?}", block_id);
-                match block_id {
-                    BlockBreakTarget::BlockBreak(id) => {
-                        self.pass(token).br(*id);
-                    }
-                    BlockBreakTarget::MergedBreak(id) => {
-                        panic!(
-                            "emit_branch_mode: MergedBranch mapping to multiple IDs not supported yet: {:?}",
-                            id
-                        );
+
+                if !non_break {
+                    let block_id = match self.block_map().get(&addr) {
+                        Some(id) => id,
+                        None => panic!(
+                            "emit_branch_mode: No block mapping for MergedBranch to address 0x{:x}",
+                            addr
+                        ),
+                    };
+
+                    println!("Emitting MergedBranch to block ID: {:?}", block_id);
+                    match block_id {
+                        BlockBreakTarget::BlockBreak(id) => {
+                            self.pass(token).set_branch_id(addr).br(*id);
+                        }
+                        BlockBreakTarget::MergedBreak(id) => {
+                            panic!(
+                                "emit_branch_mode: MergedBranch mapping to multiple IDs not supported yet: {:?}",
+                                id
+                            );
+                        }
                     }
                 }
             }
             BranchMode::MergedBranchIntoMulti => {
-                let block_id = self
-                    .block_map()
-                    .get(&addr)
-                    .expect("emit_branch_mode: No block mapping for MergedBranchIntoMulti");
+                if non_break {
+                    self.pass(token).set_branch_id(addr);
+                } else {
+                    let block_id = self
+                        .block_map()
+                        .get(&addr)
+                        .expect("emit_branch_mode: No block mapping for MergedBranchIntoMulti");
 
-                println!("Emitting MergedBranchIntoMulti to block ID: {:?}", block_id);
-                match block_id {
-                    BlockBreakTarget::BlockBreak(id) => {
-                        panic!(
-                            "emit_branch_mode: MergedBranchIntoMulti mapping to single ID not supported yet: {:?}",
-                            id
-                        );
-                    }
-                    BlockBreakTarget::MergedBreak(id) => {
-                        self.pass(token).set_branch_id(addr).br(*id);
+                    println!("Emitting MergedBranchIntoMulti to block ID: {:?}", block_id);
+                    match block_id {
+                        BlockBreakTarget::BlockBreak(id) => {
+                            panic!(
+                                "emit_branch_mode: MergedBranchIntoMulti mapping to single ID not supported yet: {:?}",
+                                id
+                            );
+                        }
+                        BlockBreakTarget::MergedBreak(id) => {
+                            self.pass(token).set_branch_id(addr).br(*id);
+                        }
                     }
                 }
             }

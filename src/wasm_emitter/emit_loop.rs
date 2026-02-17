@@ -2,7 +2,9 @@ use std::{borrow::Borrow, collections::HashMap};
 
 use crate::{
     wasm_emitter::{
-        BlockBreakTarget, LoopInfo, collect_branches::{CollectBranches, CollectMyBranches as _}, cpu_utils::Root,
+        BlockBreakTarget, LoopInfo,
+        collect_branches::{CollectBranches, CollectMyBranches as _},
+        cpu_utils::Root,
         get_label::GetLabel,
     },
     with_builder_macro,
@@ -63,7 +65,6 @@ impl<
         // Walrus loop API: builder.loop_(|loop_builder| { ... })
         // We need to capture the loop's block ID.
 
-
         let inner_labels = loop_block.get_labels();
         let next_labels = loop_block
             .next
@@ -85,17 +86,6 @@ impl<
         let is_loop_break = branches.iter().any(|(target, mode)| {
             matches!(mode, BranchMode::LoopBreak(_)) && next_labels.contains(target)
         });
-
-        if loop_block.loop_id == 4 {
-            println!("Loop block 4 details: {:?}", loop_block);
-            println!("Inner labels: {:?}", inner_labels);
-            println!("Next labels: {:?}", next_labels);
-            println!("Branches: {:?}", branches);
-            println!("is_continue_into_multi: {}", is_continue_into_multi);
-            println!("is_loop_break_into_multi: {}", is_loop_break_into_multi);
-            println!("is_loop_continue: {}", is_loop_continue);
-            println!("is_loop_break: {}", is_loop_break);
-        }
 
         assert!(
             is_continue_into_multi || is_loop_continue || is_loop_break || is_loop_break_into_multi
@@ -135,6 +125,7 @@ impl<
                     None,
                     &next_labels,
                     is_loop_break_into_multi,
+                    false,
                 );
             }
         } else {
@@ -152,7 +143,16 @@ impl<
             );
 
             if let Some(next) = &loop_block.next {
-                self.emit_recursive(token, root_token, next, None, None, &next_labels, false);
+                self.emit_recursive(
+                    token,
+                    root_token,
+                    next,
+                    None,
+                    None,
+                    &next_labels,
+                    false,
+                    false,
+                );
             }
         }
     }
@@ -180,7 +180,10 @@ impl<
                 is_loop_break_into_multi || is_loop_break,
             ) {
                 (true, true) => {
-                    println!("Loop {} has both continue and break into multi", loop_block.loop_id);
+                    println!(
+                        "Loop {} has both continue and break into multi",
+                        loop_block.loop_id
+                    );
                     new_loop_map.insert(
                         loop_block.loop_id,
                         LoopInfo::ContinueAndBreak {
@@ -191,11 +194,17 @@ impl<
                     );
                 }
                 (true, false) => {
-                    println!("Loop {} has continue into multi but no break into multi", loop_block.loop_id);
+                    println!(
+                        "Loop {} has continue into multi but no break into multi",
+                        loop_block.loop_id
+                    );
                     new_loop_map.insert(loop_block.loop_id, LoopInfo::Continue(loop_id));
                 }
                 (false, true) => {
-                    println!("Loop {} has break into multi but no continue into multi", loop_block.loop_id);
+                    println!(
+                        "Loop {} has break into multi but no continue into multi",
+                        loop_block.loop_id
+                    );
                     new_loop_map.insert(
                         loop_block.loop_id,
                         LoopInfo::Break(
@@ -230,6 +239,15 @@ impl<
     ) {
         let is_multi = is_merged_into_multi || is_continue_into_multi;
 
-        self.emit_recursive(token, root_token, inner, None, None, next_labels, is_multi);
+        self.emit_recursive(
+            token,
+            root_token,
+            inner,
+            None,
+            None,
+            next_labels,
+            is_multi,
+            false,
+        );
     }
 }

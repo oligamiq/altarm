@@ -12,6 +12,7 @@ use crate::{
         collect_branches::{CollectBranches, CollectMyBranches},
         cpu_utils::{Root, SimulationAround, SimulationCtx},
         get_label::GetLabel as _,
+        shaped_block_display::ShapedBlockDisplay as _,
     },
     with_builder_macro,
 };
@@ -52,6 +53,7 @@ impl<
         root_token: &mut GhostToken<'root_brand>,
         block: &SimpleBlock<u64>,
         next_labels: &[u64],
+        non_break: bool,
     ) {
         if let Some(next) = &block.next {
             let next_labels = next.get_labels();
@@ -73,6 +75,17 @@ impl<
             let is_merged_into_multi = branches.iter().any(|(target, mode)| {
                 matches!(mode, BranchMode::MergedBranchIntoMulti) && next_labels.contains(target)
             });
+
+            if next_labels.contains(&0x1010a48) {
+                println!("### emit_simple: Next block labels: {:?}", next_labels);
+                println!("### emit_simple: Current block label: {:x}", block.label);
+                println!("### emit_simple: Current block branches: {:?}", branches);
+                println!(
+                    "### emit_simple: Current block shape tree: {}",
+                    block.display_tree(2)
+                );
+            }
+
             if is_merged_branch || is_merged_into_multi {
                 assert!(!(is_merged_branch && is_merged_into_multi));
                 let next_label = next_labels
@@ -96,19 +109,41 @@ impl<
                     }
 
                     with_builder_macro!(self, builder, |emitter, token, root_token| {
-                        emitter
-                            .with_block_map(&new_block_map)
-                            .emit_simple_inner(token, root_token, block, &next_labels);
+                        emitter.with_block_map(&new_block_map).emit_simple_inner(
+                            token,
+                            root_token,
+                            block,
+                            &next_labels,
+                            false,
+                        );
                     });
                 });
 
-                self.emit_recursive(token, root_token, next, None, None, &next_labels, is_merged_into_multi);
+                self.emit_recursive(
+                    token,
+                    root_token,
+                    next,
+                    None,
+                    None,
+                    &next_labels,
+                    is_merged_into_multi,
+                    non_break,
+                );
             } else {
-                self.emit_simple_inner(token, root_token, block, &next_labels);
-                self.emit_recursive(token, root_token, next, None, None, &next_labels, false);
+                self.emit_simple_inner(token, root_token, block, &next_labels, false);
+                self.emit_recursive(
+                    token,
+                    root_token,
+                    next,
+                    None,
+                    None,
+                    &next_labels,
+                    false,
+                    non_break,
+                );
             }
         } else {
-            self.emit_simple_inner(token, root_token, block, next_labels);
+            self.emit_simple_inner(token, root_token, block, next_labels, non_break);
         }
     }
 
@@ -118,6 +153,7 @@ impl<
         root_token: &mut GhostToken<'root_brand>,
         block: &SimpleBlock<u64>,
         next_labels: &[u64],
+        non_break: bool,
     ) {
         if let Some(shape) = &block.immediate {
             match &**shape {
@@ -181,10 +217,17 @@ impl<
                             "emit_simple: Emitting terminator for SimpleBlock with Simple immediate at label: {}",
                             block.label
                         );
-                        self.emit_terminator(token, root_token, pc, term, &Default::default());
+                        self.emit_terminator(
+                            token,
+                            root_token,
+                            pc,
+                            term,
+                            &Default::default(),
+                            false,
+                        );
                     }
 
-                    self.emit_simple(token, root_token, simple_block, next_labels);
+                    self.emit_simple(token, root_token, simple_block, next_labels, non_break);
                 }
             }
         } else {
@@ -203,7 +246,7 @@ impl<
                     "emit_simple: Emitting terminator for SimpleBlock at label: {}",
                     block.label
                 );
-                self.emit_terminator(token, root_token, pc, term, &block.branches);
+                self.emit_terminator(token, root_token, pc, term, &block.branches, non_break);
             }
         }
     }

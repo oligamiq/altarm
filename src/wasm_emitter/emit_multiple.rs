@@ -143,6 +143,10 @@ impl<
                             .any(|l| targets.contains(&l)),
                         "emit_multiple: CBZ handled blocks should contain terminator targets"
                     );
+                    assert!(
+                        handled.len() <= 2,
+                        "emit_multiple: CBZ terminator should have at most two handled blocks (true/false)"
+                    );
 
                     let true_block = handled.iter().find(|b| b.labels.contains(&targets[0]));
                     let false_block = handled.iter().find(|b| b.labels.contains(&targets[1]));
@@ -198,9 +202,23 @@ impl<
                     let branch = |builder: &mut InstrSeqBuilder<'_>, shape: &ShapedBlock<u64>| {
                         let root_token = unsafe { &mut *root_token.get() };
                         with_builder_macro!(self, builder, |emitter, token, root_token| {
-                            emitter.emit_recursive(token, root_token, shape, None, None, next_labels, false);
+                            emitter.emit_recursive(
+                                token,
+                                root_token,
+                                shape,
+                                None,
+                                None,
+                                next_labels,
+                                false,
+                                false,
+                            );
                         });
                     };
+
+                    assert!(
+                        handled.iter().all(|v| v.break_after),
+                        "emit_multiple: For CBZ/CBNZ, all handled blocks should be break_after for proper if-else structure"
+                    );
 
                     self.pass(token).if_else(
                         None,
@@ -260,6 +278,7 @@ impl<
                                                 None,
                                                 next_labels,
                                                 false,
+                                                !handled_block.break_after,
                                             );
                                         }
                                     );
@@ -331,25 +350,33 @@ impl<
                         }
 
                         let root_token = &*std::cell::UnsafeCell::from_mut(root_token);
-                        let branch =
-                            |builder: &mut InstrSeqBuilder<'_>, shape: &ShapedBlock<u64>| {
-                                let root_token = unsafe { &mut *root_token.get() };
-                                with_builder_macro!(self, builder, |emitter, token, root_token| {
-                                    emitter.emit_recursive(
-                                        token, root_token, shape, None, None, next_labels, false,
-                                    );
-                                });
-                            };
+                        let branch = |builder: &mut InstrSeqBuilder<'_>,
+                                      shape: &ShapedBlock<u64>,
+                                      non_break: bool| {
+                            let root_token = unsafe { &mut *root_token.get() };
+                            with_builder_macro!(self, builder, |emitter, token, root_token| {
+                                emitter.emit_recursive(
+                                    token,
+                                    root_token,
+                                    shape,
+                                    None,
+                                    None,
+                                    next_labels,
+                                    false,
+                                    non_break,
+                                );
+                            });
+                        };
 
-                        if false_block.break_after {
+                        if !true_block.break_after {
                             // Emit the true block.
                             self.pass(token).if_else(
                                 None,
                                 |seq_builder| {
-                                    branch(seq_builder, &true_block.inner);
+                                    branch(seq_builder, &true_block.inner, false);
                                 },
                                 |else_builder| {
-                                    branch(else_builder, &false_block.inner);
+                                    branch(else_builder, &false_block.inner, true);
                                 },
                             );
                         } else {
@@ -358,11 +385,11 @@ impl<
                             self.pass(token).if_else(
                                 None,
                                 |seq_builder| {
-                                    branch(seq_builder, &true_block.inner);
+                                    branch(seq_builder, &true_block.inner, true);
                                 },
                                 |_| {},
                             );
-                            branch(self.pass(token).builder_mut(), &false_block.inner);
+                            branch(self.pass(token).builder_mut(), &false_block.inner, true);
                         }
                     } else if handled.len() == 1 {
                         // Single conditional branch: if-true only.
@@ -383,7 +410,14 @@ impl<
                                 let root_token = unsafe { &mut *root_token.get() };
                                 with_builder_macro!(self, builder, |emitter, token, root_token| {
                                     emitter.emit_recursive(
-                                        token, root_token, shape, None, None, next_labels, false,
+                                        token,
+                                        root_token,
+                                        shape,
+                                        None,
+                                        None,
+                                        next_labels,
+                                        false,
+                                        true,
                                     );
                                 });
                             };
@@ -447,6 +481,7 @@ impl<
                                     None,
                                     next_labels,
                                     false,
+                                    !handled_block.break_after,
                                 );
                             });
                         },

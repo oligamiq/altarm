@@ -34,6 +34,7 @@ impl<
         pc: u64,
         term: &Instruction,
         branches: &fnv::FnvHashMap<u64, BranchMode>,
+        non_break: bool,
     ) {
         if self.ctx().debug() {
             println!("Emitting terminator at 0x{:x}: {:?}", pc, term);
@@ -63,7 +64,7 @@ impl<
                     let target_addr = (pc as i64 + offset) as u64;
 
                     if let Some(mode) = branches.get(&target_addr) {
-                        self.emit_branch_mode(token, root_token, target_addr, mode);
+                        self.emit_branch_mode(token, root_token, target_addr, mode, non_break);
                     } else {
                         // assert!(offset == 4, "Unexpected B offset that is not a simple fallthrough: {}", offset);
                         if offset == 4 {
@@ -96,6 +97,7 @@ impl<
                         branches,
                         taken_addr,
                         fallthrough_addr,
+                        non_break,
                         |emitter, token, _| {
                             emitter.emit_condition_code_eval(token, cond);
                         },
@@ -124,6 +126,7 @@ impl<
                         branches,
                         taken_addr,
                         fallthrough_addr,
+                        non_break,
                         |emitter, token, _| {
                             emitter
                                 .pass(token)
@@ -156,6 +159,7 @@ impl<
                         branches,
                         taken_addr,
                         fallthrough_addr,
+                        non_break,
                         |emitter, token, _| {
                             emitter
                                 .pass(token)
@@ -195,6 +199,7 @@ impl<
                         branches,
                         taken_addr,
                         fallthrough_addr,
+                        non_break,
                         |emitter, token, _| {
                             emitter
                                 .pass(token)
@@ -236,6 +241,7 @@ impl<
                         branches,
                         taken_addr,
                         fallthrough_addr,
+                        non_break,
                         |emitter, token, _| {
                             emitter
                                 .pass(token)
@@ -265,7 +271,7 @@ impl<
                     let target_addr = (pc as i64 + offset) as u64;
 
                     if let Some(mode) = branches.get(&target_addr) {
-                        self.emit_branch_mode(token, root_token, target_addr, mode);
+                        self.emit_branch_mode(token, root_token, target_addr, mode, non_break);
                     } else {
                         // おそらく、そのまま次の命令に続く（fallthrough）と思われる。
 
