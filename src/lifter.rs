@@ -103,7 +103,7 @@ impl Lifter {
                                 } else {
                                     panic!("BL instruction without valid PC offset operand");
                                 }
-                                add_target(next_addr);
+                                // add_target(next_addr);
                             }
                             Opcode::RET => {
                                 // No fallthrough for RET
@@ -269,7 +269,7 @@ impl Lifter {
                                     if let Some(offset) = Self::get_pc_offset(&inst.operands[0]) {
                                         push_target(curr_addr.wrapping_add(offset as u64));
                                     }
-                                    push_target(next_addr);
+                                    // push_target(next_addr);
                                 }
                                 Opcode::RET => {}
                                 Opcode::BR => {

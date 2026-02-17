@@ -197,7 +197,9 @@ impl<
                     self.emit_multiple(
                         token,
                         root_token,
-                        bb.terminator.as_ref().map(|t| (t, bb.targets.as_slice())),
+                        bb.terminator
+                            .as_ref()
+                            .map(|t| (block.label, t, bb.targets.as_slice())),
                         Some((block.label, &bb.instructions)),
                         multi_block,
                         next_labels,

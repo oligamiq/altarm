@@ -275,11 +275,17 @@ impl<
                     } else {
                         // おそらく、そのまま次の命令に続く（fallthrough）と思われる。
 
-                        assert!(
-                            offset == 4,
-                            "Unexpected BL offset that is not a simple fallthrough: {}",
-                            offset
-                        );
+                        if offset == 4 {
+                            // This is likely a simple fallthrough to the next instruction.
+                            // We can just do nothing here and let execution continue to the next block.
+                        } else {
+                            // blの移動を用いて、意味のない命令が並んでいる可能性がある。
+                            // 警告を行うことで、これを許可する
+                            println!(
+                                "Warning: BL instruction at 0x{:x} has target 0x{:x} that is not in branches. Offset: {}. Assuming fallthrough.",
+                                pc, target_addr, offset
+                            );
+                        }
                     }
                 }
             }

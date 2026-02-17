@@ -43,7 +43,7 @@ impl<
         &self,
         token: &mut GhostToken<'brand>,
         root_token: &mut GhostToken<'root_brand>,
-        term: Option<(&Instruction, &[u64])>,
+        term: Option<(u64, &Instruction, &[u64])>,
         instrs: Option<(u64, &[Instruction])>,
         multi: &MultipleBlock<u64>,
         next_labels: &[u64],
@@ -85,49 +85,35 @@ impl<
             "emit_multiple: MultipleBlock must have a terminator unless merged into multi"
         );
 
-        if let Some(instrs) = instrs {
-            self.emit_bb(token, root_token, instrs.0, instrs.1);
-        }
+        let term_pc = if let Some(instrs) = instrs {
+            Some(self.emit_bb(token, root_token, instrs.0, instrs.1))
+        } else if let Some((term_pc, ..)) = term {
+            // We might need to emit condition code evaluation for the terminator here.
+            // But since `emit_simple` should have already handled the terminator that leads to this `Multiple`,
+            // we might not need to do anything here. The `Multiple` is just a structural grouping of targets.
+            // The actual branching logic should be in `emit_simple` where the terminator is processed.
+            Some(term_pc)
+        } else {
+            None
+        };
 
         println!("Emitting multiple block with {:?} handled blocks", &handled);
         println!("term: {:?}", term);
 
-        if let Some((term, targets)) = term {
+        if let Some((_, term, targets)) = term {
             match &term.opcode {
                 // Opcode::BL => {
-                //     // todo!(); 関数用に後でちゃんと改良する
-                //     assert!(
-                //         handled.len() == 1,
-                //         "emit_multiple: BL terminator should have exactly one handled block"
+                //     let target_addr = targets[0];
+                //     let current_pc = term_pc.expect("Terminator PC should be available for BL");
+
+                //     println!(
+                //         "emit_multiple: Handling BL from 0x{:x} to 0x{:x}",
+                //         current_pc, target_addr
                 //     );
 
-                //     let handled_block = &handled[0];
+                //     // println!("handled: {:?}", handled);
 
-                //     assert!(
-                //         handled_block.labels.len() == 1,
-                //         "emit_multiple: BL handled block should have exactly one label"
-                //     );
-
-                //     assert!(
-                //         targets.len() == 1,
-                //         "emit_multiple: BL terminator should have exactly one target"
-                //     );
-
-                //     let target = targets[0];
-
-                //     assert!(
-                //         handled_block.labels[0] == target,
-                //         "emit_multiple: BL handled block label should match terminator target"
-                //     );
-
-                //     // self.pass(token).block(None, |builder| {
-                //     //     with_builder_macro!(self, builder, |emitter, token, root_token| {
-                //     //         // pass before pc
-                //     //         emitter.pass(token).i64_const(
-                //     //     });
-                //     // });
-
-                //     panic!("emit_multiple: BL terminator handling is not yet implemented")
+                //     panic!("emit_multiple: BL handling is not yet implemented");
                 // }
                 Opcode::CBZ | Opcode::CBNZ => {
                     assert!(
