@@ -1,19 +1,42 @@
 {
-  "$schema": "https://opencode.ai/config.json",
-  "permission": {
-    "bash": {
-        "git commit *": "ask",
-        "git push *": "ask",
-        "rm *": "deny",
-        "grep *": "allow"
+    "$schema": "https://opencode.ai/config.json",
+    "permission": {
+        "bash": {
+            "git commit *": "ask",
+            "git push *": "ask",
+            "rm *": "deny",
+            "grep *": "allow"
+        },
+        "webfetch": "allow",
+        "websearch": "allow"
     },
-    "webfetch": "allow",
-    "websearch": "allow"
-  },
-  "formatter": {
-    "rustfmt": {
-        "command": ["rustfmt", "--edition", "2024", "$FILE"],
-        "extensions": [".rs"]
+    "formatter": {
+        "rustfmt": {
+            "command": [
+                "rustfmt",
+                "--edition",
+                "2024",
+                "$FILE"
+            ],
+            "extensions": [
+                ".rs"
+            ]
+        }
+    },
+    "provider": {
+        "github-copilot": {
+            "models": {
+                "gpt-4.1": {
+                    "options": {
+                        "reasoningEffort": "max",
+                        "textVerbosity": "low",
+                        "reasoningSummary": "auto",
+                        "include": [
+                            "reasoning.encrypted_content"
+                        ],
+                    },
+                }
+            }
+        }
     }
-  }
 }
