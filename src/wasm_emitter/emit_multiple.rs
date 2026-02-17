@@ -46,6 +46,7 @@ impl<
         term: Option<(&Instruction, &[u64])>,
         instrs: Option<(u64, &[Instruction])>,
         multi: &MultipleBlock<u64>,
+        next_labels: &[u64],
         is_merged_into_multi: bool,
     ) {
         let handled = &multi.handled;
@@ -197,7 +198,7 @@ impl<
                     let branch = |builder: &mut InstrSeqBuilder<'_>, shape: &ShapedBlock<u64>| {
                         let root_token = unsafe { &mut *root_token.get() };
                         with_builder_macro!(self, builder, |emitter, token, root_token| {
-                            emitter.emit_recursive(token, root_token, shape, None, None, false);
+                            emitter.emit_recursive(token, root_token, shape, None, None, next_labels, false);
                         });
                     };
 
@@ -257,6 +258,7 @@ impl<
                                                 &handled_block.inner,
                                                 None,
                                                 None,
+                                                next_labels,
                                                 false,
                                             );
                                         }
@@ -334,7 +336,7 @@ impl<
                                 let root_token = unsafe { &mut *root_token.get() };
                                 with_builder_macro!(self, builder, |emitter, token, root_token| {
                                     emitter.emit_recursive(
-                                        token, root_token, shape, None, None, false,
+                                        token, root_token, shape, None, None, next_labels, false,
                                     );
                                 });
                             };
@@ -381,7 +383,7 @@ impl<
                                 let root_token = unsafe { &mut *root_token.get() };
                                 with_builder_macro!(self, builder, |emitter, token, root_token| {
                                     emitter.emit_recursive(
-                                        token, root_token, shape, None, None, false,
+                                        token, root_token, shape, None, None, next_labels, false,
                                     );
                                 });
                             };
@@ -443,6 +445,7 @@ impl<
                                     &handled_block.inner,
                                     None,
                                     None,
+                                    next_labels,
                                     false,
                                 );
                             });

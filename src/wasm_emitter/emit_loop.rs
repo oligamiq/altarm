@@ -2,7 +2,7 @@ use std::{borrow::Borrow, collections::HashMap};
 
 use crate::{
     wasm_emitter::{
-        BlockBreakTarget, LoopInfo, collect_branches::CollectMyBranches as _, cpu_utils::Root,
+        BlockBreakTarget, LoopInfo, collect_branches::{CollectBranches, CollectMyBranches as _}, cpu_utils::Root,
         get_label::GetLabel,
     },
     with_builder_macro,
@@ -45,6 +45,7 @@ impl<
         root_token: &mut GhostToken<'root_brand>,
         loop_block: &LoopBlock<u64>,
         instrs: Option<(u64, &[Instruction])>,
+        next_labels: &[u64],
         is_merged_into_multi: bool,
     ) {
         println!("Emitting loop block with ID: {}", loop_block.loop_id);
@@ -54,8 +55,6 @@ impl<
             self.emit_bb(token, root_token, start_pc, instrs);
         }
 
-        let inner = &loop_block.inner;
-
         // Create a Walrus loop.
         // We need to register the loop ID in loop_map so inner blocks can branch to it.
         // However, `relooper` doesn't give us explicit loop IDs we can easily map *before* entering.
@@ -64,13 +63,15 @@ impl<
         // Walrus loop API: builder.loop_(|loop_builder| { ... })
         // We need to capture the loop's block ID.
 
-        let inner_labels = inner.get_labels();
+
+        let inner_labels = loop_block.get_labels();
         let next_labels = loop_block
             .next
             .as_ref()
             .map(|next| next.get_labels())
-            .unwrap_or_default();
-        let branches = inner.collect_my_branches();
+            .unwrap_or_else(|| next_labels.to_vec());
+        let branches = loop_block.collect_my_branches();
+
         let is_continue_into_multi = branches.iter().any(|(target, mode)| {
             matches!(mode, BranchMode::LoopContinueIntoMulti(_)) && inner_labels.contains(target)
         });
@@ -84,16 +85,23 @@ impl<
         let is_loop_break = branches.iter().any(|(target, mode)| {
             matches!(mode, BranchMode::LoopBreak(_)) && next_labels.contains(target)
         });
+
+        if loop_block.loop_id == 4 {
+            println!("Loop block 4 details: {:?}", loop_block);
+            println!("Inner labels: {:?}", inner_labels);
+            println!("Next labels: {:?}", next_labels);
+            println!("Branches: {:?}", branches);
+            println!("is_continue_into_multi: {}", is_continue_into_multi);
+            println!("is_loop_break_into_multi: {}", is_loop_break_into_multi);
+            println!("is_loop_continue: {}", is_loop_continue);
+            println!("is_loop_break: {}", is_loop_break);
+        }
+
         assert!(
             is_continue_into_multi || is_loop_continue || is_loop_break || is_loop_break_into_multi
         );
 
         if is_loop_break || is_loop_break_into_multi {
-            let next = loop_block
-                .next
-                .as_ref()
-                .expect("Loop block with break must have a next block to break to");
-
             // Wasmのループを抜け出す方法はない。よって、ブロックで包んで、そのブロックを抜ける形でループを抜ける。
             self.pass(token).block(None, |block_builder| {
                 let block_id = block_builder.id();
@@ -102,6 +110,7 @@ impl<
                         token,
                         root_token,
                         loop_block,
+                        &next_labels,
                         Some(block_id),
                         is_merged_into_multi,
                         is_loop_continue,
@@ -117,19 +126,23 @@ impl<
                 });
             });
 
-            self.emit_recursive(
-                token,
-                root_token,
-                next,
-                None,
-                None,
-                is_loop_break_into_multi,
-            );
+            if let Some(next) = &loop_block.next {
+                self.emit_recursive(
+                    token,
+                    root_token,
+                    next,
+                    None,
+                    None,
+                    &next_labels,
+                    is_loop_break_into_multi,
+                );
+            }
         } else {
             self.emit_loop_inner(
                 token,
                 root_token,
                 loop_block,
+                &next_labels,
                 None,
                 is_merged_into_multi,
                 is_loop_continue,
@@ -139,7 +152,7 @@ impl<
             );
 
             if let Some(next) = &loop_block.next {
-                self.emit_recursive(token, root_token, next, None, None, false);
+                self.emit_recursive(token, root_token, next, None, None, &next_labels, false);
             }
         }
     }
@@ -149,6 +162,7 @@ impl<
         token: &mut GhostToken<'brand>,
         root_token: &mut GhostToken<'root_brand>,
         loop_block: &LoopBlock<u64>,
+        next_labels: &[u64],
         block_id: Option<InstrSeqId>,
         is_merged_into_multi: bool,
         is_loop_continue: bool,
@@ -166,6 +180,7 @@ impl<
                 is_loop_break_into_multi || is_loop_break,
             ) {
                 (true, true) => {
+                    println!("Loop {} has both continue and break into multi", loop_block.loop_id);
                     new_loop_map.insert(
                         loop_block.loop_id,
                         LoopInfo::ContinueAndBreak {
@@ -176,9 +191,11 @@ impl<
                     );
                 }
                 (true, false) => {
+                    println!("Loop {} has continue into multi but no break into multi", loop_block.loop_id);
                     new_loop_map.insert(loop_block.loop_id, LoopInfo::Continue(loop_id));
                 }
                 (false, true) => {
+                    println!("Loop {} has break into multi but no continue into multi", loop_block.loop_id);
                     new_loop_map.insert(
                         loop_block.loop_id,
                         LoopInfo::Break(
@@ -194,6 +211,7 @@ impl<
                     token,
                     root_token,
                     &loop_block.inner,
+                    next_labels,
                     is_merged_into_multi,
                     is_continue_into_multi,
                 );
@@ -206,11 +224,12 @@ impl<
         token: &mut GhostToken<'brand>,
         root_token: &mut GhostToken<'root_brand>,
         inner: &ShapedBlock<u64>,
+        next_labels: &[u64],
         is_merged_into_multi: bool,
         is_continue_into_multi: bool,
     ) {
         let is_multi = is_merged_into_multi || is_continue_into_multi;
 
-        self.emit_recursive(token, root_token, inner, None, None, is_multi);
+        self.emit_recursive(token, root_token, inner, None, None, next_labels, is_multi);
     }
 }

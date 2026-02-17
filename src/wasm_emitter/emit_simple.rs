@@ -51,12 +51,13 @@ impl<
         token: &mut GhostToken<'brand>,
         root_token: &mut GhostToken<'root_brand>,
         block: &SimpleBlock<u64>,
+        next_labels: &[u64],
     ) {
         if let Some(next) = &block.next {
-            let labels = next.get_labels();
+            let next_labels = next.get_labels();
             println!(
                 "emit_simple: SimpleBlock has next with labels: {:?}",
-                labels
+                next_labels
             );
             let branches = block.collect_my_branches();
             println!(
@@ -64,17 +65,17 @@ impl<
                 branches
             );
             let is_merged_branch = branches.iter().any(|(target, mode)| {
-                matches!(mode, BranchMode::MergedBranch) && labels.contains(target)
+                matches!(mode, BranchMode::MergedBranch) && next_labels.contains(target)
             });
             if is_merged_branch {
-                assert!(labels.len() == 1);
+                assert!(next_labels.len() == 1);
             }
             let is_merged_into_multi = branches.iter().any(|(target, mode)| {
-                matches!(mode, BranchMode::MergedBranchIntoMulti) && labels.contains(target)
+                matches!(mode, BranchMode::MergedBranchIntoMulti) && next_labels.contains(target)
             });
             if is_merged_branch || is_merged_into_multi {
                 assert!(!(is_merged_branch && is_merged_into_multi));
-                let next_label = labels
+                let next_label = next_labels
                     .iter()
                     .min()
                     .copied()
@@ -85,29 +86,29 @@ impl<
                     let mut new_block_map = self.block_map().clone();
 
                     if is_merged_branch {
-                        assert!(labels.len() == 1);
+                        assert!(next_labels.len() == 1);
                         new_block_map.insert(next_label, BlockBreakTarget::BlockBreak(block_id));
                     } else {
                         assert!(is_merged_into_multi);
-                        for lbl in labels {
-                            new_block_map.insert(lbl, BlockBreakTarget::MergedBreak(block_id));
+                        for lbl in &next_labels {
+                            new_block_map.insert(*lbl, BlockBreakTarget::MergedBreak(block_id));
                         }
                     }
 
                     with_builder_macro!(self, builder, |emitter, token, root_token| {
                         emitter
                             .with_block_map(&new_block_map)
-                            .emit_simple_inner(token, root_token, block);
+                            .emit_simple_inner(token, root_token, block, &next_labels);
                     });
                 });
 
-                self.emit_recursive(token, root_token, next, None, None, is_merged_into_multi);
+                self.emit_recursive(token, root_token, next, None, None, &next_labels, is_merged_into_multi);
             } else {
-                self.emit_simple_inner(token, root_token, block);
-                self.emit_recursive(token, root_token, next, None, None, false);
+                self.emit_simple_inner(token, root_token, block, &next_labels);
+                self.emit_recursive(token, root_token, next, None, None, &next_labels, false);
             }
         } else {
-            self.emit_simple_inner(token, root_token, block);
+            self.emit_simple_inner(token, root_token, block, next_labels);
         }
     }
 
@@ -116,6 +117,7 @@ impl<
         token: &mut GhostToken<'brand>,
         root_token: &mut GhostToken<'root_brand>,
         block: &SimpleBlock<u64>,
+        next_labels: &[u64],
     ) {
         if let Some(shape) = &block.immediate {
             match &**shape {
@@ -136,6 +138,7 @@ impl<
                         root_token,
                         loop_block,
                         Some((block.label, &bb.instructions)),
+                        next_labels,
                         false,
                     );
                 }
@@ -161,6 +164,7 @@ impl<
                         bb.terminator.as_ref().map(|t| (t, bb.targets.as_slice())),
                         Some((block.label, &bb.instructions)),
                         multi_block,
+                        next_labels,
                         false,
                     );
                 }
@@ -180,7 +184,7 @@ impl<
                         self.emit_terminator(token, root_token, pc, term, &Default::default());
                     }
 
-                    self.emit_simple(token, root_token, simple_block);
+                    self.emit_simple(token, root_token, simple_block, next_labels);
                 }
             }
         } else {

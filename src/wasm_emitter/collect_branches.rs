@@ -35,7 +35,11 @@ impl CollectBranches for SimpleBlock<u64> {
     }
 }
 
-impl CollectMyBranches for LoopBlock<u64> {}
+impl CollectMyBranches for LoopBlock<u64> {
+    fn collect_my_branches(&self) -> FnvHashMap<u64, BranchMode> {
+        self.inner.collect_branches()
+    }
+}
 
 impl CollectBranches for LoopBlock<u64> {
     fn collect_branches(&self) -> FnvHashMap<u64, BranchMode> {
@@ -47,8 +51,6 @@ impl CollectBranches for LoopBlock<u64> {
     }
 }
 
-impl CollectMyBranches for MultipleBlock<u64> {}
-
 impl CollectBranches for MultipleBlock<u64> {
     fn collect_branches(&self) -> FnvHashMap<u64, BranchMode> {
         let mut targets = FnvHashMap::default();
@@ -59,15 +61,11 @@ impl CollectBranches for MultipleBlock<u64> {
     }
 }
 
-impl CollectMyBranches for HandledBlock<u64> {}
-
 impl CollectBranches for HandledBlock<u64> {
     fn collect_branches(&self) -> FnvHashMap<u64, BranchMode> {
         self.inner.collect_branches()
     }
 }
-
-impl CollectMyBranches for ShapedBlock<u64> {}
 
 impl CollectBranches for ShapedBlock<u64> {
     fn collect_branches(&self) -> FnvHashMap<u64, BranchMode> {

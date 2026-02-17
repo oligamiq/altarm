@@ -288,7 +288,7 @@ impl<
         shape: &ShapedBlock<u64>,
     ) {
         // Emit the structured block recursively.
-        self.emit_recursive(token, root_brand, shape, None, None, false);
+        self.emit_recursive(token, root_brand, shape, None, None, &[], false);
     }
 
     fn emit_recursive(
@@ -298,6 +298,7 @@ impl<
         shape: &ShapedBlock<u64>,
         term: Option<(&Instruction, &[u64])>,
         instrs: Option<(u64, &[Instruction])>,
+        next_labels: &[u64],
         is_merged_into_multi: bool,
     ) {
         match shape {
@@ -306,13 +307,13 @@ impl<
                     instrs.is_none() && term.is_none() && !is_merged_into_multi,
                     "SimpleBlock should not have instrs or terminator passed separately"
                 );
-                self.emit_simple(token, root_token, simple);
+                self.emit_simple(token, root_token, simple, next_labels);
             }
             ShapedBlock::Loop(loop_block) => {
-                self.emit_loop(token, root_token, loop_block, instrs, is_merged_into_multi);
+                self.emit_loop(token, root_token, loop_block, instrs, next_labels, is_merged_into_multi);
             }
             ShapedBlock::Multiple(multi) => {
-                self.emit_multiple(token, root_token, term, instrs, multi, is_merged_into_multi);
+                self.emit_multiple(token, root_token, term, instrs, multi, next_labels, is_merged_into_multi);
             }
         };
     }
