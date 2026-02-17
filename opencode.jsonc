@@ -9,5 +9,11 @@
     },
     "webfetch": "allow",
     "websearch": "allow"
+  },
+  "formatter": {
+    "rustfmt": {
+        "command": ["rustfmt", "--edition", "2024", "$FILE"],
+        "extensions": [".rs"]
+    }
   }
 }
