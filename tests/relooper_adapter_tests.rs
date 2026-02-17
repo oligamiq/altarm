@@ -1,12 +1,12 @@
 use altarm::cfg::{BasicBlock, ControlFlowGraph};
 use altarm::relooper_adapter::run_relooper;
+use fnv::FnvHashMap;
 use relooper::ShapedBlock;
-use std::collections::HashMap;
 
 #[test]
 fn test_relooper_linear() {
     // 0 -> 1
-    let mut blocks = HashMap::new();
+    let mut blocks = FnvHashMap::default();
     blocks.insert(
         0,
         BasicBlock {
@@ -50,7 +50,7 @@ fn test_relooper_linear() {
 fn test_relooper_simple_loop() {
     // A (0) -> B (1) -> A (0)
 
-    let mut blocks = HashMap::new();
+    let mut blocks = FnvHashMap::default();
 
     blocks.insert(
         0,

@@ -130,29 +130,28 @@ impl<
                 // }
                 Opcode::CBZ | Opcode::CBNZ => {
                     assert!(
-                        handled.len() == 2,
-                        "emit_multiple: CBZ should have exactly two handled blocks"
+                        handled
+                            .iter()
+                            .map(|b| {
+                                assert!(
+                                    b.labels.len() == 1,
+                                    "emit_multiple: CBZ handled blocks should have exactly one label each"
+                                );
+                                b.labels[0]
+                            })
+                            .any(|l| targets.contains(&l)),
+                        "emit_multiple: CBZ handled blocks should contain terminator targets"
                     );
 
-                    // Conditional branch with two targets: if-true and if-false.
-                    let (true_block, false_block) = (&handled[1], &handled[0]);
+                    let true_block = handled.iter().find(|b| b.labels.contains(&targets[0]));
+                    let false_block = handled.iter().find(|b| b.labels.contains(&targets[1]));
 
-                    assert!(
-                        true_block.labels.len() == 1,
-                        "emit_multiple: true_block should have exactly one label"
-                    );
-                    assert!(
-                        false_block.labels.len() == 1,
-                        "emit_multiple: false_block should have exactly one label"
-                    );
-
-                    let true_l = true_block.labels[0];
-                    let false_l = false_block.labels[0];
-
-                    assert!(
-                        true_l > false_l,
-                        "emit_multiple: true_block labels should be less than false_block labels for consistency"
-                    );
+                    if let (Some(true_block), Some(false_block)) = (true_block, false_block) {
+                        assert!(
+                            true_block.labels[0] > false_block.labels[0],
+                            "emit_multiple: For CBZ/CBNZ, true_block label should be greater than false_block label for consistency"
+                        )
+                    }
 
                     if &term.opcode == &Opcode::CBZ {
                         // CBZ: if reg == 0, branch to target.
@@ -175,7 +174,7 @@ impl<
                                     emitter
                                         .pass(token)
                                         .get_branch_id()
-                                        .contains_i64([true_l, false_l])
+                                        .contains_i64::<u64, _>(targets)
                                         .if_else(
                                             None,
                                             |_| {},
@@ -188,7 +187,7 @@ impl<
                         }
                         self.pass(token)
                             .get_branch_id()
-                            .i64_const(true_l as i64)
+                            .i64_const(targets[0] as i64)
                             .binop(walrus::ir::BinaryOp::I64Eq);
 
                         self.pass(token).binop(walrus::ir::BinaryOp::I32Or);
@@ -205,10 +204,14 @@ impl<
                     self.pass(token).if_else(
                         None,
                         |seq_builder| {
-                            branch(seq_builder, &true_block.inner);
+                            if let Some(true_block) = true_block {
+                                branch(seq_builder, &true_block.inner);
+                            }
                         },
                         |else_builder| {
-                            branch(else_builder, &false_block.inner);
+                            if let Some(false_block) = false_block {
+                                branch(else_builder, &false_block.inner);
+                            }
                         },
                     );
                 }
