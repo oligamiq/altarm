@@ -549,7 +549,7 @@ impl<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, R: Root, B: Borrow<Simulati
                 self.reg_with_zero(*idx as usize);
                 self.emit_shift_or_extend(*style, *shift);
             }
-            _ => panic!("Expected register operand"),
+            v => panic!("Expected register operand: {:?}", v),
         }
         self
     }

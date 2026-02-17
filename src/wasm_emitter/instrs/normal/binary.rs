@@ -160,6 +160,8 @@ impl OpcodeContext {
         token: &mut GhostToken<'brand>,
         inst: &Instruction,
     ) {
+        println!("Emitting ORR instruction: {:?}", inst);
+
         ctx.pass(token)
             .reg_operand(&inst.operands[1])
             .reg_or_imm_operand(&inst.operands[2])
