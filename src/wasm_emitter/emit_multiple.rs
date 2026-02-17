@@ -195,15 +195,12 @@ impl<
                     }
 
                     let root_token = &*std::cell::UnsafeCell::from_mut(root_token);
-                    let branch =
-                        |builder: &mut InstrSeqBuilder<'_>, shape: &ShapedBlock<u64>| {
-                            let root_token = unsafe { &mut *root_token.get() };
-                            with_builder_macro!(self, builder, |emitter, token, root_token| {
-                                emitter.emit_recursive(
-                                    token, root_token, shape, None, None, false,
-                                );
-                            });
-                        };
+                    let branch = |builder: &mut InstrSeqBuilder<'_>, shape: &ShapedBlock<u64>| {
+                        let root_token = unsafe { &mut *root_token.get() };
+                        with_builder_macro!(self, builder, |emitter, token, root_token| {
+                            emitter.emit_recursive(token, root_token, shape, None, None, false);
+                        });
+                    };
 
                     self.pass(token).if_else(
                         None,
