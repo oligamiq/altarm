@@ -87,4 +87,38 @@ impl OpcodeContext {
 
         ctx.pass(token).vreg_set(dest as usize);
     }
+
+    pub fn emit_orr_vector<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        // ORR Vd.<T>, Vn.<T>, Vm.<T>
+        let dest = match inst.operands[0] {
+            Operand::SIMDRegisterElements(_, idx, _) => idx,
+            _ => panic!("ORR dest must be vector"),
+        };
+        let op1_idx = match inst.operands[1] {
+            Operand::SIMDRegisterElements(_, idx, _) => idx,
+            _ => panic!("ORR op1 must be vector"),
+        };
+        let op2_idx = match inst.operands[2] {
+            Operand::SIMDRegisterElements(_, idx, _) => idx,
+            _ => panic!("ORR op2 must be vector"),
+        };
+
+        ctx.pass(token).vreg(op1_idx as usize);
+        ctx.pass(token).vreg(op2_idx as usize);
+        ctx.pass(token).binop(BinaryOp::V128Or);
+        ctx.pass(token).vreg_set(dest as usize);
+    }
 }
