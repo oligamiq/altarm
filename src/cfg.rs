@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use fnv::FnvHashMap;
 use yaxpeax_arm::armv8::a64::Instruction;
 
 pub type BlockAddr = u64; // Use address as ID
@@ -13,14 +13,14 @@ pub struct BasicBlock {
 
 #[derive(Debug)]
 pub struct ControlFlowGraph {
-    pub blocks: HashMap<BlockAddr, BasicBlock>,
+    pub blocks: FnvHashMap<BlockAddr, BasicBlock>,
     pub entry: BlockAddr,
 }
 
 impl ControlFlowGraph {
     pub fn new(entry: BlockAddr) -> Self {
         Self {
-            blocks: HashMap::new(),
+            blocks: FnvHashMap::default(),
             entry,
         }
     }

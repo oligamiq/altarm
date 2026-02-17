@@ -112,7 +112,14 @@ fn main() -> Result<()> {
         println!("CFG built with {} blocks", cfg.blocks.len());
 
         if debug {
-            println!("Control Flow Graph: {cfg:?}");
+            // println!("Control Flow Graph: {cfg:?}");
+            for (address, block) in &cfg.blocks {
+                println!("Block 0x{:x}:", address);
+                for instr in &block.instructions {
+                    print!("{:?} ", instr);
+                }
+                println!();
+            }
         }
 
         // 2. Reloop

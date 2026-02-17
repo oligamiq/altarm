@@ -189,6 +189,10 @@ impl<
                 .blocks
                 .get(&block.label)
                 .expect("Block must exist for label");
+            println!(
+                "emit_simple: Emitting SimpleBlock with no immediate at label: {:x}",
+                block.label
+            );
             let pc = self.emit_bb(token, root_token, block.label, &bb.instructions);
             if let Some(term) = &bb.terminator {
                 println!(

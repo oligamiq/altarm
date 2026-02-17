@@ -174,7 +174,9 @@ impl Lifter {
             .filter(|&addr| is_valid_addr(addr))
             .collect();
         sorted_cut_points.sort();
-        // println!("LIFTER CUT POINTS: {:?}", sorted_cut_points);
+        for &cp in &sorted_cut_points {
+            println!("  CUT POINT: 0x{cp:x}");
+        }
 
         // --- Pass 2: Build Blocks ---
         for &start_addr in &sorted_cut_points {

@@ -128,21 +128,46 @@ impl<
 
                 //     panic!("emit_multiple: BL terminator handling is not yet implemented")
                 // }
-                Opcode::CBZ => {
-                    let handled_block = &handled[0];
+                Opcode::CBZ | Opcode::CBNZ => {
                     assert!(
-                        handled_block.labels.len() == 1,
-                        "emit_multiple: CBZ handled block should have exactly one label"
+                        handled.len() == 2,
+                        "emit_multiple: CBZ should have exactly two handled blocks"
                     );
 
-                    // CBZ: if reg == 0, branch to target.
-                    self.pass(token)
-                        .reg_operand(&term.operands[0])
-                        .i64_const(0)
-                        .binop(walrus::ir::BinaryOp::I64Eq)
-                        .unop(walrus::ir::UnaryOp::I32Eqz);
+                    // Conditional branch with two targets: if-true and if-false.
+                    let (true_block, false_block) = (&handled[1], &handled[0]);
 
-                    let target_label = handled_block.labels[0];
+                    assert!(
+                        true_block.labels.len() == 1,
+                        "emit_multiple: true_block should have exactly one label"
+                    );
+                    assert!(
+                        false_block.labels.len() == 1,
+                        "emit_multiple: false_block should have exactly one label"
+                    );
+
+                    let true_l = true_block.labels[0];
+                    let false_l = false_block.labels[0];
+
+                    assert!(
+                        true_l > false_l,
+                        "emit_multiple: true_block labels should be less than false_block labels for consistency"
+                    );
+
+                    if &term.opcode == &Opcode::CBZ {
+                        // CBZ: if reg == 0, branch to target.
+                        self.pass(token)
+                            .reg_operand(&term.operands[0])
+                            .i64_const(0)
+                            .binop(walrus::ir::BinaryOp::I64Eq);
+                    } else {
+                        // CBNZ: if reg != 0, branch to target.
+                        self.pass(token)
+                            .reg_operand(&term.operands[0])
+                            .i64_const(0)
+                            .binop(walrus::ir::BinaryOp::I64Ne); // reg != 0
+                    }
+
                     if is_merged_into_multi {
                         if self.ctx().debug() {
                             self.pass(token).block(None, |builder| {
@@ -150,7 +175,7 @@ impl<
                                     emitter
                                         .pass(token)
                                         .get_branch_id()
-                                        .contains_i64([target_label])
+                                        .contains_i64([true_l, false_l])
                                         .if_else(
                                             None,
                                             |_| {},
@@ -163,83 +188,31 @@ impl<
                         }
                         self.pass(token)
                             .get_branch_id()
-                            .i64_const(target_label as i64)
+                            .i64_const(true_l as i64)
                             .binop(walrus::ir::BinaryOp::I64Eq);
 
                         self.pass(token).binop(walrus::ir::BinaryOp::I32Or);
                     }
 
-                    self.pass(token).if_else(
-                        None,
-                        |seq_builder| {
-                            with_builder_macro!(self, seq_builder, |emitter, token, root_token| {
+                    let root_token = &*std::cell::UnsafeCell::from_mut(root_token);
+                    let branch =
+                        |builder: &mut InstrSeqBuilder<'_>, shape: &ShapedBlock<u64>| {
+                            let root_token = unsafe { &mut *root_token.get() };
+                            with_builder_macro!(self, builder, |emitter, token, root_token| {
                                 emitter.emit_recursive(
-                                    token,
-                                    root_token,
-                                    &handled_block.inner,
-                                    None,
-                                    None,
-                                    false,
+                                    token, root_token, shape, None, None, false,
                                 );
                             });
-                        },
-                        |_| {},
-                    );
-                }
-                Opcode::CBNZ => {
-                    let handled_block = &handled[0];
-                    assert!(
-                        handled_block.labels.len() == 1,
-                        "emit_multiple: CBNZ handled block should have exactly one label"
-                    );
-
-                    // CBNZ: if reg != 0, branch to target.
-                    self.pass(token)
-                        .reg_operand(&term.operands[0])
-                        .i64_const(0)
-                        .binop(walrus::ir::BinaryOp::I64Ne); // reg != 0
-
-                    let target_label = handled_block.labels[0];
-                    if is_merged_into_multi {
-                        if self.ctx().debug() {
-                            self.pass(token).block(None, |builder| {
-                                with_builder_macro!(self, builder, |emitter, token, root_token| {
-                                    emitter
-                                        .pass(token)
-                                        .get_branch_id()
-                                        .contains_i64([target_label])
-                                        .if_else(
-                                            None,
-                                            |_| {},
-                                            |builder| {
-                                                builder.unreachable();
-                                            },
-                                        );
-                                });
-                            });
-                        }
-                        self.pass(token)
-                            .get_branch_id()
-                            .i64_const(target_label as i64)
-                            .binop(walrus::ir::BinaryOp::I64Eq);
-                        self.pass(token).binop(walrus::ir::BinaryOp::I32Or);
-                    }
+                        };
 
                     self.pass(token).if_else(
                         None,
                         |seq_builder| {
-                            with_builder_macro!(self, seq_builder, |emitter, token, root_token| {
-                                emitter.emit_recursive(
-                                    token,
-                                    root_token,
-                                    &handled_block.inner,
-                                    None,
-                                    None,
-                                    false,
-                                );
-                            });
+                            branch(seq_builder, &true_block.inner);
                         },
-                        |_| {},
+                        |else_builder| {
+                            branch(else_builder, &false_block.inner);
+                        },
                     );
                 }
                 Opcode::B => {
