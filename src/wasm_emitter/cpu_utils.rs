@@ -362,6 +362,23 @@ impl<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, R: Root, B: Borrow<Simulati
         self
     }
 
+    /// Store i32 (top of stack) in lane 0 of v128 register idx, zero other lanes
+    pub fn vreg_lane0_set_i32(&mut self, idx: usize) -> &mut Self {
+        let id = self.inner().cpu.vreg[idx];
+        // Walrus/wasm expects: stack [v128 (vec), i32 (value)], I32x4ReplaceLane pops both
+        // sum is top, so swap to [v128.zero, sum] ⇒ use local for sum
+        let tmp = self.inner().scratch_i64_inner()[0];
+        self.builder_mut().unop(walrus::ir::UnaryOp::I64ExtendUI32); // i32 → i64
+        self.builder_mut().local_set(tmp); // pop sum(i64) to local
+        self.builder_mut().const_(walrus::ir::Value::V128(0)); // push v128 zero
+        self.builder_mut().local_get(tmp); // push sum(i64)
+        self.builder_mut().unop(walrus::ir::UnaryOp::I32WrapI64); // ensure i64→i32 for lane
+        self.builder_mut()
+            .binop(walrus::ir::BinaryOp::I32x4ReplaceLane { idx: 0 });
+        self.builder_mut().global_set(id);
+        self
+    }
+
     /// N Flag
     /// Type is i32
     pub fn flag_n(&mut self) -> &mut Self {
@@ -569,8 +586,15 @@ impl<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, R: Root, B: Borrow<Simulati
         self
     }
 
-    pub fn reg_operand_set_by_idx(&mut self, idx: usize) -> &mut Self {
+    pub fn reg_operand_set_by_idx(
+        &mut self,
+        size: yaxpeax_arm::armv8::a64::SizeCode,
+        idx: usize,
+    ) -> &mut Self {
         let id = self.reg_with_zero_id(idx);
+        if size == yaxpeax_arm::armv8::a64::SizeCode::W {
+            self.builder_mut().unop(walrus::ir::UnaryOp::I64ExtendUI32);
+        }
         self.builder_mut().global_set(id);
         self
     }

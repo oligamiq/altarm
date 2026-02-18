@@ -31,21 +31,9 @@ impl OpcodeContext {
         token: &mut GhostToken<'brand>,
         inst: &Instruction,
     ) {
-        ctx.pass(token).imm_operand(&inst.operands[1]);
-
-        let is_32bit = match inst.operands[0] {
-            Operand::Register(size, _) | Operand::RegisterOrSP(size, _) => {
-                matches!(size, SizeCode::W)
-            }
-            _ => false,
-        };
-
-        if is_32bit {
-            ctx.pass(token).unop(UnaryOp::I32WrapI64);
-            ctx.pass(token).unop(UnaryOp::I64ExtendUI32);
-        }
-
-        ctx.pass(token).reg_operand_set(&inst.operands[0]);
+        ctx.pass(token)
+            .imm_operand(&inst.operands[1])
+            .reg_operand_set(&inst.operands[0]);
     }
 
     pub fn emit_movn<

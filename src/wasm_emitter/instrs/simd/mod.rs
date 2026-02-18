@@ -1,3 +1,4 @@
+pub mod addv;
 pub mod arithmetic;
 pub mod binary;
 pub mod dup;

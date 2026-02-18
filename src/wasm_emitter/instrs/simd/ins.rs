@@ -1,7 +1,7 @@
 use std::borrow::Borrow;
 
 use ghost_cell::GhostToken;
-use walrus::ir::BinaryOp;
+use walrus::ir::{BinaryOp, UnaryOp};
 use yaxpeax_arm::armv8::a64::{Instruction, Operand, SIMDSizeCode};
 
 use crate::wasm_emitter::{
@@ -53,14 +53,17 @@ impl OpcodeContext {
         match lane_size {
             SIMDSizeCode::B => {
                 ctx.pass(token)
+                    .unop(UnaryOp::I32WrapI64)
                     .binop(BinaryOp::I8x16ReplaceLane { idx: lane_idx });
             }
             SIMDSizeCode::H => {
                 ctx.pass(token)
+                    .unop(UnaryOp::I32WrapI64)
                     .binop(BinaryOp::I16x8ReplaceLane { idx: lane_idx });
             }
             SIMDSizeCode::S => {
                 ctx.pass(token)
+                    .unop(UnaryOp::I32WrapI64)
                     .binop(BinaryOp::I32x4ReplaceLane { idx: lane_idx });
             }
             SIMDSizeCode::D => {
