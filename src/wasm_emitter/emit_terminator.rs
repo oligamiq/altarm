@@ -108,6 +108,10 @@ impl<
                         },
                     );
                 } else {
+                    println!(
+                        "emit_terminator: Bcc instruction operands: {:?}",
+                        term.operands
+                    );
                     panic!("Bcc instruction must have a PCOffset operand");
                 }
             }
