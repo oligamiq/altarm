@@ -59,6 +59,8 @@ impl OpcodeContext {
         let mut shuffle_indices = indices;
         shuffle_indices.resize(16, 0x80);
 
+        assert!(shuffle_indices.iter().all(|&idx| idx < 32), "UZP1 shuffle indices must be < 32");
+
         ctx.pass(token).instr(walrus::ir::I8x16Shuffle {
             indices: shuffle_indices.clone().try_into().unwrap(),
         });
