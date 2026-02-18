@@ -1,10 +1,9 @@
 pub export fn _start() u64 {
-    const a: u64 = 10;
-    const b: u64 = 20;
-    // The optimizer might fold this, but without asm volatile we rely on
-    // the compiler generating instructions.
-    // However, since we want to test altarm without asm volatile,
-    // we accept whatever instructions Zig generates (likely mov or add).
-    // The key requirement is that we return the value, which altarm maps to RET.
-    return a + b;
+    var a: u64 = 10;
+    var b: u64 = 20;
+    // Use volatile pointers to force the compiler to emit load and add instructions
+    // instead of folding the constants at compile time.
+    const va: *volatile u64 = &a;
+    const vb: *volatile u64 = &b;
+    return va.* + vb.*;
 }
