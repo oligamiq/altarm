@@ -3,7 +3,7 @@
 import { ConsoleStdout, File, OpenFile, PreopenDirectory, WASI } from "npm:@bjorn3/browser_wasi_shim@0.3.0";
 
 async function main() {
-    const wasmPath = Deno.args[0] ?? "fadd_f32.wasm";
+    const wasmPath = Deno.args[0] ?? "zig_hello.wasm";
     if (!wasmPath) {
         console.error("Usage: deno run --allow-read --allow-env test_run.ts <wasm_file> [args...]");
         Deno.exit(1);
