@@ -47,7 +47,7 @@ impl<
         instrs: Option<(u64, &[Instruction])>,
         multi: &MultipleBlock<u64>,
         next_labels: &[u64],
-        is_merged_into_multi: bool,
+        is_self_is_merged_into_multi: bool,
     ) {
         let handled = &multi.handled;
 
@@ -81,7 +81,7 @@ impl<
         // Let's iterate and emit.
 
         assert!(
-            term.is_some() || is_merged_into_multi,
+            term.is_some() || is_self_is_merged_into_multi,
             "emit_multiple: MultipleBlock must have a terminator unless merged into multi"
         );
 
@@ -170,7 +170,7 @@ impl<
                         self.pass(token).test_bit_is_zero_i64(bit_idx);
                     }
 
-                    if is_merged_into_multi {
+                    if is_self_is_merged_into_multi {
                         if self.ctx().debug() {
                             self.pass(token).block(None, |builder| {
                                 with_builder_macro!(self, builder, |emitter, token, root_token| {
@@ -213,6 +213,16 @@ impl<
                         });
                     };
 
+                    let set_branch = |builder: &mut InstrSeqBuilder<'_>| {
+                        let root_token = unsafe { &mut *root_token.get() };
+                        // todo!(); implement is_merged_into_multi
+                        if true {
+                            with_builder_macro!(self, builder, |emitter, token, root_token| {
+                                emitter.pass(token).set_branch_id(targets[0]);
+                            });
+                        }
+                    };
+
                     assert!(
                         handled.iter().all(|v| v.break_after),
                         "emit_multiple: For CBZ/CBNZ, all handled blocks should be break_after for proper if-else structure"
@@ -223,11 +233,17 @@ impl<
                         |seq_builder| {
                             if let Some(true_block) = true_block {
                                 branch(seq_builder, &true_block.inner);
+                            } else {
+                                // No true block means the condition is never true, so we can just set the branch ID and break.
+                                set_branch(seq_builder);
                             }
                         },
                         |else_builder| {
                             if let Some(false_block) = false_block {
                                 branch(else_builder, &false_block.inner);
+                            } else {
+                                // No false block means the condition is never false, so we can just set the branch ID and break.
+                                set_branch(else_builder);
                             }
                         },
                     );
@@ -312,7 +328,7 @@ impl<
                             "emit_multiple: true_block labels should be less than false_block labels for consistency"
                         );
 
-                        if is_merged_into_multi {
+                        if is_self_is_merged_into_multi {
                             if self.ctx().debug() {
                                 self.pass(token).block(None, |builder| {
                                     with_builder_macro!(
@@ -398,8 +414,8 @@ impl<
                         );
 
                         assert!(
-                            !is_merged_into_multi,
-                            "emit_multiple: single handled block with is_merged_into_multi is not supported"
+                            !is_self_is_merged_into_multi,
+                            "emit_multiple: single handled block with is_self_is_merged_into_multi is not supported"
                         );
 
                         let root_token = &*std::cell::UnsafeCell::from_mut(root_token);

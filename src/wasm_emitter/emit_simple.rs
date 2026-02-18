@@ -225,6 +225,7 @@ impl<
                             pc,
                             term,
                             &Default::default(),
+                            true, // is_merged_into_multi todo!()
                             false,
                         );
                     }
@@ -248,7 +249,15 @@ impl<
                     "emit_simple: Emitting terminator for SimpleBlock at label: {}",
                     block.label
                 );
-                self.emit_terminator(token, root_token, pc, term, &block.branches, non_break);
+                self.emit_terminator(
+                    token,
+                    root_token,
+                    pc,
+                    term,
+                    &block.branches,
+                    true, // is_merged_into_multi todo!()
+                    non_break,
+                );
             }
         }
     }

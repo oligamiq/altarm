@@ -34,6 +34,7 @@ impl<
         pc: u64,
         term: &Instruction,
         branches: &fnv::FnvHashMap<u64, BranchMode>,
+        is_merged_into_multi: bool,
         non_break: bool,
     ) {
         if self.ctx().debug() {
@@ -78,6 +79,10 @@ impl<
                                 pc, target_addr, offset
                             );
                         }
+
+                        if is_merged_into_multi {
+                            self.pass(token).set_branch_id(target_addr);
+                        }
                     }
                 }
             }
@@ -102,6 +107,8 @@ impl<
                             emitter.emit_condition_code_eval(token, cond);
                         },
                     );
+                } else {
+                    panic!("Bcc instruction must have a PCOffset operand");
                 }
             }
             Opcode::CBZ => {
@@ -135,6 +142,8 @@ impl<
                                 .binop(walrus::ir::BinaryOp::I64Eq); // Result is i32 (1 if zero)
                         },
                     );
+                } else {
+                    panic!("CBZ instruction must have a register operand and a PCOffset operand");
                 }
             }
             Opcode::CBNZ => {
@@ -168,6 +177,8 @@ impl<
                                 .binop(walrus::ir::BinaryOp::I64Ne); // Result is i32 (1 if not zero)
                         },
                     );
+                } else {
+                    panic!("CBNZ instruction must have a register operand and a PCOffset operand");
                 }
             }
             Opcode::TBZ => {
@@ -209,6 +220,10 @@ impl<
                                 .i64_const(0)
                                 .binop(walrus::ir::BinaryOp::I64Eq); // 1 if bit is Zero
                         },
+                    );
+                } else {
+                    panic!(
+                        "TBZ instruction must have a register operand, an immediate bit index, and a PCOffset operand"
                     );
                 }
             }
@@ -252,6 +267,10 @@ impl<
                                 .binop(walrus::ir::BinaryOp::I64Ne); // 1 if bit is Not Zero
                         },
                     );
+                } else {
+                    panic!(
+                        "TBNZ instruction must have a register operand, an immediate bit index, and a PCOffset operand"
+                    );
                 }
             }
             Opcode::BL => {
@@ -286,7 +305,13 @@ impl<
                                 pc, target_addr, offset
                             );
                         }
+
+                        if is_merged_into_multi {
+                            self.pass(token).set_branch_id(target_addr);
+                        }
                     }
+                } else {
+                    panic!("BL instruction must have a PCOffset operand");
                 }
             }
             Opcode::BR => {
@@ -295,13 +320,19 @@ impl<
                 // We rely on Relooper to handle the control flow transition if it's static.
                 // If it's truly dynamic and unresolved, this will fail (fall off block).
                 // For now, we assume Lifter did its job.
+                unimplemented!(
+                    "Indirect branches (BR) are not yet supported. They require dynamic handling that is not currently implemented."
+                );
             }
             Opcode::BLR => {
+                unimplemented!(
+                    "Indirect branches with link (BLR) are not yet supported. They require dynamic handling that is not currently implemented."
+                );
                 // BLR <Xn>
                 // 1. Set X30 (LR) = PC + 4
-                let return_addr = pc + 4;
-                self.pass(token).i64_const(return_addr as i64);
-                self.pass(token).reg_with_zero(30);
+                // let return_addr = pc + 4;
+                // self.pass(token).i64_const(return_addr as i64);
+                // self.pass(token).reg_with_zero(30);
 
                 // 2. Branch (Indirect, handled by CFG/Relooper)
             }

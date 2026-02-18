@@ -6,9 +6,7 @@ pub trait CollectBranches {
 }
 
 pub trait CollectMyBranches: CollectBranches {
-    fn collect_my_branches(&self) -> FnvHashMap<u64, BranchMode> {
-        self.collect_branches()
-    }
+    fn collect_my_branches(&self) -> FnvHashMap<u64, BranchMode>;
 }
 
 impl CollectMyBranches for SimpleBlock<u64> {

@@ -108,11 +108,6 @@ impl<
                         is_loop_break,
                         is_loop_break_into_multi,
                     );
-
-                    // 余分な値をスタックに残さないようにする
-                    if is_continue_into_multi && !is_loop_break_into_multi {
-                        emitter.pass(token).drop();
-                    }
                 });
             });
 
