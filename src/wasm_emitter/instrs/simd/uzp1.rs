@@ -49,17 +49,59 @@ impl OpcodeContext {
 
         // UZP1パターン: Vd[i] = Vn[2*i], Vm[2*i] ...
         let indices: Vec<u8> = match element_size {
-            SIMDSizeCode::B => (0..8).flat_map(|i| [i * 2, 16 + i * 2]).collect(),
-            SIMDSizeCode::H => (0..4).flat_map(|i| [i * 2, 8 + i * 2]).collect(),
-            SIMDSizeCode::S => (0..2).flat_map(|i| [i * 2, 4 + i * 2]).collect(),
-            SIMDSizeCode::D => vec![0, 2],
+            SIMDSizeCode::B => {
+                let mut idxs = Vec::with_capacity(16);
+                for i in 0..8 {
+                    idxs.push(i * 2);
+                }
+                for i in 0..8 {
+                    idxs.push(16 + i * 2);
+                }
+                idxs
+            }
+            SIMDSizeCode::H => {
+                let mut idxs = Vec::with_capacity(16);
+                for i in 0..4 {
+                    idxs.push(i * 2);
+                }
+                for i in 0..4 {
+                    idxs.push(8 + i * 2);
+                }
+                while idxs.len() < 16 {
+                    idxs.push(0);
+                }
+                idxs
+            }
+            SIMDSizeCode::S => {
+                let mut idxs = Vec::with_capacity(16);
+                for i in 0..2 {
+                    idxs.push(i * 2);
+                }
+                for i in 0..2 {
+                    idxs.push(4 + i * 2);
+                }
+                while idxs.len() < 16 {
+                    idxs.push(0);
+                }
+                idxs
+            }
+            SIMDSizeCode::D => {
+                let mut idxs = Vec::with_capacity(16);
+                idxs.push(0);
+                idxs.push(2);
+                while idxs.len() < 16 {
+                    idxs.push(0);
+                }
+                idxs
+            }
             _ => panic!("UZP1: unsupported size {:?}", element_size),
         };
-        // i8x16.shuffle要件: 16要素分用意、足りなければ0x80埋め
-        let mut shuffle_indices = indices;
-        shuffle_indices.resize(16, 0x80);
+        let shuffle_indices = indices;
 
-        assert!(shuffle_indices.iter().all(|&idx| idx < 32), "UZP1 shuffle indices must be < 32");
+        assert!(
+            shuffle_indices.iter().all(|&idx| idx < 32),
+            "UZP1 shuffle indices must be < 32"
+        );
 
         ctx.pass(token).instr(walrus::ir::I8x16Shuffle {
             indices: shuffle_indices.clone().try_into().unwrap(),

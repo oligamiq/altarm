@@ -13,6 +13,7 @@
             "*": "allow",
             "target/**": "deny",
             "tests/bitops/sturb/mod.rs": "deny",
+            "tests/base/logic/mod.rs": "deny",
         }
     },
     "formatter": {
