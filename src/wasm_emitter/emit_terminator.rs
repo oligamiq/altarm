@@ -87,7 +87,7 @@ impl<
                 }
             }
             Opcode::Bcc(cond) => {
-                let offset_val = match &term.operands[1] {
+                let offset_val = match &term.operands[0] {
                     Operand::PCOffset(v) => Some(*v as i64),
                     _ => None,
                 };
