@@ -10,9 +10,9 @@
         "webfetch": "allow",
         "websearch": "allow",
         "edit": {
-            "tests/bitops/sturb/mod.rs": "deny",
-            "target/**": "deny",
             "*": "allow",
+            "target/**": "deny",
+            "tests/bitops/sturb/mod.rs": "deny",
         }
     },
     "formatter": {
