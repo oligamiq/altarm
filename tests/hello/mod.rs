@@ -2,7 +2,8 @@
 fn test_constant_folding_addition() {
     // Tests if constant folding optimizes 10 + 20 = 30.
     // Example: Instruction mov w0, #0x1e should be optimized.
-    crate::util::IntTest!("zig_pure.zig", "30", ["add"]).run_test();
+    // We expect the addition to be constant folded: mov only, no add present.
+    crate::util::IntTest!("zig_pure.zig", "30", ["mov"]).run_test();
 }
 
 #[test]
