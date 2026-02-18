@@ -1,2 +1,2 @@
-pub mod ldurb;
+pub mod sturb;
 pub mod tbz;
