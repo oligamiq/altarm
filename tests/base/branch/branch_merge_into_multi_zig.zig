@@ -1,0 +1,29 @@
+var gx: u64 = 1;
+var gy: u64 = 0;
+
+pub export fn _start() noreturn {
+    const x = @as(*volatile u64, &gx).*;
+    const y = @as(*volatile u64, &gy).*;
+
+    asm volatile (
+        \\  cbnz %[x], into_multi
+        \\  b join
+        \\into_multi:
+        \\  cbz %[y], case0
+        \\  b case1
+        \\case0:
+        \\  b join
+        \\case1:
+        \\  b join
+        \\join:
+        \\  mov x0, #42
+        \\  mov x8, #93
+        \\  svc #0
+        \\  b .
+        :
+        : [x] "r" (x),
+          [y] "r" (y)
+        : .{ .memory = true }
+    );
+    unreachable;
+}

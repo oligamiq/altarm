@@ -32,3 +32,13 @@ fn test_branch_table_asm() {
 fn test_cbnz_branch() {
     crate::util::IntTest!("cbnz_branch.zig", "42", "cbnz").run_test();
 }
+
+#[test]
+fn test_branch_merge_into_multi_asm() {
+    crate::util::IntTest!("branch_merge_into_multi_asm.zig", "42").run_test();
+}
+
+#[test]
+fn test_branch_merge_into_multi_zig() {
+    crate::util::IntTest!("branch_merge_into_multi_zig.zig", "42").run_test();
+}
