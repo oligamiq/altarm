@@ -190,6 +190,7 @@ impl OpcodeContext {
             Opcode::CMHS => self.emit_cmhs(ctx, token, inst),
             Opcode::XTN => self.emit_xtn(ctx, token, inst),
             Opcode::UZP1 => self.emit_uzp1(ctx, token, inst),
+            Opcode::INS => self.emit_ins(ctx, token, inst),
             _ => {
                 // NOT ERASE!!!
                 panic!("Unimplemented instruction: {:?}", inst);

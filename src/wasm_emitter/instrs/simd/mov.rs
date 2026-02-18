@@ -52,7 +52,10 @@ impl OpcodeContext {
             _ => unimplemented!("XTN dest size {:?}", dest_size),
         };
 
-        assert!(lanes.iter().all(|&idx| idx < 32), "XTN shuffle indices must be < 32");
+        assert!(
+            lanes.iter().all(|&idx| idx < 32),
+            "XTN shuffle indices must be < 32"
+        );
 
         ctx.pass(token).const_(walrus::ir::Value::V128(0));
 
