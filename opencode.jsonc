@@ -8,7 +8,12 @@
             "grep *": "allow"
         },
         "webfetch": "allow",
-        "websearch": "allow"
+        "websearch": "allow",
+        "edit": {
+            "*": "allow",
+            "target/**": "deny",
+            "tests/bitops/sturb/mod.rs": "deny"
+        }
     },
     "formatter": {
         "rustfmt": {

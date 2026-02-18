@@ -779,6 +779,26 @@ impl OpcodeContext {
         self.emit_store_mem_op(ctx, token, src_reg, mem_operand, 1);
     }
 
+    pub fn emit_sturb<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        let src_reg = &inst.operands[0];
+        let mem_operand = &inst.operands[1];
+
+        self.emit_store_mem_op(ctx, token, src_reg, mem_operand, 1);
+    }
+
     pub fn emit_ldrb<
         'a: 'b,
         'b,

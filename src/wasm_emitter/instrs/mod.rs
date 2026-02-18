@@ -161,7 +161,7 @@ impl OpcodeContext {
             Opcode::ADR => self.emit_adr(ctx, token, inst, pc),
             Opcode::SBFM => self.emit_sbfm(ctx, token, inst),
             Opcode::UBFM => self.emit_ubfm(ctx, token, inst),
-            // Opcode::STURB => Self::emit_sturb(builder, inst, reg_globals, memory_id),
+            Opcode::STURB => self.emit_sturb(ctx, token, inst),
             // Opcode::UBFM => Self::emit_ubfm(builder, inst, reg_globals),
             // Opcode::EOR => Self::emit_eor(builder, inst, reg_globals),
             // Opcode::BIC => Self::emit_bic(builder, inst, reg_globals),
