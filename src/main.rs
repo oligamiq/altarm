@@ -7,11 +7,11 @@ pub mod wasm_emitter;
 use crate::wasm_emitter::shaped_block_display::ShapedBlockDisplay as _;
 use altarm::wasm_emitter::collect_branches::CollectBranches;
 use anyhow::{Context, Result};
+use clap::Parser;
 use ghost_cell::GhostToken;
 use goblin::elf::Elf;
 use lifter::Lifter;
 use relooper::BranchMode;
-use std::env;
 use std::fs;
 use walrus::{FunctionBuilder, Module, ModuleConfig};
 use wasm_emitter::WasmEmitter;
@@ -21,25 +21,33 @@ use wasm_emitter::cpu_utils::SimulationCtx;
 
 use crate::wasm_emitter::cpu_utils::Root;
 
-fn main() -> Result<()> {
-    let args: Vec<String> = env::args().collect();
-    let (input_path, output_path, debug) = match args.len() {
-        2 => {
-            let input_path = args.get(1).context("Input file path missing")?;
-            (input_path.clone(), format!("{input_path}.wasm"), false)
-        }
-        3 if args[2] == "--debug" || args[2] == "-d" => {
-            let input_path = args.get(1).context("Input file path missing")?;
-            (input_path.clone(), format!("{input_path}.wasm"), true)
-        }
-        3 => (args[1].clone(), args[2].clone(), false),
-        4 if args[3] == "--debug" || args[3] == "-d" => (args[1].clone(), args[2].clone(), true),
-        _ => {
-            eprintln!("Usage: {} <input_aarch64_elf> <output_wasm>", args[0]);
-            std::process::exit(1);
-        }
-    };
+#[derive(Parser, Debug)]
+#[command(author, version, about = "altarm: AArch64 ELF → WASM translator", long_about = None)]
+struct Args {
+    /// Input AArch64 ELF file
+    input: String,
+    /// Output WASM file (defaults to <input>.wasm)
+    output: Option<String>,
+    /// Enable debug output
+    #[arg(short, long)]
+    debug: bool,
+    /// Enable debug with block-level details
+    #[arg(short, long)]
+    block_debug: bool,
+    /// Heap size in bytes (default: 256 MB)
+    #[arg(short, long, default_value_t = 256 * 1024 * 1024)]
+    heap_size: u32,
+}
 
+fn main() -> Result<()> {
+    let args = Args::parse();
+    let input_path = &args.input;
+    let output_path = args
+        .output
+        .clone()
+        .unwrap_or_else(|| format!("{}.wasm", input_path));
+    let debug = args.debug;
+    let block_debug = args.block_debug;
     // 1. Load and Parse ELF
     let buffer = fs::read(input_path).context("Failed to read input file")?;
     let elf = Elf::parse(&buffer).context("Failed to parse ELF")?;
@@ -136,13 +144,12 @@ fn main() -> Result<()> {
 
         let mut builder = FunctionBuilder::new(&mut module.types, &[], &[]);
 
-        const DEFAULT_HEAP_SIZE: u32 = 256 * 1024 * 1024; // 256 MB
         let sim_around = SimulationAround::new(
             &mut module,
             &mut builder,
             &buffer,
             &elf,
-            DEFAULT_HEAP_SIZE,
+            args.heap_size,
             debug,
         )?;
         let mut seq = builder.func_body();
