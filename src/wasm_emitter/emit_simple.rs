@@ -213,7 +213,7 @@ impl<
 
                     if let Some(term) = &bb.terminator {
                         println!(
-                            "emit_simple: Emitting terminator for SimpleBlock with Simple immediate at label: {}",
+                            "emit_simple: Emitting terminator for SimpleBlock with Simple immediate at label: {:x}",
                             block.label
                         );
                         self.emit_terminator(
@@ -243,7 +243,7 @@ impl<
             let pc = self.emit_bb(token, root_token, block.label, &bb.instructions);
             if let Some(term) = &bb.terminator {
                 println!(
-                    "emit_simple: Emitting terminator for SimpleBlock at label: {}",
+                    "emit_simple: Emitting terminator for SimpleBlock at label: {:x}",
                     block.label
                 );
                 self.emit_terminator(
