@@ -1065,11 +1065,44 @@ impl<
         self
     }
 
-    pub fn check_branch_ids<'cfg, R2, B2, C2, H2, I2>(
-        mut self,
+    pub fn is_branch_ids<'cfg, R2, B2, C2, H2, I2>(
+        &mut self,
         emitter: &WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R2, B2, C2, H2, I2>,
         valid_ids: &[u64],
-    ) where
+    ) -> &mut Self
+    where
+        R2: Root + 'root,
+        B2: Borrow<SimulationAround> + Clone,
+        C2: Borrow<SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R2, B2>> + Clone,
+        H2: Borrow<FnvHashMap<u16, LoopInfo>> + Clone,
+        I2: Borrow<FnvHashMap<u64, BlockBreakTarget>> + Clone,
+    {
+        let addrs = valid_ids
+            .iter()
+            .map(|id| format!("0x{id:x}"))
+            .collect::<Vec<_>>()
+            .join("_");
+        let (fid, _) = self.wrap_fn(
+            format!("check_branch_ids_{addrs}"),
+            &[walrus::ValType::I32],
+            emitter,
+            |emitter, token, _| {
+                emitter
+                    .pass(token)
+                    .get_branch_id()
+                    .contains_i64::<u64, _>(valid_ids.iter());
+            },
+        );
+        self.builder_mut().call(fid);
+        self
+    }
+
+    pub fn check_branch_ids<'cfg, R2, B2, C2, H2, I2>(
+        &mut self,
+        emitter: &WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R2, B2, C2, H2, I2>,
+        valid_ids: &[u64],
+    ) -> &mut Self
+    where
         R2: Root + 'root,
         B2: Borrow<SimulationAround> + Clone,
         C2: Borrow<SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R2, B2>> + Clone,
@@ -1100,6 +1133,7 @@ impl<
             },
         );
         self.builder_mut().call(fid);
+        self
     }
 }
 

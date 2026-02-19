@@ -457,8 +457,9 @@ impl<
             for handled_block in handled {
                 let labels = handled_block.get_labels();
                 self.pass(token)
-                    .get_branch_id()
-                    .contains_i64::<u64, _>(labels.iter().chain(not_br_afters.iter()))
+                    .pass_root_token(root_token)
+                    .is_branch_ids(self, &labels.iter().chain(not_br_afters.iter()).copied().collect::<Vec<_>>());
+                self.pass(token)
                     .if_else(
                         None,
                         |seq_builder| {
