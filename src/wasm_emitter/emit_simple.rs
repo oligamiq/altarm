@@ -14,7 +14,6 @@ use crate::{
         get_label::GetLabel as _,
         shaped_block_display::ShapedBlockDisplay as _,
     },
-    with_builder_macro,
 };
 
 use super::WasmEmitter;
@@ -108,7 +107,7 @@ impl<
                         }
                     }
 
-                    with_builder_macro!(self, builder, |emitter, token, root_token| {
+                    self.with_builder_with_fn(builder, |emitter, token| {
                         emitter.with_block_map(&new_block_map).emit_simple_inner(
                             token,
                             root_token,

@@ -69,19 +69,11 @@ impl<
         if ctx.debug() {
             let func_name = format!("emit_{:?}", inst.opcode);
             println!("Emitting instruction via function {func_name}");
-            let mut pass = ctx.pass(token);
-            let mut root_pass = pass.pass_root_token(root_token);
-            let module = root_pass.module_mut();
-            let mut f_builder = FunctionBuilder::new(&mut module.types, &[], &[]);
-            f_builder.name(func_name);
-            let mut instr_builder = f_builder.func_body();
-
-            ctx.with_builder_with_fn(&mut instr_builder, |ctx, token| {
-                op.emit_instruction(&ctx, token, inst, pc);
+            let func_id = ctx.pass(token).pass_root_token(root_token).wrap_void_fn(func_name, self, |emitter, token, _| {
+                op.emit_instruction(emitter.ctx(), token, inst, pc);
             });
 
-            let func_id = f_builder.finish(vec![], &mut module.funcs);
-            pass.call(func_id);
+            ctx.pass(token).call(func_id);
         } else {
             op.emit_instruction(ctx, token, inst, pc);
         }

@@ -111,25 +111,25 @@ impl<
     }
 }
 
-#[macro_export]
-macro_rules! with_builder_macro {
-    ($sl:expr, $builder:expr, |$emitter:ident, $token:ident, $root_token:ident| $body:block) => {{
-        let ctx = $sl.ctx();
-        ctx.with_builder_with_fn::<(), _>($builder, |ctx, $token| {
-            #[allow(unused_mut)]
-            let mut $emitter = WasmEmitter {
-                cfg: $sl.cfg,
-                loop_map: $sl.loop_map.clone(),
-                block_map: $sl.block_map.clone(),
-                current_function: $sl.current_function.clone(),
-                ctx: &ctx,
-                _marker: std::marker::PhantomData,
-            };
+// #[macro_export]
+// macro_rules! with_builder_macro {
+//     ($sl:expr, $builder:expr, |$emitter:ident, $token:ident, $root_token:ident| $body:block) => {{
+//         let ctx = $sl.ctx();
+//         ctx.with_builder_with_fn::<(), _>($builder, |ctx, $token| {
+//             #[allow(unused_mut)]
+//             let mut $emitter = WasmEmitter {
+//                 cfg: $sl.cfg,
+//                 loop_map: $sl.loop_map.clone(),
+//                 block_map: $sl.block_map.clone(),
+//                 current_function: $sl.current_function.clone(),
+//                 ctx: &ctx,
+//                 _marker: std::marker::PhantomData,
+//             };
 
-            $body
-        })
-    }};
-}
+//             $body
+//         })
+//     }};
+// }
 
 impl<
     'a: 'b,
@@ -216,16 +216,15 @@ impl<
         }
     }
 
-    #[deprecated(note = "Use `with_builder_macro`")]
-    pub fn with_builder_with_fn<'a2, 'builder, 'b2, Re, F>(
+    pub fn with_builder_with_fn<'a2, 'b2, Re, F>(
         &self,
-        builder: &'b2 mut InstrSeqBuilder<'builder>,
+        builder: &'b2 mut InstrSeqBuilder<'a2>,
         f: F,
     ) -> Re
     where
         for<'token, 'u> F: FnOnce(
             WasmEmitter<
-                'builder,
+                'a2,
                 'b2,
                 'token,
                 'root_brand,
@@ -233,7 +232,7 @@ impl<
                 'cfg,
                 R,
                 B,
-                std::rc::Rc<SimulationCtx<'builder, 'b2, 'token, 'root_brand, 'root, R, B>>,
+                &SimulationCtx<'a2, 'b2, 'token, 'root_brand, 'root, R, B>,
                 H,
                 I,
             >,
@@ -247,7 +246,7 @@ impl<
                 loop_map: self.loop_map.clone(),
                 block_map: self.block_map.clone(),
                 current_function: self.current_function.clone(),
-                ctx: std::rc::Rc::new(ctx),
+                ctx: &ctx,
                 _marker: std::marker::PhantomData,
             };
 
@@ -394,7 +393,7 @@ impl<
         let branch = |builder: &mut InstrSeqBuilder<'_>, addr, non_break: bool| {
             let root_token = unsafe { &mut *root_token.get() };
             if let Some(mode) = branches.get(&addr) {
-                with_builder_macro!(self, builder, |emitter, token, root_token| {
+                self.with_builder_with_fn(builder, |emitter, token| {
                     emitter.emit_branch_mode(token, root_token, addr, &mode, non_break);
                 });
             }

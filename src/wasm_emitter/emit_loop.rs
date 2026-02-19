@@ -7,7 +7,6 @@ use crate::{
         cpu_utils::Root,
         get_label::GetLabel,
     },
-    with_builder_macro,
 };
 use fnv::FnvHashMap;
 use ghost_cell::GhostToken;
@@ -95,7 +94,7 @@ impl<
             // Wasmのループを抜け出す方法はない。よって、ブロックで包んで、そのブロックを抜ける形でループを抜ける。
             self.pass(token).block(None, |block_builder| {
                 let block_id = block_builder.id();
-                with_builder_macro!(self, block_builder, |emitter, token, root_token| {
+                self.with_builder_with_fn(block_builder, |emitter, token| {
                     emitter.emit_loop_inner(
                         token,
                         root_token,
@@ -210,7 +209,7 @@ impl<
                 (false, false) => unreachable!(),
             }
 
-            with_builder_macro!(self, loop_builder, |emitter, token, root_token| {
+            self.with_builder_with_fn(loop_builder, |emitter, token| {
                 emitter.with_loop_map(new_loop_map).emit_loop_inner_inner(
                     token,
                     root_token,

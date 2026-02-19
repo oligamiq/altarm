@@ -13,7 +13,6 @@ use crate::{
         cpu_utils::{Root, SimulationAround, SimulationCtx},
         get_label::GetLabel as _,
     },
-    with_builder_macro,
 };
 
 use super::WasmEmitter;
@@ -173,7 +172,7 @@ impl<
                     if is_self_is_merged_into_multi {
                         if self.ctx().debug() {
                             self.pass(token).block(None, |builder| {
-                                with_builder_macro!(self, builder, |emitter, token, root_token| {
+                                self.with_builder_with_fn(builder, |emitter, token| {
                                     emitter
                                         .pass(token)
                                         .get_branch_id()
@@ -199,7 +198,7 @@ impl<
                     let root_token = &*std::cell::UnsafeCell::from_mut(root_token);
                     let branch = |builder: &mut InstrSeqBuilder<'_>, shape: &ShapedBlock<u64>| {
                         let root_token = unsafe { &mut *root_token.get() };
-                        with_builder_macro!(self, builder, |emitter, token, root_token| {
+                        self.with_builder_with_fn(builder, |emitter, token| {
                             emitter.emit_recursive(
                                 token,
                                 root_token,
@@ -214,10 +213,8 @@ impl<
                     };
 
                     let set_branch = |builder: &mut InstrSeqBuilder<'_>| {
-                        let root_token = unsafe { &mut *root_token.get() };
-                        // todo!(); implement is_merged_into_multi
                         if true {
-                            with_builder_macro!(self, builder, |emitter, token, root_token| {
+                            self.with_builder_with_fn(builder, |emitter, token| {
                                 emitter.pass(token).set_branch_id(targets[0]);
                             });
                         }
@@ -280,10 +277,9 @@ impl<
                             .if_else(
                                 None,
                                 |seq_builder| {
-                                    with_builder_macro!(
-                                        self,
+                                    self.with_builder_with_fn(
                                         seq_builder,
-                                        |emitter, token, root_token| {
+                                        |emitter, token| {
                                             emitter.emit_recursive(
                                                 token,
                                                 root_token,
@@ -331,10 +327,7 @@ impl<
                         if is_self_is_merged_into_multi {
                             if self.ctx().debug() {
                                 self.pass(token).block(None, |builder| {
-                                    with_builder_macro!(
-                                        self,
-                                        builder,
-                                        |emitter, token, root_token| {
+                                    self.with_builder_with_fn(builder, |emitter, token| {
                                             emitter
                                                 .pass(token)
                                                 .get_branch_id()
@@ -368,7 +361,7 @@ impl<
                                       shape: &ShapedBlock<u64>,
                                       non_break: bool| {
                             let root_token = unsafe { &mut *root_token.get() };
-                            with_builder_macro!(self, builder, |emitter, token, root_token| {
+                            self.with_builder_with_fn(builder, |emitter, token| {
                                 emitter.emit_recursive(
                                     token,
                                     root_token,
@@ -422,7 +415,7 @@ impl<
                         let branch =
                             |builder: &mut InstrSeqBuilder<'_>, shape: &ShapedBlock<u64>| {
                                 let root_token = unsafe { &mut *root_token.get() };
-                                with_builder_macro!(self, builder, |emitter, token, root_token| {
+                                self.with_builder_with_fn(builder, |emitter, token| {
                                     emitter.emit_recursive(
                                         token,
                                         root_token,
@@ -486,7 +479,7 @@ impl<
                     .if_else(
                         None,
                         |seq_builder| {
-                            with_builder_macro!(self, seq_builder, |emitter, token, root_token| {
+                            self.with_builder_with_fn(seq_builder, |emitter, token| {
                                 emitter.emit_recursive(
                                     token,
                                     root_token,

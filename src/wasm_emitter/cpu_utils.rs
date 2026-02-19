@@ -3,6 +3,7 @@ use std::{
     ops::{Deref, DerefMut},
 };
 
+use fnv::FnvHashMap;
 use ghost_cell::{GhostCell, GhostToken};
 use goblin::elf::Elf;
 use walrus::{
@@ -14,8 +15,7 @@ use yaxpeax_arm::armv8::a64::{Operand, ShiftStyle};
 use crate::{
     memory::{MemoryManager, MemoryManagerWithSP},
     wasm_emitter::{
-        opcode_utils::{Calculator as _, ImmOperand, RegOperand},
-        wasi_imports::WasiImports,
+        BlockBreakTarget, LoopInfo, WasmEmitter, opcode_utils::{Calculator as _, ImmOperand, RegOperand}, wasi_imports::WasiImports
     },
 };
 
@@ -1080,6 +1080,41 @@ impl<
     }
 }
 
+impl<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, 'd, 'root_token, R: Root, B: Borrow<SimulationAround> + Clone>
+    SimulationCtxWithTokenWithRootToken<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, 'd, 'root_token, R, B>
+{
+    pub fn wrap_void_fn<'cfg, F, R2, B2, C2, H2, I2>(mut self, name: impl AsRef<str>, emitter: &WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R2, B2, C2, H2, I2>, f: F) -> FunctionId
+    where
+        for<'e, 'f, 'a2, 'b2, 'brand2> F: FnOnce(
+            &WasmEmitter<'a2, 'b2, 'brand2, 'root_brand, 'root, 'cfg, R2, B2, &SimulationCtx<'a2, 'b2, 'brand2, 'root_brand, 'root, R2, B2>, H2, I2>,
+            &'e mut GhostToken<'brand2>,
+            &'f mut GhostToken<'root_brand>,
+        ),
+        R2: Root + 'root,
+        B2: Borrow<SimulationAround> + Clone,
+        C2: Borrow<SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R2, B2>> + Clone,
+        H2: Borrow<FnvHashMap<u16, LoopInfo>> + Clone,
+        I2: Borrow<FnvHashMap<u64, BlockBreakTarget>> + Clone,
+    {
+        let module = self.module_mut();
+        let mut fb = FunctionBuilder::new(&mut module.types, &[], &[]);
+        fb.name(name.as_ref().to_string());
+        let mut fb_builder = fb.func_body();
+
+        match &mut self {
+            SimulationCtxWithTokenWithRootToken::Normal { root_token, .. } => {
+                emitter.with_builder_with_fn(&mut fb_builder, |emitter, token| {
+                    f(&emitter, token, root_token);
+                });
+            }
+        };
+
+        let module = self.module_mut();
+        let func_id = fb.finish(vec![], &mut module.funcs);
+        func_id
+    }
+}
+
 impl SimulationAround {
     pub fn new(
         module: &mut Module,
@@ -1093,10 +1128,20 @@ impl SimulationAround {
         let memory_manager = MemoryManager::new(module, elf, buffer, heap_size, debug);
         let memory_id = memory_manager.id();
 
+        let set_global_name = |module: &mut Module, id: GlobalId, name: &str| {
+            module.globals.get_mut(id).name = Some(name.to_string());
+        };
+
+        let set_local_name = |module: &mut Module, local_id: LocalId, name: &str| {
+            module.locals.get_mut(local_id).name = Some(name.to_string());
+        };
+
         let reg: [GlobalId; 31] = std::array::from_fn(|_| {
-            module
+            let gid = module
                 .globals
-                .add_local(ValType::I64, true, InitExpr::Value(ir::Value::I64(0)))
+                .add_local(ValType::I64, true, InitExpr::Value(ir::Value::I64(0)));
+            set_global_name(module, gid, &format!("reg{}", gid.index()));
+            gid
         });
 
         let sp = module.globals.add_local(
@@ -1104,19 +1149,26 @@ impl SimulationAround {
             true,
             InitExpr::Value(ir::Value::I64(memory_manager.initial_stack_pointer() as i64)),
         );
+        set_global_name(module, sp, "sp");
 
         let abi_sp = module.globals.add_local(
             ValType::I64,
             true,
             InitExpr::Value(ir::Value::I64(memory_manager.abi_stack_base() as i64)),
         );
+        set_global_name(module, abi_sp, "abi_sp");
 
         let branch_id =
             module
                 .globals
                 .add_local(ValType::I64, true, InitExpr::Value(ir::Value::I64(0)));
+        set_global_name(module, branch_id, "branch_id");
 
-        let abi_locals: [LocalId; 2] = std::array::from_fn(|_| module.locals.add(ValType::I64));
+        let abi_locals: [LocalId; 2] = std::array::from_fn(|_| {
+            let local_id = module.locals.add(ValType::I64) ;
+            set_local_name(module, local_id, &format!("abi_local{}", local_id.index()));
+            local_id
+        });
 
         let mut memory_manager = memory_manager.with(abi_sp, abi_locals);
 
@@ -1124,11 +1176,13 @@ impl SimulationAround {
             module
                 .globals
                 .add_local(ValType::I64, true, InitExpr::Value(ir::Value::I64(0)));
+        set_global_name(module, zero_reg, "zero_reg");
 
         let tpidr_el0 =
             module
                 .globals
                 .add_local(ValType::I64, true, InitExpr::Value(ir::Value::I64(0)));
+        set_global_name(module, tpidr_el0, "tpidr_el0");
 
         let mut gen_flag = || {
             module
@@ -1137,18 +1191,34 @@ impl SimulationAround {
         };
 
         let (flag_n, flag_z, flag_c, flag_v) = (gen_flag(), gen_flag(), gen_flag(), gen_flag());
+        set_global_name(module, flag_n, "flag_n");
+        set_global_name(module, flag_z, "flag_z");
+        set_global_name(module, flag_c, "flag_c");
+        set_global_name(module, flag_v, "flag_v");
 
-        let mut gen_vreg = || {
+        let mut gen_vreg = |module: &mut Module| {
             module
                 .globals
                 .add_local(ValType::V128, true, InitExpr::Value(ir::Value::V128(0)))
         };
 
-        let vreg = core::array::from_fn(|_| gen_vreg());
+        let vreg = core::array::from_fn(|i| {
+            let id = gen_vreg(module);
+            set_global_name(module, id, &format!("vreg{i}"));
+            id
+        });
 
-        let scratch_i64 = std::array::from_fn(|_| module.locals.add(ValType::I64));
+        let scratch_i64 = std::array::from_fn(|i| {
+            let local_id = module.locals.add(ValType::I64);
+            set_local_name(module, local_id, &format!("use_in_utils{i}"));
+            local_id
+        });
 
-        let scratch_i64_inner = std::array::from_fn(|_| module.locals.add(ValType::I64));
+        let scratch_i64_inner = std::array::from_fn(|i| {
+            let local_id = module.locals.add(ValType::I64);
+            set_local_name(module, local_id, &format!("use_in_emit{i}"));
+            local_id
+        });
 
         let cpu = SimulatedCpu {
             reg,
