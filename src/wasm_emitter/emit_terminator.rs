@@ -6,10 +6,13 @@ use relooper::*;
 use walrus::ir::*;
 use yaxpeax_arm::armv8::a64::{Instruction, Opcode, Operand};
 
-use crate::{wasm_emitter::{
-    BlockBreakTarget, FunctionInfo, LoopInfo,
-    cpu_utils::{Root, SimulationAround, SimulationCtx},
-}, wrap_debug};
+use crate::{
+    wasm_emitter::{
+        BlockBreakTarget, FunctionInfo, LoopInfo,
+        cpu_utils::{Root, SimulationAround, SimulationCtx},
+    },
+    wrap_debug,
+};
 
 use super::WasmEmitter;
 

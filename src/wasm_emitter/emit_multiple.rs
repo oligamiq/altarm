@@ -178,21 +178,7 @@ impl<
 
                     if is_self_is_merged_into_multi {
                         if self.ctx().debug() {
-                            self.pass(token).block(None, |builder| {
-                                self.with_builder_with_fn(builder, |emitter, token| {
-                                    emitter
-                                        .pass(token)
-                                        .get_branch_id()
-                                        .contains_i64::<u64, _>(targets)
-                                        .if_else(
-                                            None,
-                                            |_| {},
-                                            |builder| {
-                                                builder.unreachable();
-                                            },
-                                        );
-                                });
-                            });
+                            self.pass(token).pass_root_token(root_token).check_branch_ids(self, targets);
                         }
                         self.pass(token)
                             .get_branch_id()
@@ -267,16 +253,23 @@ impl<
                         .reg_operand(&term.operands[0])
                         .save_scratch_i64(0);
                     if self.ctx().debug() {
-                        self.pass(token)
-                            .load_scratch_i64(0)
-                            .contains_i64::<u64, _>(targets)
-                            .if_else(
-                                None,
-                                |_| {},
-                                |builder| {
-                                    builder.unreachable();
-                                },
-                            );
+                        let addrs = targets
+                            .iter()
+                            .map(|id| format!("0x{id:x}"))
+                            .collect::<Vec<_>>()
+                            .join("_");
+                        self.pass(token).pass_root_token(root_token).wrap_fn(format!("check_BR_targets_{addrs}"), &[], self, |emitter, token, _| {
+                            emitter.pass(token)
+                                .load_scratch_i64(0)
+                                .contains_i64::<u64, _>(targets)
+                                .if_else(
+                                    None,
+                                    |_| {},
+                                    |builder| {
+                                        builder.unreachable();
+                                    },
+                                );
+                        });
                     }
 
                     let mut not_br_afters = Vec::with_capacity(handled.len());
@@ -334,21 +327,7 @@ impl<
 
                         if is_self_is_merged_into_multi {
                             if self.ctx().debug() {
-                                self.pass(token).block(None, |builder| {
-                                    self.with_builder_with_fn(builder, |emitter, token| {
-                                        emitter
-                                            .pass(token)
-                                            .get_branch_id()
-                                            .contains_i64([true_l, false_l])
-                                            .if_else(
-                                                None,
-                                                |_| {},
-                                                |builder| {
-                                                    builder.unreachable();
-                                                },
-                                            );
-                                    });
-                                });
+                                self.pass(token).pass_root_token(root_token).check_branch_ids(self, &[true_l, false_l]);
                             }
 
                             wrap_debug!(self, format!("Bcc.{:02x?}", cond), |emitter, token, root_token| -> I32 => {
@@ -471,16 +450,7 @@ impl<
         } else {
             if self.ctx().debug() {
                 let labels = multi.get_labels();
-                self.pass(token)
-                    .get_branch_id()
-                    .contains_i64(labels)
-                    .if_else(
-                        None,
-                        |_| {},
-                        |builder| {
-                            builder.unreachable();
-                        },
-                    );
+                self.pass(token).pass_root_token(root_token).check_branch_ids(self, &labels);
             }
 
             let mut not_br_afters = Vec::with_capacity(handled.len());
