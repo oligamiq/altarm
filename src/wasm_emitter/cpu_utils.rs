@@ -1118,7 +1118,7 @@ impl<
             format!("check_branch_ids_{addrs}"),
             &[],
             emitter,
-            |emitter, token, _| {
+            |emitter, token, root_token| {
                 emitter
                     .pass(token)
                     .get_branch_id()
@@ -1127,6 +1127,9 @@ impl<
                         None,
                         |_| {},
                         |builder| {
+                            emitter.with_builder_with_fn(builder, |emitter, token| {
+                                emitter.pass(token).pass_root_token(root_token).println("Invalid branch ID");
+                            });
                             builder.unreachable();
                         },
                     );
@@ -1301,6 +1304,99 @@ impl<
         let module = self.module_mut();
         let func_id = fb.finish(vec![], &mut module.funcs);
         (func_id, r)
+    }
+
+    pub fn println(&mut self, message: &str) -> &mut Self {
+        // wasmのデータセクションに文字列を追加
+        let data_id = self
+            .module_mut()
+            .data
+            .add(walrus::DataKind::Passive, message.as_bytes().to_vec());
+
+        // スタックを確保し、文字列をコピー
+        let message_len = message.len() as u32;
+        let total_size = 12u32; // iovec(8) + written_ptr(4)
+        let mem_id = self.mem_id();
+        let fd_write = self.wasi().fd_write;
+        let sp = self.cpu().sp();
+        let builder = self.builder_mut();
+
+        // 1. stackを確保
+        // SP -= total_size
+        builder.global_get(sp);
+        builder.i64_const(-(total_size as i64));
+        builder.binop(walrus::ir::BinaryOp::I64Add);
+        builder.global_set(sp);
+
+        // 2. メッセージ実体 (memory.init) [stack top]
+        builder.global_get(sp); // [SP: i64]
+        builder.unop(walrus::ir::UnaryOp::I32WrapI64); // SP as i32 (mem init destination)
+        builder.i32_const(0); // src offset in data segment
+        builder.i32_const(message_len as i32); // length
+        builder.memory_init(mem_id, data_id); // memory.init <mem_id> <data_id>
+
+        // 3. iovec構造体セット ([SP+0]=buf, [SP+4]=len)
+        // buf (SP)
+        builder.global_get(sp);
+        builder.unop(walrus::ir::UnaryOp::I32WrapI64);
+        builder.global_get(sp);
+        builder.unop(walrus::ir::UnaryOp::I32WrapI64);
+        builder.store(
+            mem_id,
+            walrus::ir::StoreKind::I32 { atomic: false },
+            walrus::ir::MemArg {
+                offset: 0,
+                align: 4,
+            },
+        );
+        // len (SP+4)
+        builder.global_get(sp);
+        builder.unop(walrus::ir::UnaryOp::I32WrapI64);
+        builder.i32_const(4);
+        builder.binop(walrus::ir::BinaryOp::I32Add);
+        builder.i32_const(message_len as i32);
+        builder.store(
+            mem_id,
+            walrus::ir::StoreKind::I32 { atomic: false },
+            walrus::ir::MemArg {
+                offset: 0,
+                align: 4,
+            },
+        );
+
+        // 4. written_ptr領域0埋め (SP+8)
+        builder.global_get(sp);
+        builder.unop(walrus::ir::UnaryOp::I32WrapI64);
+        builder.i32_const(8);
+        builder.binop(walrus::ir::BinaryOp::I32Add);
+        builder.i32_const(0);
+        builder.store(
+            mem_id,
+            walrus::ir::StoreKind::I32 { atomic: false },
+            walrus::ir::MemArg {
+                offset: 0,
+                align: 4,
+            },
+        );
+
+        // 5. fd_write呼び出し fd=1, iovec_ptr=sp, iovec_len=1, written_ptr=sp+8
+        builder.i32_const(1); // fd=1 for stdout
+        builder.global_get(sp);
+        builder.unop(walrus::ir::UnaryOp::I32WrapI64);
+        builder.i32_const(1);
+        builder.global_get(sp);
+        builder.unop(walrus::ir::UnaryOp::I32WrapI64);
+        builder.i32_const(8);
+        builder.binop(walrus::ir::BinaryOp::I32Add);
+        builder.call(fd_write);
+
+        // 6. stackを戻す (SP += total_size)
+        builder.global_get(sp);
+        builder.i64_const(total_size as i64);
+        builder.binop(walrus::ir::BinaryOp::I64Add);
+        builder.global_set(sp);
+
+        self
     }
 }
 
