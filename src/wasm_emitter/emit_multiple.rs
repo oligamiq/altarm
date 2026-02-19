@@ -351,7 +351,9 @@ impl<
                                 });
                             }
 
-                            self.emit_condition_code_eval(token, *cond);
+                            wrap_debug!(self, format!("Bcc.{:?}", cond), |emitter, token, root_token| -> I32 => {
+                                emitter.emit_condition_code_eval(token, *cond);
+                            });
 
                             self.pass(token)
                                 .get_branch_id()
@@ -360,7 +362,9 @@ impl<
 
                             self.pass(token).binop(walrus::ir::BinaryOp::I32Or);
                         } else {
-                            self.emit_condition_code_eval(token, *cond);
+                            wrap_debug!(self, format!("Bcc.{:?}", cond), |emitter, token, root_token| -> I32 => {
+                                emitter.emit_condition_code_eval(token, *cond);
+                            });
                         }
 
                         let root_token = &*std::cell::UnsafeCell::from_mut(root_token);
@@ -418,6 +422,10 @@ impl<
                             "emit_multiple: single handled block with is_self_is_merged_into_multi is not supported"
                         );
 
+                        wrap_debug!(self, format!("Bcc.{:?}", cond), |emitter, token, root_token| -> I32 => {
+                            emitter.emit_condition_code_eval(token, *cond);
+                        });
+
                         let root_token = &*std::cell::UnsafeCell::from_mut(root_token);
                         let branch =
                             |builder: &mut InstrSeqBuilder<'_>, shape: &ShapedBlock<u64>| {
@@ -435,8 +443,6 @@ impl<
                                     );
                                 });
                             };
-
-                        self.emit_condition_code_eval(token, *cond);
 
                         // Emit the true block.
                         self.pass(token).if_else(

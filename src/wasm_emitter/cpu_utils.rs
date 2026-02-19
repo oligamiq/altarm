@@ -1040,7 +1040,7 @@ impl<
         if self.debug() {
             // branch_idにユニークな関数を作る
             let mut fb = FunctionBuilder::new(&mut self.module_mut().types, &[], &[]);
-            fb.name(format!("set_branch_id_{branch_id}"));
+            fb.name(format!("set_branch_id_0x{branch_id:x}"));
             let mut builder = fb.func_body();
             builder.i64_const(branch_id as i64).global_set(id);
 
