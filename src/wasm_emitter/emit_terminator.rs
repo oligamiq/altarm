@@ -6,10 +6,10 @@ use relooper::*;
 use walrus::ir::*;
 use yaxpeax_arm::armv8::a64::{Instruction, Opcode, Operand};
 
-use crate::wasm_emitter::{
+use crate::{wasm_emitter::{
     BlockBreakTarget, FunctionInfo, LoopInfo,
     cpu_utils::{Root, SimulationAround, SimulationCtx},
-};
+}, wrap_debug};
 
 use super::WasmEmitter;
 
@@ -105,8 +105,10 @@ impl<
                         taken_addr,
                         fallthrough_addr,
                         non_break,
-                        |emitter, token, _| {
-                            emitter.emit_condition_code_eval(token, cond);
+                        |emitter, token, root_token| {
+                            wrap_debug!(emitter, format!("Bcc condition: {:02x?}", cond), |emitter, token, root_token| -> I32 => {
+                                emitter.emit_condition_code_eval(token, cond);
+                            });
                         },
                     );
                 } else {
@@ -140,12 +142,14 @@ impl<
                         taken_addr,
                         fallthrough_addr,
                         non_break,
-                        |emitter, token, _| {
-                            emitter
-                                .pass(token)
-                                .reg_with_zero(reg)
-                                .i64_const(0)
-                                .binop(walrus::ir::BinaryOp::I64Eq); // Result is i32 (1 if zero)
+                        |emitter, token, root_token| {
+                            wrap_debug!(emitter, format!("CBZ reg x{reg} == 0"), |emitter, token, root_token| -> I32 => {
+                                emitter
+                                    .pass(token)
+                                    .reg_with_zero(reg)
+                                    .i64_const(0)
+                                    .binop(walrus::ir::BinaryOp::I64Eq); // Result is i32 (1 if zero)
+                            })
                         },
                     );
                 } else {
@@ -175,12 +179,14 @@ impl<
                         taken_addr,
                         fallthrough_addr,
                         non_break,
-                        |emitter, token, _| {
-                            emitter
-                                .pass(token)
-                                .reg_with_zero(reg)
-                                .i64_const(0)
-                                .binop(walrus::ir::BinaryOp::I64Ne); // Result is i32 (1 if not zero)
+                        |emitter, token, root_token| {
+                            wrap_debug!(emitter, format!("CBNZ reg x{reg} != 0"), |emitter, token, root_token| -> I32 => {
+                                emitter
+                                    .pass(token)
+                                    .reg_with_zero(reg)
+                                    .i64_const(0)
+                                    .binop(walrus::ir::BinaryOp::I64Ne); // Result is i32 (1 if not zero)
+                            })
                         },
                     );
                 } else {
@@ -217,14 +223,16 @@ impl<
                         taken_addr,
                         fallthrough_addr,
                         non_break,
-                        |emitter, token, _| {
-                            emitter
-                                .pass(token)
-                                .reg_with_zero(reg)
-                                .i64_const(1 << bit)
-                                .binop(walrus::ir::BinaryOp::I64And)
-                                .i64_const(0)
-                                .binop(walrus::ir::BinaryOp::I64Eq); // 1 if bit is Zero
+                        |emitter, token, root_token| {
+                            wrap_debug!(emitter, format!("TBZ reg x{reg} bit {bit} == 0"), |emitter, token, root_token| -> I32 => {
+                                emitter
+                                    .pass(token)
+                                    .reg_with_zero(reg)
+                                    .i64_const(1 << bit)
+                                    .binop(walrus::ir::BinaryOp::I64And)
+                                    .i64_const(0)
+                                    .binop(walrus::ir::BinaryOp::I64Eq); // 1 if bit is Zero
+                            })
                         },
                     );
                 } else {
@@ -263,14 +271,16 @@ impl<
                         taken_addr,
                         fallthrough_addr,
                         non_break,
-                        |emitter, token, _| {
-                            emitter
-                                .pass(token)
-                                .reg_with_zero(reg)
-                                .i64_const(1 << bit)
-                                .binop(walrus::ir::BinaryOp::I64And)
-                                .i64_const(0)
-                                .binop(walrus::ir::BinaryOp::I64Ne); // 1 if bit is Not Zero
+                        |emitter, token, root_token| {
+                            wrap_debug!(emitter, format!("TBNZ reg x{reg} bit {bit} != 0"), |emitter, token, root_token| -> I32 => {
+                                emitter
+                                    .pass(token)
+                                    .reg_with_zero(reg)
+                                    .i64_const(1 << bit)
+                                    .binop(walrus::ir::BinaryOp::I64And)
+                                    .i64_const(0)
+                                    .binop(walrus::ir::BinaryOp::I64Ne); // 1 if bit is Not Zero
+                            })
                         },
                     );
                 } else {
@@ -378,11 +388,14 @@ impl<
                 if matches!(self.current_function, FunctionInfo::Root) {
                     println!("Emitting function return at 0x{:x}", pc);
 
-                    self.pass(token)
-                        .reg_with_zero(0)
-                        .unop(walrus::ir::UnaryOp::I32WrapI64)
-                        .call(self.ctx().wasi().proc_exit)
-                        .unreachable();
+                    wrap_debug!(self, "Function return", |emitter, token, root_token| => {
+                         emitter
+                             .pass(token)
+                             .reg_with_zero(0)
+                             .unop(walrus::ir::UnaryOp::I32WrapI64)
+                             .call(emitter.ctx().wasi().proc_exit)
+                             .unreachable();
+                    });
                 } else {
                     unimplemented!("Internal function returns not yet supported");
                 }

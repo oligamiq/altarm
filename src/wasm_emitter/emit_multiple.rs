@@ -351,7 +351,7 @@ impl<
                                 });
                             }
 
-                            wrap_debug!(self, format!("Bcc.{:?}", cond), |emitter, token, root_token| -> I32 => {
+                            wrap_debug!(self, format!("Bcc.{:02x?}", cond), |emitter, token, root_token| -> I32 => {
                                 emitter.emit_condition_code_eval(token, *cond);
                             });
 
@@ -362,7 +362,7 @@ impl<
 
                             self.pass(token).binop(walrus::ir::BinaryOp::I32Or);
                         } else {
-                            wrap_debug!(self, format!("Bcc.{:?}", cond), |emitter, token, root_token| -> I32 => {
+                            wrap_debug!(self, format!("Bcc.{:02x?}", cond), |emitter, token, root_token| -> I32 => {
                                 emitter.emit_condition_code_eval(token, *cond);
                             });
                         }
@@ -422,7 +422,7 @@ impl<
                             "emit_multiple: single handled block with is_self_is_merged_into_multi is not supported"
                         );
 
-                        wrap_debug!(self, format!("Bcc.{:?}", cond), |emitter, token, root_token| -> I32 => {
+                        wrap_debug!(self, format!("Bcc.{:02x?}", cond), |emitter, token, root_token| -> I32 => {
                             emitter.emit_condition_code_eval(token, *cond);
                         });
 
