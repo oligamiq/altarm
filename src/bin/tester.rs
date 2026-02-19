@@ -6,6 +6,9 @@ use std::process::Command;
 struct Args {
     /// Zig file (or glob pattern)
     zig: String,
+    /// Enable debug with block-level details
+    #[arg(short, long)]
+    block_debug: bool,
 }
 
 fn windows_path_to_wsl(win_path: &str) -> String {
@@ -106,12 +109,13 @@ fn main() -> anyhow::Result<()> {
     }
 
     // to wasm
-    let output = Command::new("cargo")
-        .arg("run")
-        .arg("--")
-        .arg(file_name)
-        .arg("-d")
-        .output()?;
+    let mut cmd = Command::new("cargo");
+    cmd.arg("run").arg("--").arg(file_name);
+    if args.block_debug {
+        cmd.arg("--block-debug");
+    }
+    cmd.arg("-d");
+    let output = cmd.output()?;
 
     println!("Wasm Output:\n{}", String::from_utf8_lossy(&output.stdout));
     if !output.status.success() {
