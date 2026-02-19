@@ -12,7 +12,7 @@ use crate::{
         BlockBreakTarget, LoopInfo,
         cpu_utils::{Root, SimulationAround, SimulationCtx},
         get_label::GetLabel as _,
-    },
+    }, wrap_debug,
 };
 
 use super::WasmEmitter;
@@ -144,29 +144,35 @@ impl<
                     }
 
                     if &term.opcode == &Opcode::CBZ {
-                        // CBZ: if reg == 0, branch to target.
-                        self.pass(token)
-                            .reg_operand(&term.operands[0])
-                            .i64_const(0)
-                            .binop(walrus::ir::BinaryOp::I64Eq);
+                        wrap_debug!(self, "CBZ", |emitter, token, root_token| -> I32 => {
+                            // CBZ: if reg == 0, branch to target.
+                            emitter.pass(token)
+                                .reg_operand(&term.operands[0])
+                                .i64_const(0)
+                                .binop(walrus::ir::BinaryOp::I64Eq);
+                        });
                     } else if &term.opcode == &Opcode::CBNZ {
-                        // CBNZ: if reg != 0, branch to target.
-                        self.pass(token)
-                            .reg_operand(&term.operands[0])
-                            .i64_const(0)
-                            .binop(walrus::ir::BinaryOp::I64Ne); // reg != 0
+                        wrap_debug!(self, "CBNZ", |emitter, token, root_token|-> I32 => {
+                            // CBNZ: if reg != 0, branch to target.
+                            emitter.pass(token)
+                                .reg_operand(&term.operands[0])
+                                .i64_const(0)
+                                .binop(walrus::ir::BinaryOp::I64Ne); // reg != 0
+                        });
                     } else if &term.opcode == &Opcode::TBZ {
-                        // TBZ: if bit in reg is ZERO, branch to target.
-                        self.pass(token).reg_operand(&term.operands[0]);
-                        let bit_idx = match &term.operands[1] {
-                            yaxpeax_arm::armv8::a64::Operand::Imm16(v) => *v as u8,
-                            yaxpeax_arm::armv8::a64::Operand::Immediate(v) => *v as u8,
-                            _ => panic!(
-                                "TBZ second operand is not Immediate/Imm16: {:?}",
-                                term.operands[1]
-                            ),
-                        };
-                        self.pass(token).test_bit_is_zero_i64(bit_idx);
+                        wrap_debug!(self, "TBZ", |emitter, token, root_token| -> I32 => {
+                            // TBZ: if bit in reg is ZERO, branch to target.
+                            emitter.pass(token).reg_operand(&term.operands[0]);
+                            let bit_idx = match &term.operands[1] {
+                                yaxpeax_arm::armv8::a64::Operand::Imm16(v) => *v as u8,
+                                yaxpeax_arm::armv8::a64::Operand::Immediate(v) => *v as u8,
+                                _ => panic!(
+                                    "TBZ second operand is not Immediate/Imm16: {:?}",
+                                    term.operands[1]
+                                ),
+                            };
+                            emitter.pass(token).test_bit_is_zero_i64(bit_idx);
+                        });
                     }
 
                     if is_self_is_merged_into_multi {

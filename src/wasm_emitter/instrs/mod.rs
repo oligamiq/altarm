@@ -5,11 +5,11 @@ use ghost_cell::GhostToken;
 use walrus::FunctionBuilder;
 use yaxpeax_arm::armv8::a64::Opcode;
 
-use crate::wasm_emitter::{
+use crate::{wasm_emitter::{
     BlockBreakTarget, LoopInfo,
     cpu_utils::{Root, SimulationAround, SimulationCtx},
     opcode_utils::OpcodeContext,
-};
+}, wrap_debug};
 
 use super::WasmEmitter;
 
@@ -65,18 +65,9 @@ impl<
         // println!("DEBUG: Opcode: {:?}", inst.opcode); // ENABLE DEBUG PRINT
         let op = OpcodeContext::from(inst.opcode);
         // create a function which instruction in and call that if in debug mode
-        let ctx = self.ctx();
-        if ctx.debug() {
-            let func_name = format!("emit_{:?}", inst.opcode);
-            println!("Emitting instruction via function {func_name}");
-            let func_id = ctx.pass(token).pass_root_token(root_token).wrap_void_fn(func_name, self, |emitter, token, _| {
-                op.emit_instruction(emitter.ctx(), token, inst, pc);
-            });
-
-            ctx.pass(token).call(func_id);
-        } else {
-            op.emit_instruction(ctx, token, inst, pc);
-        }
+        wrap_debug!(self, format!("emit_{:?}", inst.opcode), |emitter, token, root_token| => {
+            op.emit_instruction(emitter.ctx(), token, inst, pc);
+        });
     }
 }
 

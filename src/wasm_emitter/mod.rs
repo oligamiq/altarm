@@ -145,6 +145,10 @@ impl<
     I: Borrow<FnvHashMap<u64, BlockBreakTarget>> + Clone,
 > WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, H, I>
 {
+    pub fn debug(&self) -> bool {
+        self.ctx().debug()
+    }
+
     pub fn with_loop_map<U: Borrow<FnvHashMap<u16, LoopInfo>> + Clone>(
         &self,
         loop_map: U,

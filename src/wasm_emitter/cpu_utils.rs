@@ -247,6 +247,14 @@ impl<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, R: Root, B: Borrow<Simulati
         }
     }
 
+    pub fn token_mut<'s>(
+        &'s mut self,
+    ) -> &'s mut &'token mut GhostToken<'brand> {
+        match self {
+            SimulationCtxWithToken::Normal { token, .. } => token,
+        }
+    }
+
     pub fn pass_root_token<'d, 'root_token>(
         &'d mut self,
         root_token: &'root_token mut GhostToken<'root_brand>,
@@ -281,6 +289,10 @@ impl<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, R: Root, B: Borrow<Simulati
 
     pub fn wasi(&self) -> &WasiImports {
         self.inner().wasi_imports()
+    }
+
+    pub fn debug(&self) -> bool {
+        self.inner().debug()
     }
 
     pub fn mem_id(&self) -> MemoryId {
@@ -1083,7 +1095,27 @@ impl<
 impl<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, 'd, 'root_token, R: Root, B: Borrow<SimulationAround> + Clone>
     SimulationCtxWithTokenWithRootToken<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, 'd, 'root_token, R, B>
 {
-    pub fn wrap_void_fn<'cfg, F, R2, B2, C2, H2, I2>(mut self, name: impl AsRef<str>, emitter: &WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R2, B2, C2, H2, I2>, f: F) -> FunctionId
+    pub fn debug(&self) -> bool {
+        self.deref().debug()
+    }
+
+    pub fn root_token_mut<'s>(&'s mut self) -> &'s mut &'root_token mut GhostToken<'root_brand> {
+        match self {
+            SimulationCtxWithTokenWithRootToken::Normal { root_token, .. } => {
+                root_token
+            }
+        }
+    }
+
+    pub fn token_mut<'s>(&'s mut self) -> &'s mut GhostToken<'brand> {
+        match self {
+            SimulationCtxWithTokenWithRootToken::Normal { ctx_with_token, .. } => {
+                ctx_with_token.token_mut()
+            }
+        }
+    }
+
+    pub fn wrap_fn<'cfg, F, R2, B2, C2, H2, I2>(mut self, name: impl AsRef<str>, return_type: &[ValType], emitter: &WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R2, B2, C2, H2, I2>, f: F) -> FunctionId
     where
         for<'e, 'f, 'a2, 'b2, 'brand2> F: FnOnce(
             &WasmEmitter<'a2, 'b2, 'brand2, 'root_brand, 'root, 'cfg, R2, B2, &SimulationCtx<'a2, 'b2, 'brand2, 'root_brand, 'root, R2, B2>, H2, I2>,
@@ -1097,22 +1129,53 @@ impl<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, 'd, 'root_token, R: Root, B
         I2: Borrow<FnvHashMap<u64, BlockBreakTarget>> + Clone,
     {
         let module = self.module_mut();
-        let mut fb = FunctionBuilder::new(&mut module.types, &[], &[]);
+        let mut fb = FunctionBuilder::new(&mut module.types, &[], return_type);
         fb.name(name.as_ref().to_string());
         let mut fb_builder = fb.func_body();
 
-        match &mut self {
-            SimulationCtxWithTokenWithRootToken::Normal { root_token, .. } => {
-                emitter.with_builder_with_fn(&mut fb_builder, |emitter, token| {
-                    f(&emitter, token, root_token);
-                });
-            }
-        };
+        let root_token = self.root_token_mut();
+
+        emitter.with_builder_with_fn(&mut fb_builder, |emitter, token| {
+            f(&emitter, token, root_token);
+        });
 
         let module = self.module_mut();
         let func_id = fb.finish(vec![], &mut module.funcs);
         func_id
     }
+}
+
+#[macro_export]
+/// デバッグがONのとき、中身を関数にラップして見やすくする
+macro_rules! wrap_debug {
+    ($emitter:expr, $name:expr, | $emitter_in:ident, $token:ident, $root_token:ident | -> [$($return_type:expr),* $(,)?] => $body:block) => {
+        $crate::wrap_debug!(@inner, $emitter, $name, |$emitter_in, $token, $root_token| -> [$($return_type),*] => $body)
+    };
+
+    ($emitter:expr, $name:expr, | $emitter_in:ident, $token:ident, $root_token:ident | -> $return_type:expr => $body:block) => {
+        $crate::wrap_debug!(@inner, $emitter, $name, |$emitter_in, $token, $root_token| -> [$return_type] => $body)
+    };
+
+    ($emitter:expr, $name:expr, | $emitter_in:ident, $token:ident, $root_token:ident | => $body:block) => {
+        $crate::wrap_debug!(@inner, $emitter, $name, |$emitter_in, $token, $root_token| -> [] => $body)
+    };
+
+    (@inner, $emitter:expr, $name:expr, | $emitter_in:ident, $token:ident, $root_token:ident | -> $return_type:expr => $body:block) => {
+        if $emitter.debug() {
+            #[allow(unused_imports)]
+            use walrus::ValType::*;
+            #[allow(unused_variables)]
+            let fid = $emitter.pass($token).pass_root_token($root_token).wrap_fn($name, &$return_type, $emitter, |$emitter_in, $token, $root_token| {
+                $body
+            });
+            $emitter.pass($token).call(fid);
+        } else {
+            #[allow(unused_mut)]
+            let mut $emitter_in = $emitter;
+            $body
+        }
+    };
+
 }
 
 impl SimulationAround {
