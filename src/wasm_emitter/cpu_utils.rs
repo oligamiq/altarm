@@ -1128,7 +1128,16 @@ impl<
                         |_| {},
                         |builder| {
                             emitter.with_builder_with_fn(builder, |emitter, token| {
-                                emitter.pass(token).pass_root_token(root_token).println("Invalid branch ID");
+                                emitter
+                                    .pass(token)
+                                    .pass_root_token(root_token)
+                                    .println(&format!(
+                                        "Reached unauthorized branch. ID allowed: {}", valid_ids
+                                            .iter()
+                                            .map(|id| format!("0x{id:x}"))
+                                            .collect::<Vec<_>>()
+                                            .join(", ")
+                                    ));
                             });
                             builder.unreachable();
                         },
@@ -1308,38 +1317,42 @@ impl<
 
     pub fn println(&mut self, message: &str) -> &mut Self {
         // wasmのデータセクションに文字列を追加
-        let data_id = self
-            .module_mut()
-            .data
-            .add(walrus::DataKind::Passive, message.as_bytes().to_vec());
+        let mut bytes = message.as_bytes().to_vec();
+        bytes.push(b'\0');
+
+        let data_id = self.module_mut().data.add(walrus::DataKind::Passive, bytes);
 
         // スタックを確保し、文字列をコピー
-        let message_len = message.len() as u32;
-        let total_size = 12u32; // iovec(8) + written_ptr(4)
+        let message_len = message.len() as u32 + 1;
+        // 4バイト境界アライン: 必ず4の倍数に切り上げ
+        let total_size = ((12u32 + message_len + 3) / 4) * 4; // iovec(8) + written_ptr(4) + message (padded)
         let mem_id = self.mem_id();
         let fd_write = self.wasi().fd_write;
         let sp = self.cpu().sp();
         let builder = self.builder_mut();
 
-        // 1. stackを確保
-        // SP -= total_size
+        // 1. stackを確保: SP -= total_size
         builder.global_get(sp);
         builder.i64_const(-(total_size as i64));
         builder.binop(walrus::ir::BinaryOp::I64Add);
         builder.global_set(sp);
 
-        // 2. メッセージ実体 (memory.init) [stack top]
+        // 2. メッセージ本体を [SP+12] へmemory.init
         builder.global_get(sp); // [SP: i64]
-        builder.unop(walrus::ir::UnaryOp::I32WrapI64); // SP as i32 (mem init destination)
+        builder.i64_const(12); // +12
+        builder.binop(walrus::ir::BinaryOp::I64Add);
+        builder.unop(walrus::ir::UnaryOp::I32WrapI64); // dest addr (as i32)
         builder.i32_const(0); // src offset in data segment
         builder.i32_const(message_len as i32); // length
-        builder.memory_init(mem_id, data_id); // memory.init <mem_id> <data_id>
+        builder.memory_init(mem_id, data_id);
 
-        // 3. iovec構造体セット ([SP+0]=buf, [SP+4]=len)
-        // buf (SP)
+        // 3. iovec構造体セット
+        // buf_ptr (SP+0) = [SP+12] (message先頭アドレス)
         builder.global_get(sp);
         builder.unop(walrus::ir::UnaryOp::I32WrapI64);
         builder.global_get(sp);
+        builder.i64_const(12);
+        builder.binop(walrus::ir::BinaryOp::I64Add);
         builder.unop(walrus::ir::UnaryOp::I32WrapI64);
         builder.store(
             mem_id,
@@ -1349,11 +1362,11 @@ impl<
                 align: 4,
             },
         );
-        // len (SP+4)
+        // buf_len (SP+4) = message_len
         builder.global_get(sp);
+        builder.i64_const(4);
+        builder.binop(walrus::ir::BinaryOp::I64Add);
         builder.unop(walrus::ir::UnaryOp::I32WrapI64);
-        builder.i32_const(4);
-        builder.binop(walrus::ir::BinaryOp::I32Add);
         builder.i32_const(message_len as i32);
         builder.store(
             mem_id,
@@ -1363,12 +1376,11 @@ impl<
                 align: 4,
             },
         );
-
-        // 4. written_ptr領域0埋め (SP+8)
+        // written_ptr (SP+8) = 0
         builder.global_get(sp);
+        builder.i64_const(8);
+        builder.binop(walrus::ir::BinaryOp::I64Add);
         builder.unop(walrus::ir::UnaryOp::I32WrapI64);
-        builder.i32_const(8);
-        builder.binop(walrus::ir::BinaryOp::I32Add);
         builder.i32_const(0);
         builder.store(
             mem_id,
@@ -1379,18 +1391,19 @@ impl<
             },
         );
 
-        // 5. fd_write呼び出し fd=1, iovec_ptr=sp, iovec_len=1, written_ptr=sp+8
+        // 4. fd_write呼び出し fd=1, iovec_ptr=sp, iovec_len=1, written_ptr=sp+8
         builder.i32_const(1); // fd=1 for stdout
         builder.global_get(sp);
-        builder.unop(walrus::ir::UnaryOp::I32WrapI64);
-        builder.i32_const(1);
+        builder.unop(walrus::ir::UnaryOp::I32WrapI64); // iovec ptr
+        builder.i32_const(1); // iovec len
         builder.global_get(sp);
-        builder.unop(walrus::ir::UnaryOp::I32WrapI64);
-        builder.i32_const(8);
-        builder.binop(walrus::ir::BinaryOp::I32Add);
+        builder.i64_const(8);
+        builder.binop(walrus::ir::BinaryOp::I64Add);
+        builder.unop(walrus::ir::UnaryOp::I32WrapI64); // written ptr
         builder.call(fd_write);
+        builder.drop();
 
-        // 6. stackを戻す (SP += total_size)
+        // 5. stackを戻す (SP += total_size)
         builder.global_get(sp);
         builder.i64_const(total_size as i64);
         builder.binop(walrus::ir::BinaryOp::I64Add);
