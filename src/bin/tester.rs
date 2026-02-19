@@ -1,4 +1,12 @@
+use clap::Parser;
 use std::process::Command;
+
+#[derive(Parser, Debug)]
+#[command(author, version, about = "Verification tool: compare native AArch64 vs WASM output", long_about = None)]
+struct Args {
+    /// Zig file (or glob pattern)
+    zig: String,
+}
 
 fn windows_path_to_wsl(win_path: &str) -> String {
     win_path.replace('\\', "/")
@@ -28,12 +36,8 @@ fn get_zig_exit_code_via_wsl(zig_file_path: &str) -> Result<String, String> {
 }
 
 fn main() -> anyhow::Result<()> {
-    let args: Vec<String> = std::env::args().collect();
-    if args.len() < 1 {
-        anyhow::bail!("Expected at least one argument");
-    }
-
-    let zig = &args[1];
+    let args = Args::parse();
+    let zig = &args.zig;
 
     // search for file with glob
     let files: Vec<_> = glob::glob(zig)?.collect();
