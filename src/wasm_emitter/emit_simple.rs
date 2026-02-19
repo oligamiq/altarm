@@ -6,14 +6,12 @@ use relooper::*;
 use walrus::ir::*;
 use yaxpeax_arm::armv8::a64::Opcode;
 
-use crate::{
-    wasm_emitter::{
-        BlockBreakTarget, LoopInfo,
-        collect_branches::{CollectBranches, CollectMyBranches},
-        cpu_utils::{Root, SimulationAround, SimulationCtx},
-        get_label::GetLabel as _,
-        shaped_block_display::ShapedBlockDisplay as _,
-    },
+use crate::wasm_emitter::{
+    BlockBreakTarget, LoopInfo,
+    collect_branches::{CollectBranches, CollectMyBranches},
+    cpu_utils::{Root, SimulationAround, SimulationCtx},
+    get_label::GetLabel as _,
+    shaped_block_display::ShapedBlockDisplay as _,
 };
 
 use super::WasmEmitter;

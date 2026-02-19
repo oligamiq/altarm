@@ -1,12 +1,10 @@
 use std::{borrow::Borrow, collections::HashMap};
 
-use crate::{
-    wasm_emitter::{
-        BlockBreakTarget, LoopInfo,
-        collect_branches::{CollectBranches, CollectMyBranches as _},
-        cpu_utils::Root,
-        get_label::GetLabel,
-    },
+use crate::wasm_emitter::{
+    BlockBreakTarget, LoopInfo,
+    collect_branches::{CollectBranches, CollectMyBranches as _},
+    cpu_utils::Root,
+    get_label::GetLabel,
 };
 use fnv::FnvHashMap;
 use ghost_cell::GhostToken;

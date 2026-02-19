@@ -12,7 +12,8 @@ use crate::{
         BlockBreakTarget, LoopInfo,
         cpu_utils::{Root, SimulationAround, SimulationCtx},
         get_label::GetLabel as _,
-    }, wrap_debug,
+    },
+    wrap_debug,
 };
 
 use super::WasmEmitter;
@@ -219,9 +220,13 @@ impl<
                     };
 
                     let set_branch = |builder: &mut InstrSeqBuilder<'_>| {
+                        let root_token = unsafe { &mut *root_token.get() };
                         if true {
                             self.with_builder_with_fn(builder, |emitter, token| {
-                                emitter.pass(token).set_branch_id(targets[0]);
+                                emitter
+                                    .pass(token)
+                                    .pass_root_token(root_token)
+                                    .set_branch_id(targets[0]);
                             });
                         }
                     };
@@ -283,21 +288,18 @@ impl<
                             .if_else(
                                 None,
                                 |seq_builder| {
-                                    self.with_builder_with_fn(
-                                        seq_builder,
-                                        |emitter, token| {
-                                            emitter.emit_recursive(
-                                                token,
-                                                root_token,
-                                                &handled_block.inner,
-                                                None,
-                                                None,
-                                                next_labels,
-                                                false,
-                                                !handled_block.break_after,
-                                            );
-                                        }
-                                    );
+                                    self.with_builder_with_fn(seq_builder, |emitter, token| {
+                                        emitter.emit_recursive(
+                                            token,
+                                            root_token,
+                                            &handled_block.inner,
+                                            None,
+                                            None,
+                                            next_labels,
+                                            false,
+                                            !handled_block.break_after,
+                                        );
+                                    });
                                 },
                                 |_| {},
                             );
@@ -334,19 +336,18 @@ impl<
                             if self.ctx().debug() {
                                 self.pass(token).block(None, |builder| {
                                     self.with_builder_with_fn(builder, |emitter, token| {
-                                            emitter
-                                                .pass(token)
-                                                .get_branch_id()
-                                                .contains_i64([true_l, false_l])
-                                                .if_else(
-                                                    None,
-                                                    |_| {},
-                                                    |builder| {
-                                                        builder.unreachable();
-                                                    },
-                                                );
-                                        }
-                                    );
+                                        emitter
+                                            .pass(token)
+                                            .get_branch_id()
+                                            .contains_i64([true_l, false_l])
+                                            .if_else(
+                                                None,
+                                                |_| {},
+                                                |builder| {
+                                                    builder.unreachable();
+                                                },
+                                            );
+                                    });
                                 });
                             }
 

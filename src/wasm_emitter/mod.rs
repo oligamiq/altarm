@@ -489,13 +489,19 @@ impl<
                     println!("Emitting LoopContinue to loop ID: {id}");
                     match walrus_block_id {
                         LoopInfo::Continue(loop_id) => {
-                            self.pass(token).set_branch_id(addr).br(*loop_id);
+                            self.pass(token)
+                                .pass_root_token(root_token)
+                                .set_branch_id(addr)
+                                .br(*loop_id);
                         }
                         LoopInfo::ContinueAndBreak {
                             continue_id,
                             break_id: _,
                         } => {
-                            self.pass(token).set_branch_id(addr).br(*continue_id);
+                            self.pass(token)
+                                .pass_root_token(root_token)
+                                .set_branch_id(addr)
+                                .br(*continue_id);
                         }
                         LoopInfo::Break(_) => {
                             panic!(
@@ -524,7 +530,10 @@ impl<
                     println!("Emitting MergedBranch to block ID: {:?}", block_id);
                     match block_id {
                         BlockBreakTarget::BlockBreak(id) => {
-                            self.pass(token).set_branch_id(addr).br(*id);
+                            self.pass(token)
+                                .pass_root_token(root_token)
+                                .set_branch_id(addr)
+                                .br(*id);
                         }
                         BlockBreakTarget::MergedBreak(id) => {
                             panic!(
@@ -537,7 +546,9 @@ impl<
             }
             BranchMode::MergedBranchIntoMulti => {
                 if non_break {
-                    self.pass(token).set_branch_id(addr);
+                    self.pass(token)
+                        .pass_root_token(root_token)
+                        .set_branch_id(addr);
                 } else {
                     let block_id = self
                         .block_map()
@@ -553,7 +564,10 @@ impl<
                             );
                         }
                         BlockBreakTarget::MergedBreak(id) => {
-                            self.pass(token).set_branch_id(addr).br(*id);
+                            self.pass(token)
+                                .pass_root_token(root_token)
+                                .set_branch_id(addr)
+                                .br(*id);
                         }
                     }
                 }
@@ -563,13 +577,19 @@ impl<
                     println!("Emitting LoopContinueIntoMulti to loop ID: {loop_id}");
                     match walrus_loop_info {
                         LoopInfo::Continue(loop_instr_id) => {
-                            self.pass(token).set_branch_id(addr).br(*loop_instr_id);
+                            self.pass(token)
+                                .pass_root_token(root_token)
+                                .set_branch_id(addr)
+                                .br(*loop_instr_id);
                         }
                         LoopInfo::ContinueAndBreak {
                             continue_id,
                             break_id: _,
                         } => {
-                            self.pass(token).set_branch_id(addr).br(*continue_id);
+                            self.pass(token)
+                                .pass_root_token(root_token)
+                                .set_branch_id(addr)
+                                .br(*continue_id);
                         }
                         LoopInfo::Break(_) => {
                             panic!(

@@ -81,7 +81,9 @@ impl<
                         }
 
                         if is_merged_into_multi {
-                            self.pass(token).set_branch_id(target_addr);
+                            self.pass(token)
+                                .pass_root_token(root_token)
+                                .set_branch_id(target_addr);
                         }
                     }
                 }
@@ -311,7 +313,9 @@ impl<
                         }
 
                         if is_merged_into_multi {
-                            self.pass(token).set_branch_id(target_addr);
+                            self.pass(token)
+                                .pass_root_token(root_token)
+                                .set_branch_id(target_addr);
                         }
                     }
                 } else {

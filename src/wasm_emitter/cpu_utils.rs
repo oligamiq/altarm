@@ -15,7 +15,9 @@ use yaxpeax_arm::armv8::a64::{Operand, ShiftStyle};
 use crate::{
     memory::{MemoryManager, MemoryManagerWithSP},
     wasm_emitter::{
-        BlockBreakTarget, LoopInfo, WasmEmitter, opcode_utils::{Calculator as _, ImmOperand, RegOperand}, wasi_imports::WasiImports
+        BlockBreakTarget, LoopInfo, WasmEmitter,
+        opcode_utils::{Calculator as _, ImmOperand, RegOperand},
+        wasi_imports::WasiImports,
     },
 };
 
@@ -73,6 +75,12 @@ pub struct SimulationAround {
     /// Wasi import function IDs
     #[getset(get = "pub")]
     wasi_imports: WasiImports,
+    /// Twice function id
+    #[getset(get_copy = "pub")]
+    twice_func_id: FunctionId,
+    /// Get branch ID for a given block ID, used for managing control flow in the emitted Wasm
+    #[getset(get_copy = "pub")]
+    get_branch_id_func: Option<FunctionId>,
     /// Debug mode flag
     #[getset(get_copy = "pub")]
     debug: bool,
@@ -247,9 +255,7 @@ impl<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, R: Root, B: Borrow<Simulati
         }
     }
 
-    pub fn token_mut<'s>(
-        &'s mut self,
-    ) -> &'s mut &'token mut GhostToken<'brand> {
+    pub fn token_mut<'s>(&'s mut self) -> &'s mut &'token mut GhostToken<'brand> {
         match self {
             SimulationCtxWithToken::Normal { token, .. } => token,
         }
@@ -625,8 +631,8 @@ impl<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, R: Root, B: Borrow<Simulati
     }
 
     pub fn twice(&mut self) -> &mut Self {
-        let id = self.inner().scratch_i64_inner()[0];
-        self.builder_mut().local_tee(id).local_get(id);
+        let func_id = self.inner().twice_func_id();
+        self.builder_mut().call(func_id);
         self
     }
 
@@ -917,6 +923,9 @@ impl<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, R: Root, B: Borrow<Simulati
         self
     }
 
+    #[deprecated(
+        note = "Use set_branch_id in SimulationCtxWithTokenWithRootToken instead for better debug support"
+    )]
     pub fn set_branch_id(&mut self, branch_id: u64) -> &mut Self {
         let id = self.inner().branch_id();
         self.builder_mut()
@@ -926,8 +935,13 @@ impl<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, R: Root, B: Borrow<Simulati
     }
 
     pub fn get_branch_id(&mut self) -> &mut Self {
-        let id = self.inner().branch_id();
-        self.builder_mut().global_get(id);
+        if self.debug() {
+            let id = self.inner().get_branch_id_func().unwrap();
+            self.builder_mut().call(id);
+        } else {
+            let id = self.inner().branch_id();
+            self.builder_mut().global_get(id);
+        }
         self
     }
 
@@ -1020,6 +1034,25 @@ impl<
     pub fn module_mut<'r#ref>(&'r#ref mut self) -> &'r#ref mut Module {
         self.root().module_mut()
     }
+
+    pub fn set_branch_id(&mut self, branch_id: u64) -> &mut Self {
+        let id = self.inner().branch_id();
+        if self.debug() {
+            // branch_idにユニークな関数を作る
+            let mut fb = FunctionBuilder::new(&mut self.module_mut().types, &[], &[]);
+            fb.name(format!("set_branch_id_{branch_id}"));
+            let mut builder = fb.func_body();
+            builder.i64_const(branch_id as i64).global_set(id);
+
+            let func_id = fb.finish(vec![], &mut self.module_mut().funcs);
+            self.builder_mut().call(func_id);
+        } else {
+            self.builder_mut()
+                .i64_const(branch_id as i64)
+                .global_set(id);
+        }
+        self
+    }
 }
 
 impl<
@@ -1092,8 +1125,32 @@ impl<
     }
 }
 
-impl<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, 'd, 'root_token, R: Root, B: Borrow<SimulationAround> + Clone>
-    SimulationCtxWithTokenWithRootToken<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, 'd, 'root_token, R, B>
+impl<
+    'a,
+    'b,
+    'brand,
+    'root_brand,
+    'root,
+    'c,
+    'token,
+    'd,
+    'root_token,
+    R: Root,
+    B: Borrow<SimulationAround> + Clone,
+>
+    SimulationCtxWithTokenWithRootToken<
+        'a,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        'c,
+        'token,
+        'd,
+        'root_token,
+        R,
+        B,
+    >
 {
     pub fn debug(&self) -> bool {
         self.deref().debug()
@@ -1101,9 +1158,7 @@ impl<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, 'd, 'root_token, R: Root, B
 
     pub fn root_token_mut<'s>(&'s mut self) -> &'s mut &'root_token mut GhostToken<'root_brand> {
         match self {
-            SimulationCtxWithTokenWithRootToken::Normal { root_token, .. } => {
-                root_token
-            }
+            SimulationCtxWithTokenWithRootToken::Normal { root_token, .. } => root_token,
         }
     }
 
@@ -1115,10 +1170,28 @@ impl<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, 'd, 'root_token, R: Root, B
         }
     }
 
-    pub fn wrap_fn<'cfg, F, R2, B2, C2, H2, I2>(mut self, name: impl AsRef<str>, return_type: &[ValType], emitter: &WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R2, B2, C2, H2, I2>, f: F) -> FunctionId
+    pub fn wrap_fn<'cfg, F, R2, B2, C2, H2, I2>(
+        mut self,
+        name: impl AsRef<str>,
+        return_type: &[ValType],
+        emitter: &WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R2, B2, C2, H2, I2>,
+        f: F,
+    ) -> FunctionId
     where
         for<'e, 'f, 'a2, 'b2, 'brand2> F: FnOnce(
-            &WasmEmitter<'a2, 'b2, 'brand2, 'root_brand, 'root, 'cfg, R2, B2, &SimulationCtx<'a2, 'b2, 'brand2, 'root_brand, 'root, R2, B2>, H2, I2>,
+            &WasmEmitter<
+                'a2,
+                'b2,
+                'brand2,
+                'root_brand,
+                'root,
+                'cfg,
+                R2,
+                B2,
+                &SimulationCtx<'a2, 'b2, 'brand2, 'root_brand, 'root, R2, B2>,
+                H2,
+                I2,
+            >,
             &'e mut GhostToken<'brand2>,
             &'f mut GhostToken<'root_brand>,
         ),
@@ -1200,9 +1273,10 @@ impl SimulationAround {
         };
 
         let reg: [GlobalId; 31] = std::array::from_fn(|_| {
-            let gid = module
-                .globals
-                .add_local(ValType::I64, true, InitExpr::Value(ir::Value::I64(0)));
+            let gid =
+                module
+                    .globals
+                    .add_local(ValType::I64, true, InitExpr::Value(ir::Value::I64(0)));
             set_global_name(module, gid, &format!("reg{}", gid.index()));
             gid
         });
@@ -1228,7 +1302,7 @@ impl SimulationAround {
         set_global_name(module, branch_id, "branch_id");
 
         let abi_locals: [LocalId; 2] = std::array::from_fn(|_| {
-            let local_id = module.locals.add(ValType::I64) ;
+            let local_id = module.locals.add(ValType::I64);
             set_local_name(module, local_id, &format!("abi_local{}", local_id.index()));
             local_id
         });
@@ -1283,6 +1357,32 @@ impl SimulationAround {
             local_id
         });
 
+        let twice_func_id = {
+            let mut fb = FunctionBuilder::new(
+                &mut module.types,
+                &[ValType::I64],
+                &[ValType::I64, ValType::I64],
+            );
+            fb.name("twice".to_string());
+            let mut b = fb.func_body();
+            let local = module.locals.add(ValType::I64);
+            b.local_get(local);
+            b.local_get(local);
+            let func_id = fb.finish(vec![local], &mut module.funcs);
+            func_id
+        };
+
+        let get_branch_id_func = if debug {
+            let mut fb = FunctionBuilder::new(&mut module.types, &[], &[ValType::I64]);
+            fb.name("get_branch_id".to_string());
+            let mut b = fb.func_body();
+            b.global_get(branch_id);
+            let func_id = fb.finish(vec![], &mut module.funcs);
+            Some(func_id)
+        } else {
+            None
+        };
+
         let cpu = SimulatedCpu {
             reg,
             sp,
@@ -1308,6 +1408,8 @@ impl SimulationAround {
             scratch_i64,
             scratch_i64_inner,
             wasi_imports,
+            twice_func_id,
+            get_branch_id_func,
             debug,
         })
     }

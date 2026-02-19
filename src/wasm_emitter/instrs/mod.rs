@@ -5,11 +5,14 @@ use ghost_cell::GhostToken;
 use walrus::FunctionBuilder;
 use yaxpeax_arm::armv8::a64::Opcode;
 
-use crate::{wasm_emitter::{
-    BlockBreakTarget, LoopInfo,
-    cpu_utils::{Root, SimulationAround, SimulationCtx},
-    opcode_utils::OpcodeContext,
-}, wrap_debug};
+use crate::{
+    wasm_emitter::{
+        BlockBreakTarget, LoopInfo,
+        cpu_utils::{Root, SimulationAround, SimulationCtx},
+        opcode_utils::OpcodeContext,
+    },
+    wrap_debug,
+};
 
 use super::WasmEmitter;
 
