@@ -84,6 +84,9 @@ pub struct SimulationAround {
     /// Debug mode flag
     #[getset(get_copy = "pub")]
     debug: bool,
+    /// Block debug
+    #[getset(get_copy = "pub")]
+    block_debug: bool,
 }
 
 pub struct NormalRoot<M: BorrowMut<Module>> {
@@ -216,6 +219,10 @@ impl<'a, 'b, 'brand, 'root_brand, 'root, R: Root, B: Borrow<SimulationAround> + 
         self.inner().debug()
     }
 
+    pub fn block_debug(&self) -> bool {
+        self.inner().block_debug()
+    }
+
     pub fn wasi(&self) -> &WasiImports {
         self.inner().wasi_imports()
     }
@@ -299,6 +306,10 @@ impl<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, R: Root, B: Borrow<Simulati
 
     pub fn debug(&self) -> bool {
         self.inner().debug()
+    }
+
+    pub fn block_debug(&self) -> bool {
+        self.inner().block_debug()
     }
 
     pub fn mem_id(&self) -> MemoryId {
@@ -1156,6 +1167,10 @@ impl<
         self.deref().debug()
     }
 
+    pub fn block_debug(&self) -> bool {
+        self.deref().block_debug()
+    }
+
     pub fn root_token_mut<'s>(&'s mut self) -> &'s mut &'root_token mut GhostToken<'root_brand> {
         match self {
             SimulationCtxWithTokenWithRootToken::Normal { root_token, .. } => root_token,
@@ -1259,6 +1274,7 @@ impl SimulationAround {
         elf: &Elf,
         heap_size: u32,
         debug: bool,
+        block_debug: bool,
     ) -> anyhow::Result<Self> {
         // Create Linear Memory using MemoryManager
         let memory_manager = MemoryManager::new(module, elf, buffer, heap_size, debug);
@@ -1411,6 +1427,7 @@ impl SimulationAround {
             twice_func_id,
             get_branch_id_func,
             debug,
+            block_debug,
         })
     }
 

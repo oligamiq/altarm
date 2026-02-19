@@ -151,6 +151,7 @@ fn main() -> Result<()> {
             &elf,
             args.heap_size,
             debug,
+            block_debug,
         )?;
         let mut seq = builder.func_body();
         GhostToken::new(|mut root_token| {

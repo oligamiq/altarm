@@ -149,6 +149,10 @@ impl<
         self.ctx().debug()
     }
 
+    pub fn block_debug(&self) -> bool {
+        self.ctx().block_debug()
+    }
+
     pub fn with_loop_map<U: Borrow<FnvHashMap<u16, LoopInfo>> + Clone>(
         &self,
         loop_map: U,
