@@ -35,7 +35,7 @@ struct Args {
     #[arg(short, long)]
     block_debug: bool,
     /// Heap size in bytes (default: 256 MB)
-    #[arg(short, long, default_value_t = 256 * 1024 * 1024)]
+    #[arg(long, default_value_t = 256 * 1024 * 1024)]
     heap_size: u32,
 }
 

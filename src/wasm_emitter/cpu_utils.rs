@@ -1185,13 +1185,13 @@ impl<
         }
     }
 
-    pub fn wrap_fn<'cfg, F, R2, B2, C2, H2, I2>(
+    pub fn wrap_fn<'cfg, F, R2, B2, C2, H2, I2, Re>(
         mut self,
         name: impl AsRef<str>,
         return_type: &[ValType],
         emitter: &WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R2, B2, C2, H2, I2>,
         f: F,
-    ) -> FunctionId
+    ) -> (FunctionId, Re)
     where
         for<'e, 'f, 'a2, 'b2, 'brand2> F: FnOnce(
             &WasmEmitter<
@@ -1209,7 +1209,7 @@ impl<
             >,
             &'e mut GhostToken<'brand2>,
             &'f mut GhostToken<'root_brand>,
-        ),
+        ) -> Re,
         R2: Root + 'root,
         B2: Borrow<SimulationAround> + Clone,
         C2: Borrow<SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R2, B2>> + Clone,
@@ -1223,13 +1223,13 @@ impl<
 
         let root_token = self.root_token_mut();
 
-        emitter.with_builder_with_fn(&mut fb_builder, |emitter, token| {
-            f(&emitter, token, root_token);
+        let r = emitter.with_builder_with_fn(&mut fb_builder, |emitter, token| {
+            f(&emitter, token, root_token)
         });
 
         let module = self.module_mut();
         let func_id = fb.finish(vec![], &mut module.funcs);
-        func_id
+        (func_id, r)
     }
 }
 
@@ -1237,33 +1237,45 @@ impl<
 /// デバッグがONのとき、中身を関数にラップして見やすくする
 macro_rules! wrap_debug {
     ($emitter:expr, $name:expr, | $emitter_in:ident, $token:ident, $root_token:ident | -> [$($return_type:expr),* $(,)?] => $body:block) => {
-        $crate::wrap_debug!(@inner, $emitter, $name, |$emitter_in, $token, $root_token| -> [$($return_type),*] => $body)
+        $crate::wrap_debug!(@inner, $emitter, $name, $emitter.debug(), |$emitter_in, $token, $root_token| -> [$($return_type),*] => $body)
     };
 
     ($emitter:expr, $name:expr, | $emitter_in:ident, $token:ident, $root_token:ident | -> $return_type:expr => $body:block) => {
-        $crate::wrap_debug!(@inner, $emitter, $name, |$emitter_in, $token, $root_token| -> [$return_type] => $body)
+        $crate::wrap_debug!(@inner, $emitter, $name, $emitter.debug(), |$emitter_in, $token, $root_token| -> [$return_type] => $body)
     };
 
     ($emitter:expr, $name:expr, | $emitter_in:ident, $token:ident, $root_token:ident | => $body:block) => {
-        $crate::wrap_debug!(@inner, $emitter, $name, |$emitter_in, $token, $root_token| -> [] => $body)
+        $crate::wrap_debug!(@inner, $emitter, $name, $emitter.debug(), |$emitter_in, $token, $root_token| -> [] => $body)
     };
 
-    (@inner, $emitter:expr, $name:expr, | $emitter_in:ident, $token:ident, $root_token:ident | -> $return_type:expr => $body:block) => {
-        if $emitter.debug() {
+    ($emitter:expr, $name:expr, $flag:expr, | $emitter_in:ident, $token:ident, $root_token:ident | -> [$($return_type:expr),* $(,)?] => $body:block) => {
+        $crate::wrap_debug!(@inner, $emitter, $name, $flag, |$emitter_in, $token, $root_token| -> [$($return_type),*] => $body)
+    };
+
+    ($emitter:expr, $name:expr, $flag:expr, | $emitter_in:ident, $token:ident, $root_token:ident | -> $return_type:expr => $body:block) => {
+        $crate::wrap_debug!(@inner, $emitter, $name, $flag, |$emitter_in, $token, $root_token| -> [$return_type] => $body)
+    };
+
+    ($emitter:expr, $name:expr, $flag:expr, | $emitter_in:ident, $token:ident, $root_token:ident | => $body:block) => {
+        $crate::wrap_debug!(@inner, $emitter, $name, $flag, |$emitter_in, $token, $root_token| -> [] => $body)
+    };
+
+    (@inner, $emitter:expr, $name:expr, $flag:expr, | $emitter_in:ident, $token:ident, $root_token:ident | -> $return_type:expr => $body:block) => {
+        if { $flag } {
             #[allow(unused_imports)]
             use walrus::ValType::*;
             #[allow(unused_variables)]
-            let fid = $emitter.pass($token).pass_root_token($root_token).wrap_fn($name, &$return_type, $emitter, |$emitter_in, $token, $root_token| {
+            let (fid, r) = $emitter.pass($token).pass_root_token($root_token).wrap_fn($name, &$return_type, $emitter, |$emitter_in, $token, $root_token| {
                 $body
             });
             $emitter.pass($token).call(fid);
+            r
         } else {
             #[allow(unused_mut)]
             let mut $emitter_in = $emitter;
             $body
         }
     };
-
 }
 
 impl SimulationAround {

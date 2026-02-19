@@ -6,10 +6,10 @@ use relooper::*;
 use walrus::ir::*;
 use yaxpeax_arm::armv8::a64::{Instruction, Opcode, Operand};
 
-use crate::wasm_emitter::{
+use crate::{wasm_emitter::{
     BlockBreakTarget, LoopInfo,
     cpu_utils::{Root, SimulationAround, SimulationCtx},
-};
+}, wrap_debug};
 
 use super::WasmEmitter;
 
@@ -28,6 +28,18 @@ impl<
 > WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, H, I>
 {
     pub fn emit_bb(
+        &self,
+        token: &mut GhostToken<'brand>,
+        root_token: &mut GhostToken<'root_brand>,
+        start_pc: u64,
+        instrs: &[Instruction],
+    ) -> u64 {
+        wrap_debug!(self, format!("block: 0x{start_pc:x}"), self.block_debug(), |emitter, token, root_token| => {
+            emitter.emit_bb_inner(token, root_token, start_pc, instrs)
+        })
+    }
+
+    fn emit_bb_inner(
         &self,
         token: &mut GhostToken<'brand>,
         root_token: &mut GhostToken<'root_brand>,
