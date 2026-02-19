@@ -67,7 +67,7 @@ impl<
     ) {
         // println!("DEBUG: Opcode: {:?}", inst.opcode); // ENABLE DEBUG PRINT
         let op = OpcodeContext::from(inst.opcode);
-        // create a function which instruction in and call that if in debug mode
+
         wrap_debug!(self, format!("emit_{:?}", inst.opcode), |emitter, token, root_token| => {
             op.emit_instruction(emitter.ctx(), token, inst, pc);
         });
