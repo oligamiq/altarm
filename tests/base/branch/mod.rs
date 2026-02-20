@@ -42,3 +42,17 @@ fn test_branch_merge_into_multi_asm() {
 fn test_branch_merge_into_multi_zig() {
     crate::util::IntTest!("branch_merge_into_multi_zig.zig", "42").run_test();
 }
+
+#[test]
+fn test_branch_merge_fallthrough() {
+    crate::util::IntTest!("branch_merge_fallthrough.zig", "42").run_test();
+}
+
+#[test]
+fn test_branch_merge_into_multi_unauthed() {
+    crate::util::WasmTest!(
+        "branch_merge_into_multi_unauthed.zig",
+        "Reached unauthorized branch.",
+    )
+    .run_test();
+}

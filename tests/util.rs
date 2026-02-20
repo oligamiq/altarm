@@ -44,6 +44,53 @@ macro_rules! IntTest {
     };
 }
 
+#[allow(unused_macros)]
+/// Macro to create a Wasm-only TestConfig configuration.
+/// The first argument should contain only the filename.
+/// However, it must be located in the same directory.
+/// The second argument should contain the expected output upon successful execution.
+macro_rules! WasmTest {
+    ($zig_name:literal, $contains:expr $(,)?) => {
+        {
+            const _: &'static str = include_str!($zig_name);
+            $crate::util::WasmTest!(@non_literal $zig_name, $contains, [])
+        }
+    };
+
+    ($zig_name:literal, $contains:expr, [$($instruction_pattern:expr),*] $(,)?) => {{
+        const _: &'static str = include_str!($zig_name);
+        $crate::util::WasmTest!(@non_literal $zig_name, $contains, [$($instruction_pattern),*])
+    }};
+
+    ($zig_name:literal, $contains:expr, $instruction_pattern:expr $(,)?) => {{
+        const _: &'static str = include_str!($zig_name);
+        $crate::util::WasmTest!(@non_literal $zig_name, $contains, [$instruction_pattern])
+    }};
+
+    ($(@non_literal)? $zig_name:expr, $contains:expr $(,)?) => {
+        $crate::util::WasmTest!($zig_name, $contains, [])
+    };
+
+    ($(@non_literal)? $zig_name:expr, $contains:expr, [$($instruction_pattern:expr),*] $(,)?) => {{
+        let rs_file_path = file!();
+        let test_dir = std::path::Path::new(rs_file_path)
+            .parent()
+            .expect("Invalid parent path.");
+        let full_path = test_dir.join($zig_name);
+        let mut config = $crate::util::TestConfig::new(
+            full_path.to_str().unwrap(),
+            $crate::util::ExpectedResult::Contains($contains.to_string()),
+            $crate::util::ExpectedResult::ContainsAll(vec![$($instruction_pattern.to_string()),*]),
+        );
+        config.skip_native();
+        config
+    }};
+
+    ($(@non_literal)? $zig_name:expr, $contains:expr, $instruction_pattern:expr $(,)?) => {
+        $crate::util::WasmTest!($zig_name, $contains, [$instruction_pattern])
+    };
+}
+
 macro_rules! printwinln {
     ($($arg:tt)*) => {
         #[cfg(windows)]
@@ -69,6 +116,7 @@ pub struct TestConfig {
     input_file: String,
     expected: ExpectedResult,
     dump_expected: ExpectedResult,
+    skip_native: bool,
 }
 
 #[derive(Debug, PartialEq, strum::EnumString, strum::AsRefStr)]
@@ -211,6 +259,11 @@ impl TestConfig {
         self
     }
 
+    pub fn skip_native(&mut self) -> &mut Self {
+        self.skip_native = true;
+        self
+    }
+
     pub fn new(input_file: &str, expected: ExpectedResult, dump_expected: ExpectedResult) -> Self {
         Self {
             fno_entry: false,
@@ -218,40 +271,43 @@ impl TestConfig {
             input_file: input_file.to_string(),
             expected,
             dump_expected,
+            skip_native: false,
         }
     }
 
     pub fn run_test(&self) {
-        match get_zig_exit_code_with_cache_via_wsl(&self.input_file) {
-            Ok(native_output) => {
-                // print!("\x1b[?7h");
-                // print!("\x1b[c");
-                // print!("\x1b[!p");
-                printwinln!("[INFO] reference zig exit code (run_zig.sh+WSL): {native_output}");
+        if !self.skip_native {
+            match get_zig_exit_code_with_cache_via_wsl(&self.input_file) {
+                Ok(native_output) => {
+                    // print!("\x1b[?7h");
+                    // print!("\x1b[c");
+                    // print!("\x1b[!p");
+                    printwinln!("[INFO] reference zig exit code (run_zig.sh+WSL): {native_output}");
 
-                match &self.expected {
-                    ExpectedResult::Contains(expected_str) => {
-                        if !native_output.contains(expected_str) {
-                            panic!(
-                                "Expected output '{expected_str}' not found in native zig output. Fix the test expectation or check the zig code for correctness.",
-                            );
-                        }
-                    }
-                    ExpectedResult::ContainsAll(expected_strs) => {
-                        for expected_str in expected_strs {
+                    match &self.expected {
+                        ExpectedResult::Contains(expected_str) => {
                             if !native_output.contains(expected_str) {
                                 panic!(
                                     "Expected output '{expected_str}' not found in native zig output. Fix the test expectation or check the zig code for correctness.",
                                 );
                             }
                         }
+                        ExpectedResult::ContainsAll(expected_strs) => {
+                            for expected_str in expected_strs {
+                                if !native_output.contains(expected_str) {
+                                    panic!(
+                                        "Expected output '{expected_str}' not found in native zig output. Fix the test expectation or check the zig code for correctness.",
+                                    );
+                                }
+                            }
+                        }
                     }
                 }
-            }
-            Err(warn) => {
-                printwinln!("{warn}");
-            }
-        };
+                Err(warn) => {
+                    printwinln!("{warn}");
+                }
+            };
+        }
 
         // Step 1: Compile Zig file to ELF binary.
         let path = std::path::Path::new(&self.input_file)
@@ -387,15 +443,20 @@ impl TestConfig {
             printwinln!("{stderr}");
         }
 
+        let combined_output = if stderr.is_empty() {
+            stdout.clone()
+        } else {
+            format!("{stdout}\n{stderr}")
+        };
         match &self.expected {
             ExpectedResult::Contains(expected_str) => {
-                if !stdout.contains(expected_str) {
+                if !combined_output.contains(expected_str) {
                     panic!("Expected output '{expected_str}' not found in wasm runner output.",);
                 }
             }
             ExpectedResult::ContainsAll(expected_strs) => {
                 for expected_str in expected_strs {
-                    if !stdout.contains(expected_str) {
+                    if !combined_output.contains(expected_str) {
                         panic!("Expected output '{expected_str}' not found in wasm runner output.",);
                     }
                 }
@@ -418,6 +479,7 @@ pub enum ExpectedResult {
 
 #[allow(unused_imports)]
 pub(crate) use IntTest;
+pub(crate) use WasmTest;
 
 /// Converts all lone LF (\n not already preceded by CR) to CRLF (\r\n).
 /// Existing CRLF is preserved.
