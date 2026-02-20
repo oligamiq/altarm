@@ -47,6 +47,12 @@ impl Into<i64> for Addr {
     }
 }
 
+impl From<i64> for Addr {
+    fn from(value: i64) -> Self {
+        Addr(value as u64)
+    }
+}
+
 impl Borrow<u64> for Addr {
     fn borrow(&self) -> &u64 {
         &self.0
@@ -82,6 +88,12 @@ impl<T: AsPrimitive<i64>> std::ops::Add<T> for &Addr {
 
     fn add(self, rhs: T) -> Self::Output {
         Addr((self.0 as i64 + rhs.as_()) as u64)
+    }
+}
+
+impl Addr {
+    pub fn bitand(&self, other: i64) -> Self {
+        Addr((self.0 as i64 & other) as u64)
     }
 }
 

@@ -717,10 +717,10 @@ impl OpcodeContext {
             panic!("Unexpected operand for ADR: {:?}", inst.operands[1]);
         };
 
-        let target_addr = (pc as i64).wrapping_add(offset as i64) as u64;
+        let target_addr = pc + offset;
 
         // Push target address (u64 -> i64 for Wasm)
-        ctx.pass(token).i64_const(target_addr as i64);
+        ctx.pass(token).i64_const(target_addr.into());
 
         // Write to destination register
         ctx.pass(token).reg_operand_set(&inst.operands[0]);
@@ -751,10 +751,10 @@ impl OpcodeContext {
             Operand::PCOffset(imm) => imm,
             _ => panic!("Unexpected operand for ADRP: {:?}", inst.operands[1]),
         };
-        let page_base = (pc as i64) & !0xfff;
-        let target_addr = (page_base.wrapping_add(offset)) as u64;
+        let page_base = pc.bitand(!0xfffi64); // Align PC down to page boundary
+        let target_addr = page_base + offset;
         // Push target address (u64 -> i64 for Wasm)
-        ctx.pass(token).i64_const(target_addr as i64);
+        ctx.pass(token).i64_const(target_addr.into());
 
         // Write to destination register
         ctx.pass(token).reg_operand_set(&inst.operands[0]);
