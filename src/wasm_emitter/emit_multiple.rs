@@ -281,10 +281,10 @@ impl<
 
                         let new_next_point = if let Some(next) = next_handled_block {
                             if handled_block.break_after {
-                                assert!(next.labels.len() == 1,);
-                                NextPoint::block(next.labels[0])
-                            } else {
                                 next_point.clone()
+                            } else {
+                                assert!(next.labels.len() == 1);
+                                NextPoint::block(next.labels[0])
                             }
                         } else {
                             next_point.clone()
@@ -498,10 +498,10 @@ impl<
 
                 let new_next_point = if let Some(next) = next_handled_block {
                     if handled_block.break_after {
-                        assert!(next.labels.len() == 1,);
-                        NextPoint::block(next.labels[0])
-                    } else {
                         next_point.clone()
+                    } else {
+                        assert!(next.labels.len() == 1);
+                        NextPoint::block(next.labels[0])
                     }
                 } else {
                     next_point.clone()
