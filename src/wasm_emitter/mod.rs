@@ -703,33 +703,15 @@ impl<
                 // or is handled by the enclosing structure. We don't need an explicit branch.
                 println!("block_map: {:?}", self.block_map());
 
-                if let Some(next_addrs) = next_point.is_multi_point() {
-                    if next_addrs.contains(&addr) {
-                        println!("Emitting MergedBranch to next multi-point address: {addr}");
-                        self.pass(token)
-                            .pass_root_token(root_token)
-                            .set_branch_id(addr);
-                    } else {
-                        panic!(
-                            "emit_branch_mode: MergedBranch address {addr} not found in next multi-point addresses: {:?}",
-                            next_addrs
-                        );
-                    }
-                } else if let Some(next_addr) = next_point.is_block_point() {
-                    if next_addr == addr {
-                    } else {
-                        panic!(
-                            "emit_branch_mode: MergedBranch address {addr} does not match next block-point address: {next_addr}"
-                        );
-                    }
-                } else {
-                    let block_id = match self.block_map().get(&addr) {
-                        Some(id) => id,
-                        None => panic!(
-                            "emit_branch_mode: No block mapping for MergedBranch to address {addr}",
-                        ),
-                    };
-
+                if let Some(next_addrs) = next_point.is_multi_point() && next_addrs.contains(&addr) {
+                    println!("Emitting MergedBranch to next multi-point address: {addr}");
+                    self.pass(token)
+                        .pass_root_token(root_token)
+                        .set_branch_id(addr);
+                } else if let Some(next_addr) = next_point.is_block_point() && next_addr == addr {
+                    println!("Emitting MergedBranch to next block-point address: {addr}");
+                    // No explicit branch needed (natural flow)
+                } else if let Some(block_id) = self.block_map().get(&addr) {
                     println!("Emitting MergedBranch to block ID: {block_id:?}");
                     match block_id {
                         BlockBreakTarget::BlockBreak(id) => {
@@ -745,28 +727,22 @@ impl<
                             );
                         }
                     }
+                } else {
+                    println!("Next point: {next_point:?}");
+                    panic!(
+                        "emit_branch_mode: MergedBranch address {addr} not found in next point or block map"
+                    );
                 }
             }
             BranchMode::MergedBranchIntoMulti => {
-                if let Some(next_addrs) = next_point.is_multi_point() {
-                    if next_addrs.contains(&addr) {
+                if let Some(next_addrs) = next_point.is_multi_point() && next_addrs.contains(&addr) {
                         println!(
                             "Emitting MergedBranchIntoMulti to next multi-point address: {addr}"
                         );
                         self.pass(token)
                             .pass_root_token(root_token)
                             .set_branch_id(addr);
-                    } else {
-                        panic!(
-                            "emit_branch_mode: MergedBranchIntoMulti address {addr} not found in next multi-point addresses: {next_addrs:?}"
-                        );
-                    }
-                } else {
-                    let block_id = self
-                        .block_map()
-                        .get(&addr)
-                        .expect("emit_branch_mode: No block mapping for MergedBranchIntoMulti");
-
+                } else if let Some(block_id) = self.block_map().get(&addr) {
                     println!("Emitting MergedBranchIntoMulti to block ID: {block_id:?}");
                     match block_id {
                         BlockBreakTarget::BlockBreak(id) => {
@@ -781,6 +757,11 @@ impl<
                                 .br(*id);
                         }
                     }
+                } else {
+                    println!("Next point: {next_point:?}");
+                    panic!(
+                        "emit_branch_mode: MergedBranchIntoMulti address {addr} not found in next point or block map"
+                    );
                 }
             }
             BranchMode::LoopContinueIntoMulti(loop_id) => {
