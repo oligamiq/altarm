@@ -1,9 +1,8 @@
-use std::{borrow::Borrow, collections::HashMap};
+use std::{borrow::Borrow};
 
 use fnv::FnvHashMap;
 use ghost_cell::GhostToken;
 use relooper::*;
-use walrus::ir::*;
 use yaxpeax_arm::armv8::a64::{Instruction, Opcode, Operand};
 
 use crate::{
@@ -66,7 +65,7 @@ impl<
                     let target_addr = pc + offset;
 
                     if let Some(mode) = branches.get(&target_addr) {
-                        self.emit_branch_mode(token, root_token, target_addr, mode, non_break);
+                        self.emit_branch_mode(token, root_token, target_addr, mode, next_point);
                     } else {
                         // assert!(offset == 4, "Unexpected B offset that is not a simple fallthrough: {}", offset);
                         if offset == 4 {
@@ -76,17 +75,23 @@ impl<
                             // bの移動を用いて、意味のない命令が並んでいる可能性がある。
                             // 警告を行うことで、これを許可する
                             println!(
-                                "Warning: B instruction at 0x{:x} has target 0x{:x} that is not in branches. Offset: {}. Assuming fallthrough.",
-                                pc, target_addr, offset
+                                "Warning: B instruction at {pc} has target {target_addr} that is not in branches. Offset: {offset}. Assuming fallthrough."
                             );
                         }
 
-                        if is_merged_into_multi {
+                        if let Some(ids) = next_point.is_multi_point() {
+                            assert!(ids.contains(&target_addr), "Unexpected B target that is not in branches or next_point: {target_addr}");
                             self.pass(token)
                                 .pass_root_token(root_token)
                                 .set_branch_id(target_addr);
                         }
                     }
+                } else {
+                    println!(
+                        "emit_terminator: B instruction operands: {:?}",
+                        term.operands
+                    );
+                    panic!("B instruction must have a PCOffset operand");
                 }
             }
             Opcode::Bcc(cond) => {
@@ -105,7 +110,7 @@ impl<
                         branches,
                         taken_addr,
                         fallthrough_addr,
-                        non_break,
+                        next_point,
                         |emitter, token, root_token| {
                             wrap_debug!(emitter, format!("Bcc condition: {:02x?}", cond), |emitter, token, root_token| -> I32 => {
                                 emitter.emit_condition_code_eval(token, cond);
@@ -142,7 +147,7 @@ impl<
                         branches,
                         taken_addr,
                         fallthrough_addr,
-                        non_break,
+                        next_point,
                         |emitter, token, root_token| {
                             wrap_debug!(emitter, format!("CBZ reg x{reg} == 0"), |emitter, token, root_token| -> I32 => {
                                 emitter
@@ -179,7 +184,7 @@ impl<
                         branches,
                         taken_addr,
                         fallthrough_addr,
-                        non_break,
+                        next_point,
                         |emitter, token, root_token| {
                             wrap_debug!(emitter, format!("CBNZ reg x{reg} != 0"), |emitter, token, root_token| -> I32 => {
                                 emitter
@@ -223,7 +228,7 @@ impl<
                         branches,
                         taken_addr,
                         fallthrough_addr,
-                        non_break,
+                        next_point,
                         |emitter, token, root_token| {
                             wrap_debug!(emitter, format!("TBZ reg x{reg} bit {bit} == 0"), |emitter, token, root_token| -> I32 => {
                                 emitter
@@ -271,7 +276,7 @@ impl<
                         branches,
                         taken_addr,
                         fallthrough_addr,
-                        non_break,
+                        next_point,
                         |emitter, token, root_token| {
                             wrap_debug!(emitter, format!("TBNZ reg x{reg} bit {bit} != 0"), |emitter, token, root_token| -> I32 => {
                                 emitter
@@ -307,7 +312,7 @@ impl<
                     let target_addr = pc + offset;
 
                     if let Some(mode) = branches.get(&target_addr) {
-                        self.emit_branch_mode(token, root_token, target_addr, mode, non_break);
+                        self.emit_branch_mode(token, root_token, target_addr, mode, next_point);
                     } else {
                         // おそらく、そのまま次の命令に続く（fallthrough）と思われる。
 
@@ -318,12 +323,12 @@ impl<
                             // blの移動を用いて、意味のない命令が並んでいる可能性がある。
                             // 警告を行うことで、これを許可する
                             println!(
-                                "Warning: BL instruction at 0x{:x} has target 0x{:x} that is not in branches. Offset: {}. Assuming fallthrough.",
-                                pc, target_addr, offset
+                                "Warning: BL instruction at {pc} has target {target_addr} that is not in branches. Offset: {offset}. Assuming fallthrough."
                             );
                         }
 
-                        if is_merged_into_multi {
+                        if let Some(ids) = next_point.is_multi_point() {
+                            assert!(ids.contains(&target_addr), "Unexpected BL target that is not in branches or next_point: {target_addr}");
                             self.pass(token)
                                 .pass_root_token(root_token)
                                 .set_branch_id(target_addr);
@@ -387,7 +392,7 @@ impl<
                 // }
 
                 if matches!(self.current_function, FunctionInfo::Root) {
-                    println!("Emitting function return at 0x{:x}", pc);
+                    println!("Emitting function return at {pc}");
 
                     wrap_debug!(self, "Function return", |emitter, token, root_token| => {
                          emitter

@@ -1,4 +1,4 @@
-use crate::{cfg::{BasicBlock, BasicBlockBuilder, ControlFlowGraph}, wasm_emitter::Addr};
+use crate::{cfg::{BasicBlockBuilder, ControlFlowGraph}, wasm_emitter::Addr};
 use core::panic;
 use std::collections::{HashMap, HashSet, VecDeque};
 use yaxpeax_arch::{Arch, Decoder};
@@ -66,14 +66,6 @@ impl Lifter {
                         let is_unconditional_terminator = matches!(
                             inst.opcode,
                             Opcode::B | Opcode::BR | Opcode::RET | Opcode::BRK | Opcode::BLR
-                        );
-                        let is_conditional_terminator = matches!(
-                            inst.opcode,
-                            Opcode::CBZ
-                                | Opcode::CBNZ
-                                | Opcode::TBZ
-                                | Opcode::TBNZ
-                                | Opcode::Bcc(_)
                         );
 
                         let mut add_target = |target: Addr| {

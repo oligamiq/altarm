@@ -1,7 +1,7 @@
 use relooper::{
-    BranchMode, HandledBlock, LoopBlock, MultipleBlock, RelooperLabel, ShapedBlock, SimpleBlock,
+    HandledBlock, LoopBlock, MultipleBlock, RelooperLabel, ShapedBlock, SimpleBlock,
 };
-use std::fmt::{Debug, Display, LowerHex};
+use std::fmt::{LowerHex};
 
 /// ShapedBlockおよびサブ型ツリー表示trait
 pub trait ShapedBlockDisplay<L: LowerHex + RelooperLabel> {
@@ -21,11 +21,11 @@ impl<L: LowerHex + RelooperLabel> ShapedBlockDisplay<L> for ShapedBlock<L> {
 impl<L: LowerHex + RelooperLabel> ShapedBlockDisplay<L> for SimpleBlock<L> {
     fn display_tree(&self, indent: usize) -> String {
         let prefix = "  ".repeat(indent);
-        let mut s = format!("{prefix}SimpleBlock(label: 0x{:x})\n", self.label);
+        let mut s = format!("{prefix}SimpleBlock(label: {:x})\n", self.label);
         if !self.branches.is_empty() {
             s.push_str(&format!("{prefix}  branches:\n"));
             for (label, mode) in &self.branches {
-                s.push_str(&format!("{prefix}    0x{:x} <= {:?}\n", label, mode));
+                s.push_str(&format!("{prefix}    {:x} <= {:?}\n", label, mode));
             }
         }
         if let Some(immediate) = &self.immediate {
@@ -66,7 +66,7 @@ impl<L: LowerHex + RelooperLabel> ShapedBlockDisplay<L> for MultipleBlock<L> {
             s.push_str(&format!("{prefix}  handled:\n"));
             s.push_str(&format!("{prefix}    labels:\n"));
             for label in &handled.labels {
-                s.push_str(&format!("{prefix}      0x{:x}\n", label));
+                s.push_str(&format!("{prefix}      {:x}\n", label));
             }
             s.push_str(&format!(
                 "{prefix}    break_after: {}\n",

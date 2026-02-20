@@ -1,5 +1,5 @@
 use goblin::elf::Elf;
-use walrus::{GlobalId, Module};
+use walrus::*;
 
 // Memory layout in elf file
 // [ text ]    RX   ← .text

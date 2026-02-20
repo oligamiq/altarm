@@ -1,5 +1,3 @@
-use std::ops::Add;
-
 use fnv::FnvHashMap;
 use yaxpeax_arm::armv8::a64::Instruction;
 
