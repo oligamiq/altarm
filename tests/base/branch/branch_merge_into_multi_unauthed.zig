@@ -1,37 +1,29 @@
-const std = @import("std");
-
-var gx: u64 = 1;
-var gy: u64 = 0;
-var gz: u64 = 1;
-
 pub export fn _start() noreturn {
-    const x = @as(*volatile u64, &gx).*;
-    const y = @as(*volatile u64, &gy).*;
-    const z = @as(*volatile u64, &gz).*;
+    var flag_a: u64 = 0;
+    var flag_b: u64 = 0;
+    const flag_a_val = @as(*volatile u64, &flag_a).*;
+    const flag_b_val = @as(*volatile u64, &flag_b).*;
 
     asm volatile (
-        \\  cbnz %[x], into_multi
-        \\  b fallback
-        \\into_multi:
-        \\  cbz %[y], case0
-        \\  b case1
-        \\case0:
-        \\  b join
-        \\case1:
-        \\  b join
-        \\fallback:
-        \\  b join
-        \\join:
-        \\  cbz %[z], join
-        \\  mov x0, #42
+        \\  mov x0, %[flag_a]
+        \\  cmp x0, #1
+        \\  b.lo block_0a08
+        \\block_09d4:
+        \\  mov x1, %[flag_b]
+        \\  cbz x1, block_0a24
+        \\  b block_0a04
+        \\block_0a04:
+        \\  brk #1
+        \\block_0a08:
+        \\  b block_0a48
+        \\block_0a24:
+        \\  b block_0a48
+        \\block_0a48:
         \\  mov x8, #93
         \\  svc #0
-        \\  b .
         :
-        : [x] "r" (x),
-          [y] "r" (y),
-          [z] "r" (z)
-        : .{ .memory = true }
-    );
+        : [flag_a] "r" (flag_a_val),
+          [flag_b] "r" (flag_b_val)
+        : .{ .memory = true });
     unreachable;
 }
