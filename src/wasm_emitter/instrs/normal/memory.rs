@@ -5,7 +5,9 @@ use walrus::ir::BinaryOp;
 use yaxpeax_arm::armv8::a64::{Instruction, Operand, SIMDSizeCode, SizeCode};
 
 use crate::wasm_emitter::{
-    Addr, cpu_utils::{Root, SimulationAround, SimulationCtx}, opcode_utils::OpcodeContext
+    Addr,
+    cpu_utils::{Root, SimulationAround, SimulationCtx},
+    opcode_utils::OpcodeContext,
 };
 
 impl OpcodeContext {

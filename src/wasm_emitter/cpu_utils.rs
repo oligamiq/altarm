@@ -16,7 +16,9 @@ use yaxpeax_arm::armv8::a64::{Operand, ShiftStyle};
 use crate::{
     memory::{MemoryManager, MemoryManagerWithSP},
     wasm_emitter::{
-        Addr, Addrs, BlockBreakTarget, LoopInfo, WasmEmitter, opcode_utils::{Calculator as _, ImmOperand, RegOperand}, wasi_imports::WasiImports
+        Addr, Addrs, BlockBreakTarget, LoopInfo, WasmEmitter,
+        opcode_utils::{Calculator as _, ImmOperand, RegOperand},
+        wasi_imports::WasiImports,
     },
 };
 
@@ -685,9 +687,8 @@ impl<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, R: Root, B: Borrow<Simulati
             .binop(walrus::ir::BinaryOp::I64Eq);
         for v in iter {
             self.builder_mut().local_get(id);
-            self.builder_mut().const_(walrus::ir::Value::I64(
-                v.borrow().clone().into(),
-            ));
+            self.builder_mut()
+                .const_(walrus::ir::Value::I64(v.borrow().clone().into()));
             self.builder_mut()
                 .binop(walrus::ir::BinaryOp::I64Eq)
                 .binop(walrus::ir::BinaryOp::I32Or);
@@ -1085,10 +1086,7 @@ impl<
             &[walrus::ValType::I32],
             emitter,
             |emitter, token, _| {
-                emitter
-                    .pass(token)
-                    .get_branch_id()
-                    .contains_addr(valid_ids);
+                emitter.pass(token).get_branch_id().contains_addr(valid_ids);
             },
         );
         self.builder_mut().call(fid);
@@ -1130,7 +1128,8 @@ impl<
                                     .pass(token)
                                     .pass_root_token(root_token)
                                     .println(&format!(
-                                        "Reached unauthorized branch. ID allowed: {}", valid_ids
+                                        "Reached unauthorized branch. ID allowed: {}",
+                                        valid_ids
                                             .iter()
                                             .map(|id| format!("0x{id:x}"))
                                             .collect::<Vec<_>>()

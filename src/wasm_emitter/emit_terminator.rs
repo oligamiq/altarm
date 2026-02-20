@@ -1,4 +1,4 @@
-use std::{borrow::Borrow};
+use std::borrow::Borrow;
 
 use fnv::FnvHashMap;
 use ghost_cell::GhostToken;
@@ -7,7 +7,8 @@ use yaxpeax_arm::armv8::a64::{Instruction, Opcode, Operand};
 
 use crate::{
     wasm_emitter::{
-        Addr, BlockBreakTarget, FunctionInfo, LoopInfo, NextPoint, cpu_utils::{Root, SimulationAround, SimulationCtx}
+        Addr, BlockBreakTarget, FunctionInfo, LoopInfo, NextPoint,
+        cpu_utils::{Root, SimulationAround, SimulationCtx},
     },
     wrap_debug,
 };
@@ -80,7 +81,10 @@ impl<
                         }
 
                         if let Some(ids) = next_point.is_multi_point() {
-                            assert!(ids.contains(&target_addr), "Unexpected B target that is not in branches or next_point: {target_addr}");
+                            assert!(
+                                ids.contains(&target_addr),
+                                "Unexpected B target that is not in branches or next_point: {target_addr}"
+                            );
                             self.pass(token)
                                 .pass_root_token(root_token)
                                 .set_branch_id(target_addr);
@@ -328,7 +332,10 @@ impl<
                         }
 
                         if let Some(ids) = next_point.is_multi_point() {
-                            assert!(ids.contains(&target_addr), "Unexpected BL target that is not in branches or next_point: {target_addr}");
+                            assert!(
+                                ids.contains(&target_addr),
+                                "Unexpected BL target that is not in branches or next_point: {target_addr}"
+                            );
                             self.pass(token)
                                 .pass_root_token(root_token)
                                 .set_branch_id(target_addr);

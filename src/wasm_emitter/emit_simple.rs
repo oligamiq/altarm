@@ -1,13 +1,14 @@
-use std::{borrow::Borrow, collections::HashMap, f32::consts::E};
+use std::borrow::Borrow;
 
 use fnv::FnvHashMap;
 use ghost_cell::GhostToken;
 use relooper::*;
-use walrus::ir::*;
-use yaxpeax_arm::armv8::a64::Opcode;
 
 use crate::wasm_emitter::{
-    Addr, Addrs, BlockBreakTarget, LoopInfo, NextPoint, collect_branches::{CollectBranches, CollectMyBranches}, cpu_utils::{Root, SimulationAround, SimulationCtx}, get_label::GetLabel as _, shaped_block_display::ShapedBlockDisplay as _
+    Addr, Addrs, BlockBreakTarget, LoopInfo, NextPoint,
+    collect_branches::CollectMyBranches,
+    cpu_utils::{Root, SimulationAround, SimulationCtx},
+    get_label::GetLabel as _,
 };
 
 use super::WasmEmitter;
@@ -26,20 +27,6 @@ impl<
     I: Borrow<FnvHashMap<Addr, BlockBreakTarget>> + Clone,
 > WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, H, I>
 {
-    /// Emits Wasm instructions for a single "simple" relooper block.
-    ///
-    /// Iterates over all ARM instructions in the basic block, emitting corresponding Wasm.
-    /// Handles ARM terminator (branches, conditional branches, calls, returns) with direct or conditional translation.
-    ///
-    /// # Arguments
-    /// * `builder` - The Wasm instruction builder for this sequence.
-    /// * `block` - The structured simple block to translate.
-    /// * `cfg` - ARM control flow graph.
-    /// * `reg_globals`, `flag_globals`, `tpidr_el0_global`, `vreg_globals` - Register state globals for all ARM GPR/SIMD/flag/tpidr.
-    /// * `memory_id` - Wasm memory target.
-    /// * `dispatch_id` - Wasm dispatcher func ID.
-    /// * `loop_map` - For tracking structured loop continues/breaks.
-    /// * `scratch_i64` - Scratch locals for temporary values.
     pub fn emit_simple(
         &self,
         token: &mut GhostToken<'brand>,
@@ -50,46 +37,40 @@ impl<
     ) {
         if let Some(next) = &block.next {
             let next_labels: Addrs = next.get_labels().into();
-            println!(
-                "emit_simple: SimpleBlock has next with labels: {:?}",
-                next_labels
-            );
+            println!("emit_simple: SimpleBlock has next with labels: {next_labels:?}");
             let branches = block.collect_my_branches();
-            println!(
-                "emit_simple: Collected branches from SimpleBlock: {:?}",
-                branches
-            );
-            let is_merged_branch = branches.iter().any(|(target, mode)| {
+            println!("emit_simple: Collected branches from SimpleBlock: {branches:?}",);
+            let has_merged_branch = branches.iter().any(|(target, mode)| {
                 matches!(mode, BranchMode::MergedBranch) && next_labels.contains(target)
             });
-            if is_merged_branch {
+            if has_merged_branch {
                 assert!(next_labels.len() == 1);
             }
-            let is_merged_into_multi = branches.iter().any(|(target, mode)| {
+            let has_merged_into_multi = branches.iter().any(|(target, mode)| {
                 matches!(mode, BranchMode::MergedBranchIntoMulti) && next_labels.contains(target)
             });
 
-            if is_merged_branch || is_merged_into_multi {
-                assert!(!(is_merged_branch && is_merged_into_multi));
+            if has_merged_branch || has_merged_into_multi {
                 let next_label = next_labels
-                    .iter()
-                    .min()
-                    .copied()
+                    .top()
                     .expect("Next block must have at least one label");
 
                 self.pass(token).block(None, |builder| {
                     let block_id = builder.id();
                     let mut new_block_map = self.block_map().clone();
 
-                    if is_merged_branch {
-                        assert!(next_labels.len() == 1);
-                        new_block_map.insert(next_label, BlockBreakTarget::BlockBreak(block_id));
-                    } else {
-                        assert!(is_merged_into_multi);
+                    let new_next_point = if has_merged_into_multi {
                         for lbl in &next_labels {
                             new_block_map.insert(*lbl, BlockBreakTarget::MergedBreak(block_id));
                         }
-                    }
+                        NextPoint::multi(next_labels.clone())
+                    } else if has_merged_branch {
+                        assert!(next_labels.len() == 1);
+                        new_block_map.insert(next_label, BlockBreakTarget::BlockBreak(block_id));
+                        NextPoint::block(next_label)
+                    } else {
+                        unreachable!();
+                    };
 
                     self.with_builder_with_fn(builder, |emitter, token| {
                         emitter.with_block_map(&new_block_map).emit_simple_inner(
@@ -97,7 +78,7 @@ impl<
                             root_token,
                             block,
                             &next_labels,
-                            false,
+                            new_next_point,
                         );
                     });
                 });
@@ -109,11 +90,24 @@ impl<
                     None,
                     None,
                     &next_labels,
-                    is_merged_into_multi,
-                    non_break,
+                    has_merged_into_multi,
+                    next_point,
                 );
             } else {
-                self.emit_simple_inner(token, root_token, block, &next_labels, false);
+                let new_next_point = if has_merged_into_multi {
+                    NextPoint::multi(next_labels.clone())
+                } else if has_merged_branch {
+                    assert!(next_labels.len() == 1);
+                    NextPoint::block(
+                        next_labels
+                            .top()
+                            .expect("Next block must have at least one label"),
+                    )
+                } else {
+                    unimplemented!();
+                };
+
+                self.emit_simple_inner(token, root_token, block, &next_labels, new_next_point);
                 self.emit_recursive(
                     token,
                     root_token,
@@ -122,11 +116,11 @@ impl<
                     None,
                     &next_labels,
                     false,
-                    non_break,
+                    next_point,
                 );
             }
         } else {
-            self.emit_simple_inner(token, root_token, block, next_labels, non_break);
+            self.emit_simple_inner(token, root_token, block, next_labels, next_point);
         }
     }
 
@@ -136,7 +130,6 @@ impl<
         root_token: &mut GhostToken<'root_brand>,
         block: &SimpleBlock<Addr>,
         next_labels: &Addrs,
-        non_break: bool,
         next_point: NextPoint,
     ) {
         if let Some(shape) = &block.immediate {
@@ -160,6 +153,7 @@ impl<
                         Some((block.label, &bb.instructions)),
                         next_labels,
                         false,
+                        next_point,
                     );
                 }
                 ShapedBlock::Multiple(multi_block) => {
@@ -183,11 +177,12 @@ impl<
                         root_token,
                         bb.terminator
                             .as_ref()
-                            .map(|t| (block.label, t, bb.targets.as_slice())),
+                            .map(|t| (block.label, t, &bb.targets)),
                         Some((block.label, &bb.instructions)),
                         multi_block,
                         next_labels,
                         false,
+                        next_point,
                     );
                 }
                 ShapedBlock::Simple(simple_block) => {
@@ -197,6 +192,10 @@ impl<
                         .get(&block.label)
                         .expect("Block must exist for label");
                     let pc = self.emit_bb(token, root_token, block.label, &bb.instructions);
+
+                    let next_label = next_labels
+                        .top()
+                        .expect("Next block must have at least one label");
 
                     if let Some(term) = &bb.terminator {
                         println!(
@@ -209,12 +208,11 @@ impl<
                             pc,
                             term,
                             &Default::default(),
-                            true, // is_merged_into_multi todo!()
-                            false,
+                            NextPoint::block(next_label),
                         );
                     }
 
-                    self.emit_simple(token, root_token, simple_block, next_labels, non_break);
+                    self.emit_simple(token, root_token, simple_block, next_labels, next_point);
                 }
             }
         } else {
@@ -233,15 +231,7 @@ impl<
                     "emit_simple: Emitting terminator for SimpleBlock at label: {:x}",
                     block.label
                 );
-                self.emit_terminator(
-                    token,
-                    root_token,
-                    pc,
-                    term,
-                    &block.branches,
-                    true, // is_merged_into_multi todo!()
-                    non_break,
-                );
+                self.emit_terminator(token, root_token, pc, term, &block.branches, next_point);
             }
         }
     }

@@ -1,7 +1,5 @@
-use relooper::{
-    HandledBlock, LoopBlock, MultipleBlock, RelooperLabel, ShapedBlock, SimpleBlock,
-};
-use std::fmt::{LowerHex};
+use relooper::{HandledBlock, LoopBlock, MultipleBlock, RelooperLabel, ShapedBlock, SimpleBlock};
+use std::fmt::LowerHex;
 
 /// ShapedBlockおよびサブ型ツリー表示trait
 pub trait ShapedBlockDisplay<L: LowerHex + RelooperLabel> {

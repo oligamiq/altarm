@@ -9,7 +9,9 @@ use yaxpeax_arm::armv8::a64::{Instruction, Opcode};
 
 use crate::{
     wasm_emitter::{
-        Addr, Addrs, BlockBreakTarget, LoopInfo, NextPoint, cpu_utils::{Root, SimulationAround, SimulationCtx}, get_label::GetLabel as _
+        Addr, Addrs, BlockBreakTarget, LoopInfo, NextPoint,
+        cpu_utils::{Root, SimulationAround, SimulationCtx},
+        get_label::GetLabel as _,
     },
     wrap_debug,
 };
@@ -45,7 +47,7 @@ impl<
         instrs: Option<(Addr, &[Instruction])>,
         multi: &MultipleBlock<Addr>,
         next_labels: &Addrs,
-        is_self_is_merged_into_multi: bool,
+        has_merged_into_multi: bool,
         next_point: NextPoint,
     ) {
         let handled = &multi.handled;
@@ -80,7 +82,7 @@ impl<
         // Let's iterate and emit.
 
         assert!(
-            term.is_some() || is_self_is_merged_into_multi,
+            term.is_some() || has_merged_into_multi,
             "emit_multiple: MultipleBlock must have a terminator unless merged into multi"
         );
 
@@ -176,9 +178,11 @@ impl<
                         });
                     }
 
-                    if is_self_is_merged_into_multi {
+                    if has_merged_into_multi {
                         if self.ctx().debug() {
-                            self.pass(token).pass_root_token(root_token).check_branch_ids(self, targets);
+                            self.pass(token)
+                                .pass_root_token(root_token)
+                                .check_branch_ids(self, targets);
                         }
                         self.pass(token)
                             .get_branch_id()
@@ -258,18 +262,24 @@ impl<
                             .map(|id| format!("0x{id:x}"))
                             .collect::<Vec<_>>()
                             .join("_");
-                        self.pass(token).pass_root_token(root_token).wrap_fn(format!("check_BR_targets_{addrs}"), &[], self, |emitter, token, _| {
-                            emitter.pass(token)
-                                .load_scratch_i64(0)
-                                .contains_addr(targets)
-                                .if_else(
-                                    None,
-                                    |_| {},
-                                    |builder| {
-                                        builder.unreachable();
-                                    },
-                                );
-                        });
+                        self.pass(token).pass_root_token(root_token).wrap_fn(
+                            format!("check_BR_targets_{addrs}"),
+                            &[],
+                            self,
+                            |emitter, token, _| {
+                                emitter
+                                    .pass(token)
+                                    .load_scratch_i64(0)
+                                    .contains_addr(targets)
+                                    .if_else(
+                                        None,
+                                        |_| {},
+                                        |builder| {
+                                            builder.unreachable();
+                                        },
+                                    );
+                            },
+                        );
                     }
 
                     let mut not_br_afters = Vec::with_capacity(handled.len());
@@ -325,9 +335,14 @@ impl<
                             "emit_multiple: true_block labels should be less than false_block labels for consistency"
                         );
 
-                        if is_self_is_merged_into_multi {
+                        if has_merged_into_multi {
                             if self.ctx().debug() {
-                                self.pass(token).pass_root_token(root_token).check_branch_ids(self, &[true_l, false_l].into_iter().collect());
+                                self.pass(token)
+                                    .pass_root_token(root_token)
+                                    .check_branch_ids(
+                                        self,
+                                        &[true_l, false_l].into_iter().collect(),
+                                    );
                             }
 
                             wrap_debug!(self, format!("Bcc.{:02x?}", cond), |emitter, token, root_token| -> I32 => {
@@ -397,8 +412,8 @@ impl<
                         );
 
                         assert!(
-                            !is_self_is_merged_into_multi,
-                            "emit_multiple: single handled block with is_self_is_merged_into_multi is not supported"
+                            !has_merged_into_multi,
+                            "emit_multiple: single handled block with has_merged_into_multi is not supported"
                         );
 
                         wrap_debug!(self, format!("Bcc.{:02x?}", cond), |emitter, token, root_token| -> I32 => {
@@ -415,7 +430,10 @@ impl<
 
                                 if let NextPoint::Multi(ids) = next_point {
                                     self.with_builder_with_fn(seq_builder, |emitter, token| {
-                                        emitter.pass(token).pass_root_token(root_token).set_branch_id(ids[0]);
+                                        emitter
+                                            .pass(token)
+                                            .pass_root_token(root_token)
+                                            .set_branch_id(ids[0]);
                                     });
                                 }
                             },
@@ -453,7 +471,9 @@ impl<
         } else {
             if self.ctx().debug() {
                 let labels = multi.get_labels();
-                self.pass(token).pass_root_token(root_token).check_branch_ids(self, &labels);
+                self.pass(token)
+                    .pass_root_token(root_token)
+                    .check_branch_ids(self, &labels);
             }
 
             let mut not_br_afters = Vec::with_capacity(handled.len());
@@ -462,25 +482,24 @@ impl<
                 self.pass(token)
                     .pass_root_token(root_token)
                     .is_branch_ids(self, &labels.iter().chain(not_br_afters.iter()).collect());
-                self.pass(token)
-                    .if_else(
-                        None,
-                        |seq_builder| {
-                            self.with_builder_with_fn(seq_builder, |emitter, token| {
-                                emitter.emit_recursive(
-                                    token,
-                                    root_token,
-                                    &handled_block.inner,
-                                    None,
-                                    None,
-                                    next_labels,
-                                    false,
-                                    !handled_block.break_after,
-                                );
-                            });
-                        },
-                        |_else_builder| {},
-                    );
+                self.pass(token).if_else(
+                    None,
+                    |seq_builder| {
+                        self.with_builder_with_fn(seq_builder, |emitter, token| {
+                            emitter.emit_recursive(
+                                token,
+                                root_token,
+                                &handled_block.inner,
+                                None,
+                                None,
+                                next_labels,
+                                false,
+                                !handled_block.break_after,
+                            );
+                        });
+                    },
+                    |_else_builder| {},
+                );
                 if handled_block.break_after {
                     not_br_afters.clear();
                 } else {

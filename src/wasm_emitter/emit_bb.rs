@@ -8,7 +8,8 @@ use yaxpeax_arm::armv8::a64::{Instruction, Opcode, Operand};
 
 use crate::{
     wasm_emitter::{
-        Addr, BlockBreakTarget, LoopInfo, cpu_utils::{Root, SimulationAround, SimulationCtx}
+        Addr, BlockBreakTarget, LoopInfo,
+        cpu_utils::{Root, SimulationAround, SimulationCtx},
     },
     wrap_debug,
 };

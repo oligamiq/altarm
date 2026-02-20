@@ -8,7 +8,7 @@ pub struct BasicBlock {
     pub addr: Addr,
     pub instructions: Box<[Instruction]>,
     pub terminator: Option<Instruction>, // The branch/ret instruction
-    pub targets: Addrs,         // Where this block can jump to
+    pub targets: Addrs,                  // Where this block can jump to
 }
 
 #[derive(Debug)]
@@ -16,7 +16,7 @@ pub struct BasicBlockBuilder {
     pub addr: Addr,
     pub instructions: Vec<Instruction>,
     pub terminator: Option<Instruction>, // The branch/ret instruction
-    pub targets: Vec<Addr>,         // Where this block can jump to
+    pub targets: Vec<Addr>,              // Where this block can jump to
 }
 
 impl BasicBlockBuilder {

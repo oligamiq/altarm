@@ -1,4 +1,4 @@
-use derive_more::{AsRef, From, Into, LowerHex, IntoIterator};
+use derive_more::{AsRef, From, Into, IntoIterator, LowerHex};
 use fnv::FnvHashMap;
 use ghost_cell::GhostToken;
 use num_traits::AsPrimitive;
@@ -9,9 +9,7 @@ use yaxpeax_arm::armv8::a64::Instruction;
 
 use crate::{
     cfg::ControlFlowGraph,
-    wasm_emitter::{
-        cpu_utils::{Root, SimulationAround, SimulationCtx, SimulationCtxWithToken},
-    },
+    wasm_emitter::cpu_utils::{Root, SimulationAround, SimulationCtx, SimulationCtxWithToken},
 };
 use walrus::ir::InstrSeqId;
 
@@ -88,10 +86,7 @@ impl<T: AsPrimitive<i64>> std::ops::Add<T> for &Addr {
 }
 
 #[derive(Debug, Clone, Default, From, IntoIterator, AsRef)]
-pub struct Addrs(
-    #[into_iterator(owned, ref)]
-    Box<[Addr]>
-);
+pub struct Addrs(#[into_iterator(owned, ref)] Box<[Addr]>);
 
 impl<T: Borrow<Addr>> FromIterator<T> for Addrs {
     fn from_iter<I: IntoIterator<Item = T>>(iter: I) -> Self {
@@ -120,6 +115,18 @@ impl Addrs {
         let min = self.iter().min().copied()?;
         let max = self.iter().max().copied()?;
         Some((min, max))
+    }
+
+    pub fn top(&self) -> Option<Addr> {
+        self.iter().min().copied()
+    }
+
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
     }
 }
 
@@ -185,7 +192,7 @@ impl NextPoint {
                     "Multi next point should have at least one address"
                 );
                 Some(addrs.as_ref()[0])
-            },
+            }
             _ => None,
         }
     }
@@ -455,7 +462,16 @@ impl<
         shape: &ShapedBlock<Addr>,
     ) {
         // Emit the structured block recursively.
-        self.emit_recursive(token, root_brand, shape, None, None, &Default::default(), false, NextPoint::None);
+        self.emit_recursive(
+            token,
+            root_brand,
+            shape,
+            None,
+            None,
+            &Default::default(),
+            false,
+            NextPoint::None,
+        );
     }
 
     fn emit_recursive(
@@ -639,10 +655,7 @@ impl<
                         LoopInfo::Break(break_id) => {
                             self.pass(token).br(*break_id);
                         }
-                        LoopInfo::ContinueAndBreak {
-                            break_id,
-                            ..
-                        } => {
+                        LoopInfo::ContinueAndBreak { break_id, .. } => {
                             self.pass(token).br(*break_id);
                         }
                     }
@@ -655,15 +668,13 @@ impl<
                     println!("Emitting LoopContinue to loop ID: {id}");
                     match walrus_block_id {
                         LoopInfo::Continue(loop_id) => {
-                            self.pass(token)
-                                .br(*loop_id);
+                            self.pass(token).br(*loop_id);
                         }
                         LoopInfo::ContinueAndBreak {
                             continue_id,
                             break_id: _,
                         } => {
-                            self.pass(token)
-                                .br(*continue_id);
+                            self.pass(token).br(*continue_id);
                         }
                         LoopInfo::Break(_) => {
                             panic!(
@@ -710,15 +721,16 @@ impl<
                     println!("Emitting MergedBranch to block ID: {block_id:?}");
                     match block_id {
                         BlockBreakTarget::BlockBreak(id) => {
-                            self.pass(token)
-                                .br(*id);
+                            self.pass(token).br(*id);
                         }
                         BlockBreakTarget::MergedBreak(_) => {
                             // self.pass(token)
                             //     .pass_root_token(root_token)
                             //     .set_branch_id(addr)
                             //     .br(*id);
-                            unreachable!("MergedBranch should not map to MergedBreak since it doesn't set branch_id");
+                            unreachable!(
+                                "MergedBranch should not map to MergedBreak since it doesn't set branch_id"
+                            );
                         }
                     }
                 }
@@ -726,7 +738,9 @@ impl<
             BranchMode::MergedBranchIntoMulti => {
                 if let Some(next_addrs) = next_point.is_multi_point() {
                     if next_addrs.contains(&addr) {
-                        println!("Emitting MergedBranchIntoMulti to next multi-point address: {addr}");
+                        println!(
+                            "Emitting MergedBranchIntoMulti to next multi-point address: {addr}"
+                        );
                         self.pass(token)
                             .pass_root_token(root_token)
                             .set_branch_id(addr);
@@ -767,10 +781,7 @@ impl<
                                 .set_branch_id(addr)
                                 .br(*loop_instr_id);
                         }
-                        LoopInfo::ContinueAndBreak {
-                            continue_id,
-                            ..
-                        } => {
+                        LoopInfo::ContinueAndBreak { continue_id, .. } => {
                             self.pass(token)
                                 .pass_root_token(root_token)
                                 .set_branch_id(addr)

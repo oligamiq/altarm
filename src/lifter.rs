@@ -1,4 +1,7 @@
-use crate::{cfg::{BasicBlockBuilder, ControlFlowGraph}, wasm_emitter::Addr};
+use crate::{
+    cfg::{BasicBlockBuilder, ControlFlowGraph},
+    wasm_emitter::Addr,
+};
 use core::panic;
 use std::collections::{HashMap, HashSet, VecDeque};
 use yaxpeax_arch::{Arch, Decoder};
@@ -185,10 +188,8 @@ impl Lifter {
             if offset >= code.len() {
                 // [DEBUG]   INSERT EMPTY BLOCK: 0x{:x} (offset {} == code.len {})
                 // start_addr, offset, code.len()
-                cfg.blocks.insert(
-                    start_addr,
-                    BasicBlockBuilder::new(start_addr).build()
-                );
+                cfg.blocks
+                    .insert(start_addr, BasicBlockBuilder::new(start_addr).build());
                 // [DEBUG]   INSERTED (empty): 0x{:x} (start_addr)
                 // [DEBUG]   CFG KEYS NOW: {:?} (cfg.blocks.keys().collect::<Vec<_>>())
                 continue;
