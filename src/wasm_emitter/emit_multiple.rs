@@ -176,6 +176,12 @@ impl<
                             .i64_const(targets_max.into())
                             .binop(walrus::ir::BinaryOp::I64Eq);
 
+                        if self.debug() {
+                            if self.debug() {
+                                self.pass(token).clear_branch_id();
+                            }
+                        }
+
                         self.pass(token).binop(walrus::ir::BinaryOp::I32Or);
                     }
 
@@ -359,6 +365,12 @@ impl<
                                 .i64_const(true_l.into())
                                 .binop(walrus::ir::BinaryOp::I64Eq);
 
+                            if self.debug() {
+                                if self.debug() {
+                                    self.pass(token).clear_branch_id();
+                                }
+                            }
+
                             self.pass(token).binop(walrus::ir::BinaryOp::I32Or);
                         } else {
                             wrap_debug!(self, format!("Bcc.{:02x?}", cond), |emitter, token, root_token| -> I32 => {
@@ -532,6 +544,12 @@ impl<
                     not_br_afters.clear();
                 } else {
                     not_br_afters.extend(labels);
+                }
+            }
+
+            if self.debug() {
+                if self.debug() {
+                    self.pass(token).clear_branch_id();
                 }
             }
         }

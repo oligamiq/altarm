@@ -82,6 +82,9 @@ pub struct SimulationAround {
     /// Get branch ID for a given block ID, used for managing control flow in the emitted Wasm
     #[getset(get_copy = "pub")]
     get_branch_id_func: Option<FunctionId>,
+    /// Clear branch ID
+    #[getset(get_copy = "pub")]
+    clear_branch_id_func: Option<FunctionId>,
     /// Debug mode flag
     #[getset(get_copy = "pub")]
     debug: bool,
@@ -954,6 +957,17 @@ impl<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, R: Root, B: Borrow<Simulati
         self
     }
 
+    pub fn clear_branch_id(&mut self) -> &mut Self {
+        if self.debug() {
+            let id = self.inner().clear_branch_id_func().unwrap();
+            self.builder_mut().call(id);
+        } else {
+            let id = self.inner().branch_id();
+            self.builder_mut().i64_const(0).global_set(id);
+        }
+        self
+    }
+
     pub fn test_bit_is_zero_i64(&mut self, bit_idx: u8) -> &mut Self {
         self.builder_mut()
             .i64_const(1 << bit_idx)
@@ -1588,6 +1602,18 @@ impl SimulationAround {
             None
         };
 
+        let clear_branch_id_func = if debug {
+            let mut fb = FunctionBuilder::new(&mut module.types, &[], &[]);
+            fb.name("clear_branch_id".to_string());
+            let mut b = fb.func_body();
+            b.i64_const(0);
+            b.global_set(branch_id);
+            let func_id = fb.finish(vec![], &mut module.funcs);
+            Some(func_id)
+        } else {
+            None
+        };
+
         let cpu = SimulatedCpu {
             reg,
             sp,
@@ -1615,6 +1641,7 @@ impl SimulationAround {
             wasi_imports,
             twice_func_id,
             get_branch_id_func,
+            clear_branch_id_func,
             debug,
             block_debug,
         })
