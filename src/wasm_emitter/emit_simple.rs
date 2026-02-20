@@ -193,10 +193,6 @@ impl<
                         .expect("Block must exist for label");
                     let pc = self.emit_bb(token, root_token, block.label, &bb.instructions);
 
-                    let next_label = next_labels
-                        .top()
-                        .expect("Next block must have at least one label");
-
                     if let Some(term) = &bb.terminator {
                         println!(
                             "emit_simple: Emitting terminator for SimpleBlock with Simple immediate at label: {:x}",
@@ -208,7 +204,7 @@ impl<
                             pc,
                             term,
                             &Default::default(),
-                            NextPoint::block(next_label),
+                            NextPoint::block_from_labels(&next_labels),
                         );
                     }
 

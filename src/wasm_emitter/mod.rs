@@ -173,6 +173,14 @@ impl NextPoint {
         NextPoint::Block(addr)
     }
 
+    pub fn block_from_labels(labels: &Addrs) -> Self {
+        if labels.is_empty() {
+            NextPoint::None
+        } else {
+            NextPoint::Block(labels.top().unwrap())
+        }
+    }
+
     pub fn multi(next_block_addrs: impl IntoIterator<Item = impl Borrow<Addr>>) -> Self {
         let addrs: Addrs = next_block_addrs.into_iter().collect();
         NextPoint::Multi(addrs)
