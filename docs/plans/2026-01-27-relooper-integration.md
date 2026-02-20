@@ -144,7 +144,7 @@ Use `yaxpeax` to verify it splits correctly on a branch.
 use crate::cfg::ControlFlowGraph;
 use relooper::{reloop, ShapedBlock};
 
-pub fn run_relooper(cfg: &ControlFlowGraph) -> Box<ShapedBlock<u64>> {
+pub fn run_relooper(cfg: &ControlFlowGraph) -> Box<ShapedBlock<Addr>> {
     let mut blocks = Vec::new();
     for (id, block) in &cfg.blocks {
         blocks.push((*id, block.targets.clone()));
@@ -189,7 +189,7 @@ pub struct WasmEmitter<'a> {
 }
 
 impl<'a> WasmEmitter<'a> {
-    pub fn emit(&mut self, shape: &ShapedBlock<u64>) {
+    pub fn emit(&mut self, shape: &ShapedBlock<Addr>) {
         match shape {
             ShapedBlock::Simple(block) => self.emit_simple(block),
             ShapedBlock::Loop(loop_block) => self.emit_loop(loop_block),
@@ -197,7 +197,7 @@ impl<'a> WasmEmitter<'a> {
         }
     }
 
-    fn emit_simple(&mut self, block: &SimpleBlock<u64>) {
+    fn emit_simple(&mut self, block: &SimpleBlock<Addr>) {
         // 1. Emit instructions for this block (using cfg.blocks[block.label])
         // 2. Handle branches
     }

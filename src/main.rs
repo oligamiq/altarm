@@ -4,6 +4,7 @@ pub mod memory;
 pub mod relooper_adapter;
 pub mod wasm_emitter;
 
+use crate::wasm_emitter::Addr;
 use crate::wasm_emitter::shaped_block_display::ShapedBlockDisplay as _;
 use altarm::wasm_emitter::collect_branches::CollectBranches;
 use anyhow::{Context, Result};
@@ -61,11 +62,11 @@ fn main() -> Result<()> {
     let mut module = Module::with_config(config);
 
     // 5. Lift Instructions
-    let entry_addr = elf.entry;
+    let entry_addr: Addr = elf.entry.into();
 
     // Find the code to lift
     // First try sections (if present), then fallback to program headers
-    let mut code_slice: Option<(&[u8], u64)> = None;
+    let mut code_slice: Option<(&[u8], Addr)> = None;
 
     if !elf.section_headers.is_empty() {
         for section in &elf.section_headers {
@@ -77,7 +78,7 @@ fn main() -> Result<()> {
                     continue;
                 }
 
-                let base_addr = section.sh_addr;
+                let base_addr = section.sh_addr.into();
                 if entry_addr >= base_addr && entry_addr < base_addr + section.sh_size {
                     code_slice = Some((&buffer[start..end], base_addr));
                     break;
@@ -99,7 +100,7 @@ fn main() -> Result<()> {
                     continue;
                 }
 
-                let base_addr = ph.p_vaddr;
+                let base_addr = ph.p_vaddr.into();
                 if entry_addr >= base_addr && entry_addr < base_addr + ph.p_memsz {
                     code_slice = Some((&buffer[start..end], base_addr));
                     break;

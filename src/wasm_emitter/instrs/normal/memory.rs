@@ -5,8 +5,7 @@ use walrus::ir::BinaryOp;
 use yaxpeax_arm::armv8::a64::{Instruction, Operand, SIMDSizeCode, SizeCode};
 
 use crate::wasm_emitter::{
-    cpu_utils::{Root, SimulationAround, SimulationCtx},
-    opcode_utils::OpcodeContext,
+    Addr, cpu_utils::{Root, SimulationAround, SimulationCtx}, opcode_utils::OpcodeContext
 };
 
 impl OpcodeContext {
@@ -702,7 +701,7 @@ impl OpcodeContext {
         ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
         token: &mut GhostToken<'brand>,
         inst: &Instruction,
-        pc: u64,
+        pc: Addr,
     ) {
         // ADR <Xd>, <label>
         // Calculates address of label (PC + offset), writes to Xd.
@@ -742,7 +741,7 @@ impl OpcodeContext {
         ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
         token: &mut GhostToken<'brand>,
         inst: &Instruction,
-        pc: u64,
+        pc: Addr,
     ) {
         // Operand 0: destination register (Xd)
         // Operand 1: PC-relative offset, in pages

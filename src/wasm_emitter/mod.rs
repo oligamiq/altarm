@@ -1,7 +1,9 @@
+use derive_more::{AsRef, From, Into, LowerHex, IntoIterator};
 use fnv::FnvHashMap;
 use ghost_cell::GhostToken;
+use num_traits::AsPrimitive;
 use relooper::{BranchMode, ShapedBlock, SimpleBlock};
-use std::{borrow::Borrow, cell::UnsafeCell, collections::HashMap};
+use std::{borrow::Borrow, cell::UnsafeCell, collections::HashMap, fmt::LowerHex};
 use walrus::{FunctionId, InstrSeqBuilder};
 use yaxpeax_arm::armv8::a64::Instruction;
 
@@ -27,7 +29,7 @@ pub mod opcode_utils;
 pub mod shaped_block_display;
 pub mod wasi_imports;
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, AsRef, From, Into, LowerHex)]
 pub struct Addr(u64);
 
 impl std::fmt::Debug for Addr {
@@ -36,15 +38,15 @@ impl std::fmt::Debug for Addr {
     }
 }
 
-impl From<u64> for Addr {
-    fn from(value: u64) -> Self {
-        Addr(value)
+impl std::fmt::Display for Addr {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "0x{:x}", self.0)
     }
 }
 
-impl Into<u64> for Addr {
-    fn into(self) -> u64 {
-        self.0
+impl Into<i64> for Addr {
+    fn into(self) -> i64 {
+        self.0 as i64
     }
 }
 
@@ -54,19 +56,71 @@ impl Borrow<u64> for Addr {
     }
 }
 
-#[derive(Debug, Clone)]
-pub struct Addrs(Box<[Addr]>);
+impl std::ops::Sub for Addr {
+    type Output = u64;
 
-impl<U64: Borrow<u64>> FromIterator<U64> for Addrs {
-    fn from_iter<T: IntoIterator<Item = U64>>(iter: T) -> Self {
-        let addrs = iter.into_iter().map(|u| Addr(*u.borrow())).collect();
+    fn sub(self, rhs: Self) -> Self::Output {
+        self.0 - rhs.0
+    }
+}
+
+impl std::ops::Sub for &Addr {
+    type Output = u64;
+
+    fn sub(self, rhs: Self) -> Self::Output {
+        self.0 - rhs.0
+    }
+}
+
+impl<T: AsPrimitive<i64>> std::ops::Add<T> for Addr {
+    type Output = Addr;
+
+    fn add(self, rhs: T) -> Self::Output {
+        Addr((self.0 as i64 + rhs.as_()) as u64)
+    }
+}
+
+impl<T: AsPrimitive<i64>> std::ops::Add<T> for &Addr {
+    type Output = Addr;
+
+    fn add(self, rhs: T) -> Self::Output {
+        Addr((self.0 as i64 + rhs.as_()) as u64)
+    }
+}
+
+#[derive(Debug, Clone, Default, From, IntoIterator, AsRef)]
+pub struct Addrs(
+    #[into_iterator(owned, ref)]
+    Box<[Addr]>
+);
+
+impl<T: Borrow<Addr>> FromIterator<T> for Addrs {
+    fn from_iter<I: IntoIterator<Item = T>>(iter: I) -> Self {
+        let addrs = iter.into_iter().map(|a| *a.borrow()).collect();
         Addrs(addrs)
     }
 }
 
-impl AsRef<[Addr]> for Addrs {
-    fn as_ref(&self) -> &[Addr] {
-        &self.0
+impl From<Vec<Addr>> for Addrs {
+    fn from(vec: Vec<Addr>) -> Self {
+        Addrs(vec.into_boxed_slice())
+    }
+}
+
+impl Addrs {
+    pub fn iter(&self) -> impl Iterator<Item = &Addr> {
+        self.0.iter()
+    }
+
+    pub fn contains(&self, addr: impl Borrow<Addr>) -> bool {
+        self.0.contains(addr.borrow())
+    }
+
+    pub fn twice(&self) -> Option<(Addr, Addr)> {
+        assert!(self.iter().count() == 2);
+        let min = self.iter().min().copied()?;
+        let max = self.iter().max().copied()?;
+        Some((min, max))
     }
 }
 
@@ -101,7 +155,7 @@ impl NextPoint {
         NextPoint::Block
     }
 
-    pub fn multi(next_block_addrs: impl IntoIterator<Item = impl Borrow<u64>>) -> Self {
+    pub fn multi(next_block_addrs: impl IntoIterator<Item = impl Borrow<Addr>>) -> Self {
         let addrs: Addrs = next_block_addrs.into_iter().collect();
         NextPoint::Multi(addrs)
     }
@@ -110,9 +164,22 @@ impl NextPoint {
         matches!(self, NextPoint::None)
     }
 
-    pub fn is_multi_point(&self) -> Option<&[Addr]> {
+    pub fn is_multi_point(&self) -> Option<&Addrs> {
         match &self {
-            NextPoint::Multi(addrs) => Some(addrs.as_ref()),
+            NextPoint::Multi(addrs) => Some(addrs),
+            _ => None,
+        }
+    }
+
+    pub fn is_multi_next_point(&self) -> Option<Addr> {
+        match &self {
+            NextPoint::Multi(addrs) => {
+                assert!(
+                    addrs.as_ref().len() >= 1,
+                    "Multi next point should have at least one address"
+                );
+                Some(addrs.as_ref()[0])
+            },
             _ => None,
         }
     }
@@ -148,7 +215,7 @@ pub struct WasmEmitter<
     B: Borrow<SimulationAround> + Clone,
     C: Borrow<SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>> + Clone,
     H: Borrow<FnvHashMap<u16, LoopInfo>> + Clone = FnvHashMap<u16, LoopInfo>,
-    I: Borrow<FnvHashMap<u64, BlockBreakTarget>> + Clone = FnvHashMap<u64, BlockBreakTarget>,
+    I: Borrow<FnvHashMap<Addr, BlockBreakTarget>> + Clone = FnvHashMap<Addr, BlockBreakTarget>,
 > {
     cfg: &'cfg ControlFlowGraph,
     // Map Relooper LoopId (u16) to Walrus InstrSeqId (for loop continues)
@@ -182,7 +249,7 @@ impl<
         B,
         C,
         FnvHashMap<u16, LoopInfo>,
-        FnvHashMap<u64, BlockBreakTarget>,
+        FnvHashMap<Addr, BlockBreakTarget>,
     >
 {
     /// Constructs a new `WasmEmitter` instance for translating AArch64 control flow into WebAssembly.
@@ -229,7 +296,7 @@ impl<
     B: Borrow<SimulationAround> + Clone,
     C: Borrow<SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>> + Clone,
     H: Borrow<FnvHashMap<u16, LoopInfo>> + Clone,
-    I: Borrow<FnvHashMap<u64, BlockBreakTarget>> + Clone,
+    I: Borrow<FnvHashMap<Addr, BlockBreakTarget>> + Clone,
 > WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, H, I>
 {
     pub fn debug(&self) -> bool {
@@ -254,7 +321,7 @@ impl<
         }
     }
 
-    pub fn with_block_map<U: Borrow<FnvHashMap<u64, BlockBreakTarget>> + Clone>(
+    pub fn with_block_map<U: Borrow<FnvHashMap<Addr, BlockBreakTarget>> + Clone>(
         &self,
         block_map: U,
     ) -> WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, H, U> {
@@ -364,7 +431,7 @@ impl<
         self.loop_map.borrow()
     }
 
-    pub fn block_map<'s>(&'s self) -> &'s FnvHashMap<u64, BlockBreakTarget> {
+    pub fn block_map<'s>(&'s self) -> &'s FnvHashMap<Addr, BlockBreakTarget> {
         self.block_map.borrow()
     }
 
@@ -379,20 +446,20 @@ impl<
         &self,
         token: &mut GhostToken<'brand>,
         root_brand: &mut GhostToken<'root_brand>,
-        shape: &ShapedBlock<u64>,
+        shape: &ShapedBlock<Addr>,
     ) {
         // Emit the structured block recursively.
-        self.emit_recursive(token, root_brand, shape, None, None, &[], false, true);
+        self.emit_recursive(token, root_brand, shape, None, None, &Default::default(), false, NextPoint::None);
     }
 
     fn emit_recursive(
         &self,
         token: &mut GhostToken<'brand>,
         root_token: &mut GhostToken<'root_brand>,
-        shape: &ShapedBlock<u64>,
-        term: Option<(u64, &Instruction, &[u64])>,
-        instrs: Option<(u64, &[Instruction])>,
-        next_labels: &[u64],
+        shape: &ShapedBlock<Addr>,
+        term: Option<(Addr, &Instruction, &Addrs)>,
+        instrs: Option<(Addr, &[Instruction])>,
+        next_labels: &Addrs,
         is_merged_into_multi: bool,
         next_point: NextPoint,
     ) {
@@ -402,7 +469,7 @@ impl<
                     instrs.is_none() && term.is_none() && !is_merged_into_multi,
                     "SimpleBlock should not have instrs or terminator passed separately"
                 );
-                self.emit_simple(token, root_token, simple, next_labels, non_break);
+                self.emit_simple(token, root_token, simple, next_labels, next_point);
             }
             ShapedBlock::Loop(loop_block) => {
                 self.emit_loop(
@@ -412,6 +479,7 @@ impl<
                     instrs,
                     next_labels,
                     is_merged_into_multi,
+                    next_point,
                 );
             }
             ShapedBlock::Multiple(multi) => {
@@ -423,6 +491,7 @@ impl<
                     multi,
                     next_labels,
                     is_merged_into_multi,
+                    next_point,
                 );
             }
         };
@@ -432,9 +501,9 @@ impl<
         &self,
         token: &mut GhostToken<'brand>,
         root_token: &mut GhostToken<'root_brand>,
-        branches: &fnv::FnvHashMap<u64, BranchMode>,
-        taken_addr: u64,
-        fallthrough_addr: u64,
+        branches: &fnv::FnvHashMap<Addr, BranchMode>,
+        taken_addr: Addr,
+        fallthrough_addr: Addr,
         non_break: bool,
         cond_emitter: F,
     ) where
@@ -547,7 +616,7 @@ impl<
         &self,
         token: &mut GhostToken<'brand>,
         root_token: &mut GhostToken<'root_brand>,
-        addr: u64,
+        addr: Addr,
         mode: &BranchMode,
         non_break: bool,
     ) {

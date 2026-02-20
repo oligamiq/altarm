@@ -6,6 +6,7 @@ use std::{
 use fnv::FnvHashMap;
 use ghost_cell::{GhostCell, GhostToken};
 use goblin::elf::Elf;
+use num_traits::AsPrimitive;
 use walrus::{
     ir::{LoadKind, MemArg, StoreKind},
     *,
@@ -15,9 +16,7 @@ use yaxpeax_arm::armv8::a64::{Operand, ShiftStyle};
 use crate::{
     memory::{MemoryManager, MemoryManagerWithSP},
     wasm_emitter::{
-        BlockBreakTarget, LoopInfo, WasmEmitter,
-        opcode_utils::{Calculator as _, ImmOperand, RegOperand},
-        wasi_imports::WasiImports,
+        Addr, Addrs, BlockBreakTarget, LoopInfo, WasmEmitter, opcode_utils::{Calculator as _, ImmOperand, RegOperand}, wasi_imports::WasiImports
     },
 };
 
@@ -672,24 +671,22 @@ impl<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, R: Root, B: Borrow<Simulati
     }
 
     // スタックの最初のi64の値を消費し、渡された引数に含まれているかをi32で返す。
-    pub fn contains_i64<T, TB>(&mut self, values: impl IntoIterator<Item = TB>) -> &mut Self
+    pub fn contains_addr<T>(&mut self, values: impl IntoIterator<Item = T>) -> &mut Self
     where
-        TB: Borrow<T>,
-        T: TryInto<i64> + Copy,
-        <T as TryInto<i64>>::Error: std::fmt::Debug,
+        T: Borrow<Addr>,
     {
         let mut iter = values.into_iter();
         let id = self.inner().scratch_i64_inner()[2];
         self.builder_mut()
             .local_tee(id)
             .const_(walrus::ir::Value::I64(
-                iter.next().unwrap().borrow().clone().try_into().unwrap(),
+                iter.next().unwrap().borrow().clone().into(),
             ))
             .binop(walrus::ir::BinaryOp::I64Eq);
         for v in iter {
             self.builder_mut().local_get(id);
             self.builder_mut().const_(walrus::ir::Value::I64(
-                v.borrow().clone().try_into().unwrap(),
+                v.borrow().clone().into(),
             ));
             self.builder_mut()
                 .binop(walrus::ir::BinaryOp::I64Eq)
@@ -1046,7 +1043,8 @@ impl<
         self.root().module_mut()
     }
 
-    pub fn set_branch_id(&mut self, branch_id: u64) -> &mut Self {
+    pub fn set_branch_id(&mut self, branch_id: impl Into<u64>) -> &mut Self {
+        let branch_id = branch_id.into();
         let id = self.inner().branch_id();
         if self.debug() {
             // branch_idにユニークな関数を作る
@@ -1068,14 +1066,14 @@ impl<
     pub fn is_branch_ids<'cfg, R2, B2, C2, H2, I2>(
         &mut self,
         emitter: &WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R2, B2, C2, H2, I2>,
-        valid_ids: &[u64],
+        valid_ids: &Addrs,
     ) -> &mut Self
     where
         R2: Root + 'root,
         B2: Borrow<SimulationAround> + Clone,
         C2: Borrow<SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R2, B2>> + Clone,
         H2: Borrow<FnvHashMap<u16, LoopInfo>> + Clone,
-        I2: Borrow<FnvHashMap<u64, BlockBreakTarget>> + Clone,
+        I2: Borrow<FnvHashMap<Addr, BlockBreakTarget>> + Clone,
     {
         let addrs = valid_ids
             .iter()
@@ -1090,7 +1088,7 @@ impl<
                 emitter
                     .pass(token)
                     .get_branch_id()
-                    .contains_i64::<u64, _>(valid_ids.iter());
+                    .contains_addr(valid_ids);
             },
         );
         self.builder_mut().call(fid);
@@ -1100,14 +1098,14 @@ impl<
     pub fn check_branch_ids<'cfg, R2, B2, C2, H2, I2>(
         &mut self,
         emitter: &WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R2, B2, C2, H2, I2>,
-        valid_ids: &[u64],
+        valid_ids: &Addrs,
     ) -> &mut Self
     where
         R2: Root + 'root,
         B2: Borrow<SimulationAround> + Clone,
         C2: Borrow<SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R2, B2>> + Clone,
         H2: Borrow<FnvHashMap<u16, LoopInfo>> + Clone,
-        I2: Borrow<FnvHashMap<u64, BlockBreakTarget>> + Clone,
+        I2: Borrow<FnvHashMap<Addr, BlockBreakTarget>> + Clone,
     {
         let addrs = valid_ids
             .iter()
@@ -1122,7 +1120,7 @@ impl<
                 emitter
                     .pass(token)
                     .get_branch_id()
-                    .contains_i64::<u64, _>(valid_ids.iter())
+                    .contains_addr(valid_ids)
                     .if_else(
                         None,
                         |_| {},
@@ -1297,7 +1295,7 @@ impl<
         B2: Borrow<SimulationAround> + Clone,
         C2: Borrow<SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R2, B2>> + Clone,
         H2: Borrow<FnvHashMap<u16, LoopInfo>> + Clone,
-        I2: Borrow<FnvHashMap<u64, BlockBreakTarget>> + Clone,
+        I2: Borrow<FnvHashMap<Addr, BlockBreakTarget>> + Clone,
     {
         let module = self.module_mut();
         let mut fb = FunctionBuilder::new(&mut module.types, &[], return_type);

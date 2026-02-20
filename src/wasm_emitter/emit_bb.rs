@@ -8,8 +8,7 @@ use yaxpeax_arm::armv8::a64::{Instruction, Opcode, Operand};
 
 use crate::{
     wasm_emitter::{
-        BlockBreakTarget, LoopInfo,
-        cpu_utils::{Root, SimulationAround, SimulationCtx},
+        Addr, BlockBreakTarget, LoopInfo, cpu_utils::{Root, SimulationAround, SimulationCtx}
     },
     wrap_debug,
 };
@@ -27,16 +26,16 @@ impl<
     B: Borrow<SimulationAround> + Clone,
     C: Borrow<SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>> + Clone,
     H: Borrow<FnvHashMap<u16, LoopInfo>> + Clone,
-    I: Borrow<FnvHashMap<u64, BlockBreakTarget>> + Clone,
+    I: Borrow<FnvHashMap<Addr, BlockBreakTarget>> + Clone,
 > WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, H, I>
 {
     pub fn emit_bb(
         &self,
         token: &mut GhostToken<'brand>,
         root_token: &mut GhostToken<'root_brand>,
-        start_pc: u64,
+        start_pc: Addr,
         instrs: &[Instruction],
-    ) -> u64 {
+    ) -> Addr {
         wrap_debug!(self, format!("block: 0x{start_pc:x}"), self.block_debug(), |emitter, token, root_token| => {
             emitter.emit_bb_inner(token, root_token, start_pc, instrs)
         })
@@ -46,9 +45,9 @@ impl<
         &self,
         token: &mut GhostToken<'brand>,
         root_token: &mut GhostToken<'root_brand>,
-        start_pc: u64,
+        start_pc: Addr,
         instrs: &[Instruction],
-    ) -> u64 {
+    ) -> Addr {
         // Calculate PC for each instruction. AArch64 instructions are 4 bytes.
 
         for (i, inst) in instrs.iter().enumerate() {

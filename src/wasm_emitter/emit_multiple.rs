@@ -9,7 +9,7 @@ use yaxpeax_arm::armv8::a64::{Instruction, Opcode};
 
 use crate::{
     wasm_emitter::{
-        BlockBreakTarget, LoopInfo, NextPoint, cpu_utils::{Root, SimulationAround, SimulationCtx}, get_label::GetLabel as _
+        Addr, Addrs, BlockBreakTarget, LoopInfo, NextPoint, cpu_utils::{Root, SimulationAround, SimulationCtx}, get_label::GetLabel as _
     },
     wrap_debug,
 };
@@ -27,7 +27,7 @@ impl<
     B: Borrow<SimulationAround> + Clone,
     C: Borrow<SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>> + Clone,
     H: Borrow<FnvHashMap<u16, LoopInfo>> + Clone,
-    I: Borrow<FnvHashMap<u64, BlockBreakTarget>> + Clone,
+    I: Borrow<FnvHashMap<Addr, BlockBreakTarget>> + Clone,
 > WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, H, I>
 {
     /// Emits Wasm instructions for a Relooper `MultipleBlock` (switch-like or multi-path).
@@ -41,10 +41,10 @@ impl<
         &self,
         token: &mut GhostToken<'brand>,
         root_token: &mut GhostToken<'root_brand>,
-        term: Option<(u64, &Instruction, &[u64])>,
-        instrs: Option<(u64, &[Instruction])>,
-        multi: &MultipleBlock<u64>,
-        next_labels: &[u64],
+        term: Option<(Addr, &Instruction, &Addrs)>,
+        instrs: Option<(Addr, &[Instruction])>,
+        multi: &MultipleBlock<Addr>,
+        next_labels: &Addrs,
         is_self_is_merged_into_multi: bool,
         next_point: NextPoint,
     ) {
@@ -133,8 +133,9 @@ impl<
                         "emit_multiple: CBZ terminator should have at most two handled blocks (true/false)"
                     );
 
-                    let true_block = handled.iter().find(|b| b.labels.contains(&targets[0]));
-                    let false_block = handled.iter().find(|b| b.labels.contains(&targets[1]));
+                    let (targets_min, targets_max) = targets.twice().unwrap();
+                    let true_block = handled.iter().find(|b| b.labels.contains(&targets_max));
+                    let false_block = handled.iter().find(|b| b.labels.contains(&targets_min));
 
                     if let (Some(true_block), Some(false_block)) = (true_block, false_block) {
                         assert!(
@@ -181,14 +182,14 @@ impl<
                         }
                         self.pass(token)
                             .get_branch_id()
-                            .i64_const(targets[0] as i64)
+                            .i64_const(targets_min.into())
                             .binop(walrus::ir::BinaryOp::I64Eq);
 
                         self.pass(token).binop(walrus::ir::BinaryOp::I32Or);
                     }
 
                     let root_token = &*std::cell::UnsafeCell::from_mut(root_token);
-                    let branch = |builder: &mut InstrSeqBuilder<'_>, shape: &ShapedBlock<u64>| {
+                    let branch = |builder: &mut InstrSeqBuilder<'_>, shape: &ShapedBlock<Addr>| {
                         let root_token = unsafe { &mut *root_token.get() };
                         self.with_builder_with_fn(builder, |emitter, token| {
                             emitter.emit_recursive(
@@ -199,19 +200,19 @@ impl<
                                 None,
                                 next_labels,
                                 false,
-                                false,
+                                next_point.clone(),
                             );
                         });
                     };
 
                     let set_branch = |builder: &mut InstrSeqBuilder<'_>| {
                         let root_token = unsafe { &mut *root_token.get() };
-                        if let NextPoint::Multi(ids) = next_point {
+                        if let Some(addr) = next_point.is_multi_next_point() {
                             self.with_builder_with_fn(builder, |emitter, token| {
                                 emitter
                                     .pass(token)
                                     .pass_root_token(root_token)
-                                    .set_branch_id(ids[0]);
+                                    .set_branch_id(addr);
                             });
                         }
                     };
@@ -260,7 +261,7 @@ impl<
                         self.pass(token).pass_root_token(root_token).wrap_fn(format!("check_BR_targets_{addrs}"), &[], self, |emitter, token, _| {
                             emitter.pass(token)
                                 .load_scratch_i64(0)
-                                .contains_i64::<u64, _>(targets)
+                                .contains_addr(targets)
                                 .if_else(
                                     None,
                                     |_| {},
@@ -276,7 +277,7 @@ impl<
                         let labels = handled_block.get_labels();
                         self.pass(token)
                             .load_scratch_i64(0)
-                            .contains_i64::<u64, _>(labels.iter().chain(not_br_afters.iter()))
+                            .contains_addr(labels.iter().chain(not_br_afters.iter()))
                             .if_else(
                                 None,
                                 |seq_builder| {
@@ -326,7 +327,7 @@ impl<
 
                         if is_self_is_merged_into_multi {
                             if self.ctx().debug() {
-                                self.pass(token).pass_root_token(root_token).check_branch_ids(self, &[true_l, false_l]);
+                                self.pass(token).pass_root_token(root_token).check_branch_ids(self, &[true_l, false_l].into_iter().collect());
                             }
 
                             wrap_debug!(self, format!("Bcc.{:02x?}", cond), |emitter, token, root_token| -> I32 => {
@@ -335,7 +336,7 @@ impl<
 
                             self.pass(token)
                                 .get_branch_id()
-                                .i64_const(true_l as i64)
+                                .i64_const(true_l.into())
                                 .binop(walrus::ir::BinaryOp::I64Eq);
 
                             self.pass(token).binop(walrus::ir::BinaryOp::I32Or);
@@ -347,7 +348,7 @@ impl<
 
                         let root_token = &*std::cell::UnsafeCell::from_mut(root_token);
                         let branch = |builder: &mut InstrSeqBuilder<'_>,
-                                      shape: &ShapedBlock<u64>,
+                                      shape: &ShapedBlock<Addr>,
                                       non_break: bool| {
                             let root_token = unsafe { &mut *root_token.get() };
                             self.with_builder_with_fn(builder, |emitter, token| {
@@ -460,7 +461,7 @@ impl<
                 let labels = handled_block.get_labels();
                 self.pass(token)
                     .pass_root_token(root_token)
-                    .is_branch_ids(self, &labels.iter().chain(not_br_afters.iter()).copied().collect::<Vec<_>>());
+                    .is_branch_ids(self, &labels.iter().chain(not_br_afters.iter()).collect());
                 self.pass(token)
                     .if_else(
                         None,

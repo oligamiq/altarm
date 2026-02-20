@@ -7,9 +7,7 @@ use yaxpeax_arm::armv8::a64::Opcode;
 
 use crate::{
     wasm_emitter::{
-        BlockBreakTarget, LoopInfo,
-        cpu_utils::{Root, SimulationAround, SimulationCtx},
-        opcode_utils::OpcodeContext,
+        Addr, BlockBreakTarget, LoopInfo, cpu_utils::{Root, SimulationAround, SimulationCtx}, opcode_utils::OpcodeContext
     },
     wrap_debug,
 };
@@ -30,7 +28,7 @@ impl<
     B: Borrow<SimulationAround> + Clone,
     C: Borrow<SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>> + Clone,
     H: Borrow<FnvHashMap<u16, LoopInfo>> + Clone,
-    I: Borrow<FnvHashMap<u64, BlockBreakTarget>> + Clone,
+    I: Borrow<FnvHashMap<Addr, BlockBreakTarget>> + Clone,
 > WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, H, I>
 {
     /// Emits the Wasm instruction sequence corresponding to a given ARM AArch64 instruction.
@@ -63,7 +61,7 @@ impl<
         token: &mut GhostToken<'brand>,
         root_token: &mut GhostToken<'root_brand>,
         inst: &yaxpeax_arm::armv8::a64::Instruction,
-        pc: u64,
+        pc: Addr,
     ) {
         // println!("DEBUG: Opcode: {:?}", inst.opcode); // ENABLE DEBUG PRINT
         let op = OpcodeContext::from(inst.opcode);
@@ -88,7 +86,7 @@ impl OpcodeContext {
         ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
         token: &mut GhostToken<'brand>,
         inst: &yaxpeax_arm::armv8::a64::Instruction,
-        pc: u64,
+        pc: Addr,
     ) {
         let mut passed = ctx.pass(token);
         match self.code() {

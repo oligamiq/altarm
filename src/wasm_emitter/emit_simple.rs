@@ -7,7 +7,7 @@ use walrus::ir::*;
 use yaxpeax_arm::armv8::a64::Opcode;
 
 use crate::wasm_emitter::{
-    BlockBreakTarget, LoopInfo, NextPoint, collect_branches::{CollectBranches, CollectMyBranches}, cpu_utils::{Root, SimulationAround, SimulationCtx}, get_label::GetLabel as _, shaped_block_display::ShapedBlockDisplay as _
+    Addr, Addrs, BlockBreakTarget, LoopInfo, NextPoint, collect_branches::{CollectBranches, CollectMyBranches}, cpu_utils::{Root, SimulationAround, SimulationCtx}, get_label::GetLabel as _, shaped_block_display::ShapedBlockDisplay as _
 };
 
 use super::WasmEmitter;
@@ -23,7 +23,7 @@ impl<
     B: Borrow<SimulationAround> + Clone,
     C: Borrow<SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>> + Clone,
     H: Borrow<FnvHashMap<u16, LoopInfo>> + Clone,
-    I: Borrow<FnvHashMap<u64, BlockBreakTarget>> + Clone,
+    I: Borrow<FnvHashMap<Addr, BlockBreakTarget>> + Clone,
 > WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, H, I>
 {
     /// Emits Wasm instructions for a single "simple" relooper block.
@@ -44,12 +44,12 @@ impl<
         &self,
         token: &mut GhostToken<'brand>,
         root_token: &mut GhostToken<'root_brand>,
-        block: &SimpleBlock<u64>,
-        next_labels: &[u64],
+        block: &SimpleBlock<Addr>,
+        next_labels: &Addrs,
         next_point: NextPoint,
     ) {
         if let Some(next) = &block.next {
-            let next_labels = next.get_labels();
+            let next_labels: Addrs = next.get_labels().into();
             println!(
                 "emit_simple: SimpleBlock has next with labels: {:?}",
                 next_labels
@@ -134,8 +134,8 @@ impl<
         &self,
         token: &mut GhostToken<'brand>,
         root_token: &mut GhostToken<'root_brand>,
-        block: &SimpleBlock<u64>,
-        next_labels: &[u64],
+        block: &SimpleBlock<Addr>,
+        next_labels: &Addrs,
         non_break: bool,
         next_point: NextPoint,
     ) {

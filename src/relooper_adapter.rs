@@ -1,10 +1,10 @@
-use crate::cfg::ControlFlowGraph;
+use crate::{cfg::ControlFlowGraph, wasm_emitter::Addr};
 use relooper::{ShapedBlock, reloop};
 
-pub fn run_relooper(cfg: &ControlFlowGraph) -> Box<ShapedBlock<u64>> {
+pub fn run_relooper(cfg: &ControlFlowGraph) -> Box<ShapedBlock<Addr>> {
     let mut blocks = Vec::new();
     for (id, block) in &cfg.blocks {
-        blocks.push((*id, block.targets.clone()));
+        blocks.push((*id, block.targets.iter().copied().collect()));
     }
     // Relooper requires sorted blocks (by id) to be deterministic and possibly correct mapping
     blocks.sort_by_key(|b| b.0);

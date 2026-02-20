@@ -1,7 +1,7 @@
 use std::{borrow::Borrow, collections::HashMap};
 
 use crate::wasm_emitter::{
-    BlockBreakTarget, LoopInfo, NextPoint, collect_branches::{CollectBranches, CollectMyBranches as _}, cpu_utils::Root, get_label::GetLabel
+    Addr, Addrs, BlockBreakTarget, LoopInfo, NextPoint, collect_branches::{CollectBranches, CollectMyBranches as _}, cpu_utils::Root, get_label::GetLabel
 };
 use fnv::FnvHashMap;
 use ghost_cell::GhostToken;
@@ -24,7 +24,7 @@ impl<
     B: Borrow<SimulationAround> + Clone,
     C: Borrow<SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>> + Clone,
     H: Borrow<FnvHashMap<u16, LoopInfo>> + Clone,
-    I: Borrow<FnvHashMap<u64, BlockBreakTarget>> + Clone,
+    I: Borrow<FnvHashMap<Addr, BlockBreakTarget>> + Clone,
 > WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, H, I>
 {
     /// Emits Wasm code for a structured ARM loop block provided by relooper.
@@ -39,9 +39,9 @@ impl<
         &self,
         token: &mut GhostToken<'brand>,
         root_token: &mut GhostToken<'root_brand>,
-        loop_block: &LoopBlock<u64>,
-        instrs: Option<(u64, &[Instruction])>,
-        next_labels: &[u64],
+        loop_block: &LoopBlock<Addr>,
+        instrs: Option<(Addr, &[Instruction])>,
+        next_labels: &Addrs,
         is_merged_into_multi: bool,
         next_point: NextPoint,
     ) {
@@ -64,8 +64,8 @@ impl<
         let next_labels = loop_block
             .next
             .as_ref()
-            .map(|next| next.get_labels())
-            .unwrap_or_else(|| next_labels.to_vec());
+            .map(|next| next.get_labels().into())
+            .unwrap_or_else(|| next_labels.clone());
         let branches = loop_block.collect_my_branches();
 
         let is_continue_into_multi = branches.iter().any(|(target, mode)| {
@@ -151,8 +151,8 @@ impl<
         &self,
         token: &mut GhostToken<'brand>,
         root_token: &mut GhostToken<'root_brand>,
-        loop_block: &LoopBlock<u64>,
-        next_labels: &[u64],
+        loop_block: &LoopBlock<Addr>,
+        next_labels: &Addrs,
         block_id: Option<InstrSeqId>,
         is_merged_into_multi: bool,
         is_loop_continue: bool,
@@ -222,8 +222,8 @@ impl<
         &self,
         token: &mut GhostToken<'brand>,
         root_token: &mut GhostToken<'root_brand>,
-        inner: &ShapedBlock<u64>,
-        next_labels: &[u64],
+        inner: &ShapedBlock<Addr>,
+        next_labels: &Addrs,
         is_merged_into_multi: bool,
         is_continue_into_multi: bool,
     ) {

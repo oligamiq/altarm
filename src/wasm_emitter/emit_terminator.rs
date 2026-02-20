@@ -8,8 +8,7 @@ use yaxpeax_arm::armv8::a64::{Instruction, Opcode, Operand};
 
 use crate::{
     wasm_emitter::{
-        BlockBreakTarget, FunctionInfo, LoopInfo,
-        cpu_utils::{Root, SimulationAround, SimulationCtx},
+        Addr, BlockBreakTarget, FunctionInfo, LoopInfo, NextPoint, cpu_utils::{Root, SimulationAround, SimulationCtx}
     },
     wrap_debug,
 };
@@ -27,16 +26,16 @@ impl<
     B: Borrow<SimulationAround> + Clone,
     C: Borrow<SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>> + Clone,
     H: Borrow<FnvHashMap<u16, LoopInfo>> + Clone,
-    I: Borrow<FnvHashMap<u64, BlockBreakTarget>> + Clone,
+    I: Borrow<FnvHashMap<Addr, BlockBreakTarget>> + Clone,
 > WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R, B, C, H, I>
 {
     pub fn emit_terminator(
         &self,
         token: &mut GhostToken<'brand>,
         root_token: &mut GhostToken<'root_brand>,
-        pc: u64,
+        pc: Addr,
         term: &Instruction,
-        branches: &fnv::FnvHashMap<u64, BranchMode>,
+        branches: &fnv::FnvHashMap<Addr, BranchMode>,
         next_point: NextPoint,
     ) {
         if self.ctx().debug() {
@@ -64,7 +63,7 @@ impl<
                 };
 
                 if let Some(offset) = offset_val {
-                    let target_addr = (pc as i64 + offset) as u64;
+                    let target_addr = pc + offset;
 
                     if let Some(mode) = branches.get(&target_addr) {
                         self.emit_branch_mode(token, root_token, target_addr, mode, non_break);
@@ -97,7 +96,7 @@ impl<
                 };
 
                 if let Some(offset) = offset_val {
-                    let taken_addr = (pc as i64 + offset) as u64;
+                    let taken_addr = pc + offset;
                     let fallthrough_addr = pc + 4;
 
                     self.emit_conditional_terminator(
@@ -134,7 +133,7 @@ impl<
                 };
 
                 if let (Some(reg), Some(offset)) = (get_reg_idx(&term.operands[0]), offset_val) {
-                    let taken_addr = (pc as i64 + offset) as u64;
+                    let taken_addr = pc + offset;
                     let fallthrough_addr = pc + 4;
 
                     self.emit_conditional_terminator(
@@ -171,7 +170,7 @@ impl<
                 };
 
                 if let (Some(reg), Some(offset)) = (get_reg_idx(&term.operands[0]), offset_val) {
-                    let taken_addr = (pc as i64 + offset) as u64;
+                    let taken_addr = pc + offset;
                     let fallthrough_addr = pc + 4;
 
                     self.emit_conditional_terminator(
@@ -215,7 +214,7 @@ impl<
                 if let (Some(reg), Some(bit), Some(offset)) =
                     (get_reg_idx(&term.operands[0]), bit_val, offset_val)
                 {
-                    let taken_addr = (pc as i64 + offset) as u64;
+                    let taken_addr = pc + offset;
                     let fallthrough_addr = pc + 4;
 
                     self.emit_conditional_terminator(
@@ -263,7 +262,7 @@ impl<
                 if let (Some(reg), Some(bit), Some(offset)) =
                     (get_reg_idx(&term.operands[0]), bit_val, offset_val)
                 {
-                    let taken_addr = (pc as i64 + offset) as u64;
+                    let taken_addr = pc + offset;
                     let fallthrough_addr = pc + 4;
 
                     self.emit_conditional_terminator(
@@ -301,11 +300,11 @@ impl<
                     // BL <offset>
                     // 1. Set X30 (LR) = PC + 4
                     let return_addr = pc + 4;
-                    self.pass(token).i64_const(return_addr as i64);
+                    self.pass(token).i64_const(return_addr.into());
                     self.pass(token).reg_with_zero_set(30);
 
                     // 2. Branch (handled by CFG/Relooper)
-                    let target_addr = (pc as i64 + offset) as u64;
+                    let target_addr = pc + offset;
 
                     if let Some(mode) = branches.get(&target_addr) {
                         self.emit_branch_mode(token, root_token, target_addr, mode, non_break);
