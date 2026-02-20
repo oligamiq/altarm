@@ -1,4 +1,4 @@
-use altarm::cfg::{BasicBlock, ControlFlowGraph};
+use altarm::cfg::{BasicBlockBuilder, ControlFlowGraph};
 use altarm::relooper_adapter::run_relooper;
 use fnv::FnvHashMap;
 use relooper::ShapedBlock;
@@ -8,33 +8,33 @@ fn test_relooper_linear() {
     // 0 -> 1
     let mut blocks = FnvHashMap::default();
     blocks.insert(
-        0,
-        BasicBlock {
-            addr: 0,
+        0u64.into(),
+        BasicBlockBuilder {
+            addr: 0u64.into(),
             instructions: vec![],
             terminator: None,
-            targets: vec![1],
-        },
+            targets: vec![1u64.into()],
+        }.build(),
     );
     blocks.insert(
-        1,
-        BasicBlock {
-            addr: 1,
+        1u64.into(),
+        BasicBlockBuilder {
+            addr: 1u64.into(),
             instructions: vec![],
             terminator: None,
             targets: vec![],
-        },
+        }.build(),
     );
-    let cfg = ControlFlowGraph { blocks, entry: 0 };
+    let cfg = ControlFlowGraph { blocks, entry: 0u64.into() };
     let shape = run_relooper(&cfg);
 
     match *shape {
         ShapedBlock::Simple(block) => {
-            assert_eq!(block.label, 0);
+            assert_eq!(block.label, 0u64.into());
             if let Some(next) = block.immediate {
                 match *next {
                     ShapedBlock::Simple(next_block) => {
-                        assert_eq!(next_block.label, 1);
+                        assert_eq!(next_block.label, 1u64.into());
                     }
                     _ => panic!("Expected Simple(1) after Simple(0)"),
                 }
@@ -53,26 +53,26 @@ fn test_relooper_simple_loop() {
     let mut blocks = FnvHashMap::default();
 
     blocks.insert(
-        0,
-        BasicBlock {
-            addr: 0,
+        0u64.into(),
+        BasicBlockBuilder {
+            addr: 0u64.into(),
             instructions: vec![],
             terminator: None,
-            targets: vec![1],
-        },
+            targets: vec![1u64.into()],
+        }.build(),
     );
 
     blocks.insert(
-        1,
-        BasicBlock {
-            addr: 1,
+        1u64.into(),
+        BasicBlockBuilder {
+            addr: 1u64.into(),
             instructions: vec![],
             terminator: None,
-            targets: vec![0],
-        },
+            targets: vec![0u64.into()],
+        }.build(),
     );
 
-    let cfg = ControlFlowGraph { blocks, entry: 0 };
+    let cfg = ControlFlowGraph { blocks, entry: 0u64.into() };
 
     let shape = run_relooper(&cfg);
 
@@ -82,7 +82,7 @@ fn test_relooper_simple_loop() {
             // The loop body should start with Simple(0)
             match *loop_block.inner {
                 ShapedBlock::Simple(block) => {
-                    assert_eq!(block.label, 0);
+                    assert_eq!(block.label, 0u64.into());
                 }
                 ShapedBlock::Multiple(multi) => {
                     // Could be multiple

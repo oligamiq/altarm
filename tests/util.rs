@@ -147,7 +147,6 @@ fn windows_path_to_wsl(win_path: &str) -> String {
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs;
-use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::Command;
 // --- end imports ---

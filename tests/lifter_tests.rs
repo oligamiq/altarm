@@ -1,4 +1,4 @@
-use altarm::lifter::Lifter;
+use altarm::{lifter::Lifter, wasm_emitter::Addr};
 
 #[test]
 fn test_lifter_simple_branch() {
@@ -19,7 +19,7 @@ fn test_lifter_simple_branch() {
         0x1f, 0x20, 0x03, 0xd5, // NOP
     ];
 
-    let entry = 0x1000;
+    let entry: Addr = 0x1000u64.into();
     let cfg = Lifter::lift(&code, entry, entry);
 
     // Expected blocks:
@@ -69,8 +69,8 @@ fn test_lifter_simple_branch() {
 
     let b1000 = &cfg.blocks[&0x1000];
     assert_eq!(b1000.targets.len(), 2);
-    assert!(b1000.targets.contains(&0x1008));
-    assert!(b1000.targets.contains(&0x1004));
+    assert!(b1000.targets.contains(&0x1008u64.into()));
+    assert!(b1000.targets.contains(&0x1004u64.into()));
 }
 
 #[test]
@@ -83,13 +83,13 @@ fn test_lifter_uncond_branch() {
     // Let's use B #0 for infinite loop test.
     // 0x14000000
     let code = [0x00, 0x00, 0x00, 0x14];
-    let entry = 0x2000;
+    let entry: Addr = 0x2000u64.into();
     let cfg = Lifter::lift(&code, entry, entry);
 
-    assert!(cfg.blocks.contains_key(&0x2000));
-    let block = &cfg.blocks[&0x2000];
+    assert!(cfg.blocks.contains_key(&entry));
+    let block = &cfg.blocks[&entry];
     assert_eq!(block.targets.len(), 1);
-    assert_eq!(block.targets[0], 0x2000);
+    assert_eq!(block.targets.as_ref()[0], entry);
 }
 
 #[test]
@@ -97,11 +97,11 @@ fn test_lifter_ret() {
     // RET
     // 0xd65f03c0
     let code = [0xc0, 0x03, 0x5f, 0xd6];
-    let entry = 0x3000;
+    let entry: Addr = 0x3000u64.into();
     let cfg = Lifter::lift(&code, entry, entry);
 
-    assert!(cfg.blocks.contains_key(&0x3000));
-    let block = &cfg.blocks[&0x3000];
+    assert!(cfg.blocks.contains_key(&entry));
+    let block = &cfg.blocks[&entry];
     assert!(block.targets.is_empty());
     assert!(block.terminator.is_some());
     // match block.terminator.as_ref().unwrap().opcode {
