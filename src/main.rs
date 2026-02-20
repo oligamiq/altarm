@@ -140,7 +140,7 @@ fn main() -> Result<()> {
         // MergedBranchIntoMulti | LoopContinueIntoMulti | LoopBreakIntoMulti: 対象の multiple block のすべてに飛ぶことが可能でなければならない。
 
         if debug {
-            println!("Relooper Shape:{}", shape.display_tree(2));
+            println!("Relooper Shape:{}", shape.display_tree(1));
         }
 
         let mut builder = FunctionBuilder::new(&mut module.types, &[], &[]);

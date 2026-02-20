@@ -104,7 +104,12 @@ impl<
                             .expect("Next block must have at least one label"),
                     )
                 } else {
-                    unimplemented!();
+                    assert!(next_labels.len() == 1);
+                    NextPoint::block(
+                        next_labels
+                            .top()
+                            .expect("Next block must have at least one label"),
+                    )
                 };
 
                 self.emit_simple_inner(token, root_token, block, &next_labels, new_next_point);
