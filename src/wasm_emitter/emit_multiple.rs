@@ -1,10 +1,10 @@
 use core::panic;
-use std::{borrow::Borrow, collections::HashMap};
+use std::borrow::Borrow;
 
 use fnv::FnvHashMap;
 use ghost_cell::GhostToken;
 use relooper::*;
-use walrus::{FunctionBuilder, InstrSeqBuilder, ir::*};
+use walrus::InstrSeqBuilder;
 use yaxpeax_arm::armv8::a64::{Instruction, Opcode};
 
 use crate::{
@@ -98,24 +98,11 @@ impl<
             None
         };
 
-        println!("Emitting multiple block with {:?} handled blocks", &handled);
-        println!("term: {:?}", term);
+        println!("Emitting multiple block with {handled:?} handled blocks");
+        println!("term: {term:?}");
 
         if let Some((_, term, targets)) = term {
             match &term.opcode {
-                // Opcode::BL => {
-                //     let target_addr = targets[0];
-                //     let current_pc = term_pc.expect("Terminator PC should be available for BL");
-
-                //     println!(
-                //         "emit_multiple: Handling BL from 0x{:x} to 0x{:x}",
-                //         current_pc, target_addr
-                //     );
-
-                //     // println!("handled: {:?}", handled);
-
-                //     panic!("emit_multiple: BL handling is not yet implemented");
-                // }
                 Opcode::CBZ | Opcode::CBNZ | Opcode::TBZ => {
                     assert!(
                         handled
@@ -186,7 +173,7 @@ impl<
                         }
                         self.pass(token)
                             .get_branch_id()
-                            .i64_const(targets_min.into())
+                            .i64_const(targets_max.into())
                             .binop(walrus::ir::BinaryOp::I64Eq);
 
                         self.pass(token).binop(walrus::ir::BinaryOp::I32Or);
@@ -259,7 +246,7 @@ impl<
                     if self.ctx().debug() {
                         let addrs = targets
                             .iter()
-                            .map(|id| format!("0x{id:x}"))
+                            .map(|addr| format!("{addr}"))
                             .collect::<Vec<_>>()
                             .join("_");
                         self.pass(token).pass_root_token(root_token).wrap_fn(
@@ -283,8 +270,26 @@ impl<
                     }
 
                     let mut not_br_afters = Vec::with_capacity(handled.len());
-                    for handled_block in handled {
+                    for (handled_block, next_handled_block) in handled.iter().zip(
+                        handled
+                            .iter()
+                            .skip(1)
+                            .map(Some)
+                            .chain(std::iter::repeat(None)),
+                    ) {
                         let labels = handled_block.get_labels();
+
+                        let new_next_point = if let Some(next) = next_handled_block {
+                            if handled_block.break_after {
+                                assert!(next.labels.len() == 1,);
+                                NextPoint::block(next.labels[0])
+                            } else {
+                                next_point.clone()
+                            }
+                        } else {
+                            next_point.clone()
+                        };
+
                         self.pass(token)
                             .load_scratch_i64(0)
                             .contains_addr(labels.iter().chain(not_br_afters.iter()))
@@ -300,7 +305,7 @@ impl<
                                             None,
                                             next_labels,
                                             false,
-                                            !handled_block.break_after,
+                                            new_next_point,
                                         );
                                     });
                                 },
@@ -364,7 +369,7 @@ impl<
                         let root_token = &*std::cell::UnsafeCell::from_mut(root_token);
                         let branch = |builder: &mut InstrSeqBuilder<'_>,
                                       shape: &ShapedBlock<Addr>,
-                                      non_break: bool| {
+                                      next_point: NextPoint| {
                             let root_token = unsafe { &mut *root_token.get() };
                             self.with_builder_with_fn(builder, |emitter, token| {
                                 emitter.emit_recursive(
@@ -375,7 +380,7 @@ impl<
                                     None,
                                     next_labels,
                                     false,
-                                    non_break,
+                                    next_point,
                                 );
                             });
                         };
@@ -385,23 +390,28 @@ impl<
                             self.pass(token).if_else(
                                 None,
                                 |seq_builder| {
-                                    branch(seq_builder, &true_block.inner, false);
+                                    branch(seq_builder, &true_block.inner, next_point.clone());
                                 },
                                 |else_builder| {
-                                    branch(else_builder, &false_block.inner, true);
+                                    branch(else_builder, &false_block.inner, next_point.clone());
                                 },
                             );
                         } else {
                             // relooperで作ることが可能な同等のより良い実装があるため、
                             // この状況になることはないと思うが、念のため作る。
+                            let new_next_point = NextPoint::block(false_l);
                             self.pass(token).if_else(
                                 None,
                                 |seq_builder| {
-                                    branch(seq_builder, &true_block.inner, true);
+                                    branch(seq_builder, &true_block.inner, new_next_point);
                                 },
                                 |_| {},
                             );
-                            branch(self.pass(token).builder_mut(), &false_block.inner, true);
+                            branch(
+                                self.pass(token).builder_mut(),
+                                &false_block.inner,
+                                next_point,
+                            );
                         }
                     } else if handled.len() == 1 {
                         // Single conditional branch: if-true only.
@@ -428,12 +438,12 @@ impl<
                             |seq_builder| {
                                 let root_token = unsafe { &mut *root_token.get() };
 
-                                if let NextPoint::Multi(ids) = next_point {
+                                if let Some(addr) = next_point.is_multi_next_point() {
                                     self.with_builder_with_fn(seq_builder, |emitter, token| {
                                         emitter
                                             .pass(token)
                                             .pass_root_token(root_token)
-                                            .set_branch_id(ids[0]);
+                                            .set_branch_id(addr);
                                     });
                                 }
                             },
@@ -448,7 +458,7 @@ impl<
                                         None,
                                         next_labels,
                                         false,
-                                        true,
+                                        next_point.clone(),
                                     );
                                 });
                             },
@@ -470,15 +480,33 @@ impl<
             }
         } else {
             if self.ctx().debug() {
-                let labels = multi.get_labels();
+                let labels: Addrs = multi.get_labels().into();
                 self.pass(token)
                     .pass_root_token(root_token)
                     .check_branch_ids(self, &labels);
             }
 
             let mut not_br_afters = Vec::with_capacity(handled.len());
-            for handled_block in handled {
+            for (handled_block, next_handled_block) in handled.iter().zip(
+                handled
+                    .iter()
+                    .skip(1)
+                    .map(Some)
+                    .chain(std::iter::repeat(None)),
+            ) {
                 let labels = handled_block.get_labels();
+
+                let new_next_point = if let Some(next) = next_handled_block {
+                    if handled_block.break_after {
+                        assert!(next.labels.len() == 1,);
+                        NextPoint::block(next.labels[0])
+                    } else {
+                        next_point.clone()
+                    }
+                } else {
+                    next_point.clone()
+                };
+
                 self.pass(token)
                     .pass_root_token(root_token)
                     .is_branch_ids(self, &labels.iter().chain(not_br_afters.iter()).collect());
@@ -494,7 +522,7 @@ impl<
                                 None,
                                 next_labels,
                                 false,
-                                !handled_block.break_after,
+                                new_next_point,
                             );
                         });
                     },
