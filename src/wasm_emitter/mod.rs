@@ -27,6 +27,49 @@ pub mod opcode_utils;
 pub mod shaped_block_display;
 pub mod wasi_imports;
 
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Addr(u64);
+
+impl std::fmt::Debug for Addr {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "0x{:x}", self.0)
+    }
+}
+
+impl From<u64> for Addr {
+    fn from(value: u64) -> Self {
+        Addr(value)
+    }
+}
+
+impl Into<u64> for Addr {
+    fn into(self) -> u64 {
+        self.0
+    }
+}
+
+impl Borrow<u64> for Addr {
+    fn borrow(&self) -> &u64 {
+        &self.0
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Addrs(Box<[Addr]>);
+
+impl<U64: Borrow<u64>> FromIterator<U64> for Addrs {
+    fn from_iter<T: IntoIterator<Item = U64>>(iter: T) -> Self {
+        let addrs = iter.into_iter().map(|u| Addr(*u.borrow())).collect();
+        Addrs(addrs)
+    }
+}
+
+impl AsRef<[Addr]> for Addrs {
+    fn as_ref(&self) -> &[Addr] {
+        &self.0
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum FunctionInfo {
     Root,
@@ -47,6 +90,50 @@ pub enum LoopInfo {
         continue_id: InstrSeqId,
         break_id: InstrSeqId,
     },
+}
+
+impl NextPoint {
+    pub fn none() -> Self {
+        NextPoint::None
+    }
+
+    pub fn block() -> Self {
+        NextPoint::Block
+    }
+
+    pub fn multi(next_block_addrs: impl IntoIterator<Item = impl Borrow<u64>>) -> Self {
+        let addrs: Addrs = next_block_addrs.into_iter().collect();
+        NextPoint::Multi(addrs)
+    }
+
+    pub fn is_none(&self) -> bool {
+        matches!(self, NextPoint::None)
+    }
+
+    pub fn is_multi_point(&self) -> Option<&[Addr]> {
+        match &self {
+            NextPoint::Multi(addrs) => Some(addrs.as_ref()),
+            _ => None,
+        }
+    }
+}
+
+/// そのままフローを流れていった先を表す
+/// ループの場合、ループする際に、continueを使うため、無視できる。
+/// よって、Blockかマルチかだけいる
+/// NextBlockよりも細かい単位
+#[derive(Debug, Clone)]
+pub enum NextPoint {
+    /// 次はない（関数の最後など）。これも特に何もしなくていい。
+    None,
+    /// 通常のブロック。何もしなくてよい
+    Block,
+    /// branch_idを受け取り分岐するブロックに続いている
+    /// この際、branch_idをセットしておく必要がある
+    /// MultipleBlockに続いているかではなく、IntoMultiの対象となっており、
+    /// branch_idをセットする必要があるものがMultiとなり、
+    /// そうでないものがBlockとなる
+    Multi(Addrs),
 }
 
 #[derive(Debug, Clone)]
@@ -307,7 +394,7 @@ impl<
         instrs: Option<(u64, &[Instruction])>,
         next_labels: &[u64],
         is_merged_into_multi: bool,
-        non_break: bool,
+        next_point: NextPoint,
     ) {
         match shape {
             ShapedBlock::Simple(simple) => {

@@ -9,9 +9,7 @@ use yaxpeax_arm::armv8::a64::{Instruction, Opcode};
 
 use crate::{
     wasm_emitter::{
-        BlockBreakTarget, LoopInfo,
-        cpu_utils::{Root, SimulationAround, SimulationCtx},
-        get_label::GetLabel as _,
+        BlockBreakTarget, LoopInfo, NextPoint, cpu_utils::{Root, SimulationAround, SimulationCtx}, get_label::GetLabel as _
     },
     wrap_debug,
 };
@@ -48,6 +46,7 @@ impl<
         multi: &MultipleBlock<u64>,
         next_labels: &[u64],
         is_self_is_merged_into_multi: bool,
+        next_point: NextPoint,
     ) {
         let handled = &multi.handled;
 
@@ -207,12 +206,12 @@ impl<
 
                     let set_branch = |builder: &mut InstrSeqBuilder<'_>| {
                         let root_token = unsafe { &mut *root_token.get() };
-                        if true {
+                        if let NextPoint::Multi(ids) = next_point {
                             self.with_builder_with_fn(builder, |emitter, token| {
                                 emitter
                                     .pass(token)
                                     .pass_root_token(root_token)
-                                    .set_branch_id(targets[0]);
+                                    .set_branch_id(ids[0]);
                             });
                         }
                     };
@@ -412,10 +411,10 @@ impl<
                             None,
                             |seq_builder| {
                                 let root_token = unsafe { &mut *root_token.get() };
-                                // 次が分岐を受け入れるのならば、アドレスをセットする必要がある
-                                if true {
+
+                                if let NextPoint::Multi(ids) = next_point {
                                     self.with_builder_with_fn(seq_builder, |emitter, token| {
-                                        emitter.pass(token).pass_root_token(root_token).set_branch_id(targets[0]);
+                                        emitter.pass(token).pass_root_token(root_token).set_branch_id(ids[0]);
                                     });
                                 }
                             },

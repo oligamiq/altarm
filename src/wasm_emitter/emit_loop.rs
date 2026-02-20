@@ -1,10 +1,7 @@
 use std::{borrow::Borrow, collections::HashMap};
 
 use crate::wasm_emitter::{
-    BlockBreakTarget, LoopInfo,
-    collect_branches::{CollectBranches, CollectMyBranches as _},
-    cpu_utils::Root,
-    get_label::GetLabel,
+    BlockBreakTarget, LoopInfo, NextPoint, collect_branches::{CollectBranches, CollectMyBranches as _}, cpu_utils::Root, get_label::GetLabel
 };
 use fnv::FnvHashMap;
 use ghost_cell::GhostToken;
@@ -46,6 +43,7 @@ impl<
         instrs: Option<(u64, &[Instruction])>,
         next_labels: &[u64],
         is_merged_into_multi: bool,
+        next_point: NextPoint,
     ) {
         println!("Emitting loop block with ID: {}", loop_block.loop_id);
 

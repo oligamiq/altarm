@@ -7,11 +7,7 @@ use walrus::ir::*;
 use yaxpeax_arm::armv8::a64::Opcode;
 
 use crate::wasm_emitter::{
-    BlockBreakTarget, LoopInfo,
-    collect_branches::{CollectBranches, CollectMyBranches},
-    cpu_utils::{Root, SimulationAround, SimulationCtx},
-    get_label::GetLabel as _,
-    shaped_block_display::ShapedBlockDisplay as _,
+    BlockBreakTarget, LoopInfo, NextPoint, collect_branches::{CollectBranches, CollectMyBranches}, cpu_utils::{Root, SimulationAround, SimulationCtx}, get_label::GetLabel as _, shaped_block_display::ShapedBlockDisplay as _
 };
 
 use super::WasmEmitter;
@@ -50,7 +46,7 @@ impl<
         root_token: &mut GhostToken<'root_brand>,
         block: &SimpleBlock<u64>,
         next_labels: &[u64],
-        non_break: bool,
+        next_point: NextPoint,
     ) {
         if let Some(next) = &block.next {
             let next_labels = next.get_labels();
@@ -72,16 +68,6 @@ impl<
             let is_merged_into_multi = branches.iter().any(|(target, mode)| {
                 matches!(mode, BranchMode::MergedBranchIntoMulti) && next_labels.contains(target)
             });
-
-            if next_labels.contains(&0x1010a48) {
-                println!("### emit_simple: Next block labels: {:?}", next_labels);
-                println!("### emit_simple: Current block label: {:x}", block.label);
-                println!("### emit_simple: Current block branches: {:?}", branches);
-                println!(
-                    "### emit_simple: Current block shape tree: {}",
-                    block.display_tree(2)
-                );
-            }
 
             if is_merged_branch || is_merged_into_multi {
                 assert!(!(is_merged_branch && is_merged_into_multi));
@@ -151,6 +137,7 @@ impl<
         block: &SimpleBlock<u64>,
         next_labels: &[u64],
         non_break: bool,
+        next_point: NextPoint,
     ) {
         if let Some(shape) = &block.immediate {
             match &**shape {

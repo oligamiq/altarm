@@ -37,8 +37,7 @@ impl<
         pc: u64,
         term: &Instruction,
         branches: &fnv::FnvHashMap<u64, BranchMode>,
-        is_merged_into_multi: bool,
-        non_break: bool,
+        next_point: NextPoint,
     ) {
         if self.ctx().debug() {
             println!("Emitting terminator at 0x{:x}: {:?}", pc, term);
