@@ -406,14 +406,26 @@ impl<
                         });
 
                         let root_token = &*std::cell::UnsafeCell::from_mut(root_token);
-                        let branch =
-                            |builder: &mut InstrSeqBuilder<'_>, shape: &ShapedBlock<u64>| {
+
+                        // Emit the true block.
+                        self.pass(token).if_else(
+                            None,
+                            |seq_builder| {
                                 let root_token = unsafe { &mut *root_token.get() };
-                                self.with_builder_with_fn(builder, |emitter, token| {
+                                // 次が分岐を受け入れるのならば、アドレスをセットする必要がある
+                                if true {
+                                    self.with_builder_with_fn(seq_builder, |emitter, token| {
+                                        emitter.pass(token).pass_root_token(root_token).set_branch_id(targets[0]);
+                                    });
+                                }
+                            },
+                            |else_builder| {
+                                let root_token = unsafe { &mut *root_token.get() };
+                                self.with_builder_with_fn(else_builder, |emitter, token| {
                                     emitter.emit_recursive(
                                         token,
                                         root_token,
-                                        shape,
+                                        &true_block.inner,
                                         None,
                                         None,
                                         next_labels,
@@ -421,15 +433,6 @@ impl<
                                         true,
                                     );
                                 });
-                            };
-
-                        // Emit the true block.
-                        self.pass(token).if_else(
-                            None,
-                            |_| {},
-                            |else_builder| {
-                                branch(else_builder, &true_block.inner);
-                                // No else block.
                             },
                         );
                     } else {
