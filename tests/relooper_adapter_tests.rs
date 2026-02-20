@@ -14,7 +14,8 @@ fn test_relooper_linear() {
             instructions: vec![],
             terminator: None,
             targets: vec![1u64.into()],
-        }.build(),
+        }
+        .build(),
     );
     blocks.insert(
         1u64.into(),
@@ -23,9 +24,13 @@ fn test_relooper_linear() {
             instructions: vec![],
             terminator: None,
             targets: vec![],
-        }.build(),
+        }
+        .build(),
     );
-    let cfg = ControlFlowGraph { blocks, entry: 0u64.into() };
+    let cfg = ControlFlowGraph {
+        blocks,
+        entry: 0u64.into(),
+    };
     let shape = run_relooper(&cfg);
 
     match *shape {
@@ -59,7 +64,8 @@ fn test_relooper_simple_loop() {
             instructions: vec![],
             terminator: None,
             targets: vec![1u64.into()],
-        }.build(),
+        }
+        .build(),
     );
 
     blocks.insert(
@@ -69,10 +75,14 @@ fn test_relooper_simple_loop() {
             instructions: vec![],
             terminator: None,
             targets: vec![0u64.into()],
-        }.build(),
+        }
+        .build(),
     );
 
-    let cfg = ControlFlowGraph { blocks, entry: 0u64.into() };
+    let cfg = ControlFlowGraph {
+        blocks,
+        entry: 0u64.into(),
+    };
 
     let shape = run_relooper(&cfg);
 

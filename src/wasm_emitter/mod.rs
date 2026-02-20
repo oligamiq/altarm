@@ -711,12 +711,16 @@ impl<
                 // or is handled by the enclosing structure. We don't need an explicit branch.
                 println!("block_map: {:?}", self.block_map());
 
-                if let Some(next_addrs) = next_point.is_multi_point() && next_addrs.contains(&addr) {
+                if let Some(next_addrs) = next_point.is_multi_point()
+                    && next_addrs.contains(&addr)
+                {
                     println!("Emitting MergedBranch to next multi-point address: {addr}");
                     self.pass(token)
                         .pass_root_token(root_token)
                         .set_branch_id(addr);
-                } else if let Some(next_addr) = next_point.is_block_point() && next_addr == addr {
+                } else if let Some(next_addr) = next_point.is_block_point()
+                    && next_addr == addr
+                {
                     println!("Emitting MergedBranch to next block-point address: {addr}");
                     // No explicit branch needed (natural flow)
                 } else if let Some(block_id) = self.block_map().get(&addr) {
@@ -743,13 +747,13 @@ impl<
                 }
             }
             BranchMode::MergedBranchIntoMulti => {
-                if let Some(next_addrs) = next_point.is_multi_point() && next_addrs.contains(&addr) {
-                        println!(
-                            "Emitting MergedBranchIntoMulti to next multi-point address: {addr}"
-                        );
-                        self.pass(token)
-                            .pass_root_token(root_token)
-                            .set_branch_id(addr);
+                if let Some(next_addrs) = next_point.is_multi_point()
+                    && next_addrs.contains(&addr)
+                {
+                    println!("Emitting MergedBranchIntoMulti to next multi-point address: {addr}");
+                    self.pass(token)
+                        .pass_root_token(root_token)
+                        .set_branch_id(addr);
                 } else if let Some(block_id) = self.block_map().get(&addr) {
                     println!("Emitting MergedBranchIntoMulti to block ID: {block_id:?}");
                     match block_id {

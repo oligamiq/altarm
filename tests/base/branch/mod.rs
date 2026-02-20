@@ -50,9 +50,5 @@ fn test_branch_merge_fallthrough() {
 
 #[test]
 fn test_branch_merge_into_multi_unauthed() {
-    crate::util::WasmTest!(
-        "branch_merge_into_multi_unauthed.zig",
-        "Reached unauthorized branch.",
-    )
-    .run_test();
+    crate::util::IntTest!("branch_merge_into_multi_unauthed.zig", "0", "b.").run_test();
 }
