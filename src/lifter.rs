@@ -167,10 +167,6 @@ impl Lifter {
                             Opcode::Bcc(_) => {
                                 if let Some(offset) = Self::get_pc_offset(&inst.operands[0]) {
                                     let dest = curr_addr + offset;
-                                    println!(
-                                        "Found Bcc with target 0x{:x} at 0x{:x}",
-                                        dest, curr_addr
-                                    );
                                     add_target(dest);
                                     if dest != next_addr {
                                         add_target(next_addr);
@@ -205,6 +201,8 @@ impl Lifter {
                 println!("  CUT POINT: 0x{cp:x}");
             }
         }
+
+        let cut_point_set: HashSet<Addr> = sorted_cut_points.iter().copied().collect();
 
         // --- Pass 2: Build Blocks ---
         for &start_addr in &sorted_cut_points {
@@ -269,15 +267,21 @@ impl Lifter {
                         if is_terminator {
                             current_block.set_terminator(inst.clone());
 
+                            let mut add_target = |target: Addr| {
+                                if cut_point_set.contains(&target) {
+                                    current_block.add_target(target);
+                                }
+                            };
+
                             match inst.opcode {
                                 Opcode::B => {
                                     if let Some(offset) = Self::get_pc_offset(&inst.operands[0]) {
-                                        current_block.add_target(curr_addr + offset);
+                                        add_target(curr_addr + offset);
                                     }
                                 }
                                 Opcode::BL => {
                                     if let Some(offset) = Self::get_pc_offset(&inst.operands[0]) {
-                                        current_block.add_target(curr_addr + offset);
+                                        add_target(curr_addr + offset);
                                     }
                                     // current_block.add_target(next_addr);
                                 }
@@ -285,30 +289,30 @@ impl Lifter {
                                 Opcode::BR | Opcode::BLR => {
                                     if let Some(targets) = br_targets.get(&curr_addr) {
                                         for &t in targets {
-                                            current_block.add_target(t);
+                                            add_target(t);
                                         }
                                     }
                                     if inst.opcode == Opcode::BLR {
-                                        current_block.add_target(next_addr);
+                                        add_target(next_addr);
                                     }
                                 }
                                 Opcode::CBZ | Opcode::CBNZ => {
                                     if let Some(offset) = Self::get_pc_offset(&inst.operands[1]) {
-                                        current_block.add_target(curr_addr + offset);
+                                        add_target(curr_addr + offset);
                                     }
-                                    current_block.add_target(next_addr);
+                                    add_target(next_addr);
                                 }
                                 Opcode::TBZ | Opcode::TBNZ => {
                                     if let Some(offset) = Self::get_pc_offset(&inst.operands[2]) {
-                                        current_block.add_target(curr_addr + offset);
+                                        add_target(curr_addr + offset);
                                     }
-                                    current_block.add_target(next_addr);
+                                    add_target(next_addr);
                                 }
                                 Opcode::Bcc(_) => {
                                     if let Some(offset) = Self::get_pc_offset(&inst.operands[0]) {
-                                        current_block.add_target(curr_addr + offset);
+                                        add_target(curr_addr + offset);
                                     }
-                                    current_block.add_target(next_addr);
+                                    add_target(next_addr);
                                 }
                                 _ => {}
                             }
