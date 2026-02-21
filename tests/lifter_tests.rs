@@ -109,3 +109,146 @@ fn test_lifter_ret() {
     //    _ => panic!("Expected RET"),
     // }
 }
+
+#[test]
+fn test_lifter_blr_fallthrough_from_dump() {
+    // From zig_hello.dump:
+    // 0x1010b34: f8408668 ldr x8, [x19], #0x8
+    // 0x1010b38: d63f0100 blr x8
+    // 0x1010b3c: d1000694 sub x20, x20, #0x1
+    // 0x1010b40: d65f03c0 ret
+    let code: [u8; 16] = [
+        0x68, 0x86, 0x40, 0xf8, // ldr x8, [x19], #0x8
+        0x00, 0x01, 0x3f, 0xd6, // blr x8
+        0x94, 0x06, 0x00, 0xd1, // sub x20, x20, #0x1
+        0xc0, 0x03, 0x5f, 0xd6, // ret
+    ];
+    let entry: Addr = 0x1000u64.into();
+    let cfg = Lifter::lift(&code, entry, entry);
+
+    let blr_fallthrough: Addr = 0x1008u64.into();
+    assert!(cfg.blocks.contains_key(&entry));
+    assert!(cfg.blocks.contains_key(&blr_fallthrough));
+
+    let block = &cfg.blocks[&entry];
+    assert!(block.targets.contains(&blr_fallthrough));
+}
+
+#[test]
+fn test_lifter_blr_loop_from_dump() {
+    // From zig_hello.dump:
+    // 0x1010b34: f8408668 ldr x8, [x19], #0x8
+    // 0x1010b38: d63f0100 blr x8
+    // 0x1010b3c: d1000694 sub x20, x20, #0x1
+    // 0x1010b40: b5ffffb4 cbnz x20, 0x1010b34
+    // 0x1010b44: d65f03c0 ret
+    let code: [u8; 20] = [
+        0x68, 0x86, 0x40, 0xf8, // ldr x8, [x19], #0x8
+        0x00, 0x01, 0x3f, 0xd6, // blr x8
+        0x94, 0x06, 0x00, 0xd1, // sub x20, x20, #0x1
+        0xb4, 0xff, 0xff, 0xb5, // cbnz x20, 0x1000
+        0xc0, 0x03, 0x5f, 0xd6, // ret
+    ];
+    let entry: Addr = 0x1000u64.into();
+    let cfg = Lifter::lift(&code, entry, entry);
+
+    let loop_block_addr: Addr = 0x1008u64.into();
+    let loop_block = &cfg.blocks[&loop_block_addr];
+    assert!(loop_block.targets.contains(&entry));
+    assert!(loop_block.targets.contains(&0x1010u64.into()));
+}
+
+fn encode_adr(rd: u8, imm: i64) -> u32 {
+    let immlo = (imm & 0x3) as u32;
+    let immhi = ((imm >> 2) & 0x7ffff) as u32;
+    0x10000000u32 | (immlo << 29) | (immhi << 5) | (rd as u32)
+}
+
+#[test]
+fn test_lifter_br_jump_table_adr_ldrsw_and_from_dump() {
+    // Pattern from zig_hello.dump (0x101105c+):
+    // adr x9, ...
+    // and x8, x8, #0x7
+    // ldrsw x11, [x9, x8, lsl #2]
+    // add x10, x10, x11
+    // br x10
+    let entry: Addr = 0x1000u64.into();
+    let mut code = Vec::new();
+    code.extend_from_slice(&encode_adr(9, 0x18).to_le_bytes()); // adr x9, table
+    code.extend_from_slice(&encode_adr(10, 0x1c).to_le_bytes()); // adr x10, base
+    code.extend_from_slice(&0x9240_0908u32.to_le_bytes()); // and x8, x8, #0x7
+    code.extend_from_slice(&0xb8a8_792bu32.to_le_bytes()); // ldrsw x11, [x9, x8, lsl #2]
+    code.extend_from_slice(&0x8b0b_014au32.to_le_bytes()); // add x10, x10, x11
+    code.extend_from_slice(&0xd61f_0140u32.to_le_bytes()); // br x10
+    code.extend_from_slice(&0x0000_0000u32.to_le_bytes()); // table[0]
+    code.extend_from_slice(&0x0000_0004u32.to_le_bytes()); // table[1]
+    code.extend_from_slice(&0x0000_0008u32.to_le_bytes()); // table[2]
+    code.extend_from_slice(&0x0000_000cu32.to_le_bytes()); // table[3]
+    code.extend_from_slice(&0x0000_0010u32.to_le_bytes()); // table[4]
+    code.extend_from_slice(&0x0000_0014u32.to_le_bytes()); // table[5]
+    code.extend_from_slice(&0x0000_0018u32.to_le_bytes()); // table[6]
+    code.extend_from_slice(&0x0000_001cu32.to_le_bytes()); // table[7]
+    while code.len() < 0x40 {
+        code.extend_from_slice(&[0x1f, 0x20, 0x03, 0xd5]); // nop
+    }
+
+    let cfg = Lifter::lift(&code, entry, entry);
+
+    let block = &cfg.blocks[&entry];
+    assert!(block.targets.contains(&(entry + 0x20)));
+    assert!(block.targets.contains(&(entry + 0x24)));
+}
+
+#[test]
+fn test_lifter_blr_pointer_chain_from_dump() {
+    // Pattern from zig_hello.dump (0x1010ca8+):
+    // ldr x9, [x0, #0x18]!
+    // ldr x9, [x9, #0x10]
+    // blr x9
+    let code: [u8; 16] = [
+        0x09, 0x8c, 0x41, 0xf8, // ldr x9, [x0, #0x18]!
+        0x29, 0x09, 0x40, 0xf9, // ldr x9, [x9, #0x10]
+        0x20, 0x01, 0x3f, 0xd6, // blr x9
+        0xc0, 0x03, 0x5f, 0xd6, // ret
+    ];
+    let entry: Addr = 0x1000u64.into();
+    let cfg = Lifter::lift(&code, entry, entry);
+
+    let block = &cfg.blocks[&entry];
+    assert!(block.targets.contains(&(entry + 0x0c)));
+}
+
+#[test]
+fn test_lifter_blr_pointer_array_postindex_from_dump() {
+    // Pattern from zig_hello.dump (0x1010b18+):
+    // adrp x19, ...
+    // adrp x8, ...
+    // ldr x19, [x19, #imm]
+    // ldr x8, [x8, #imm]
+    // sub x8, x8, x19
+    // lsr x20, x8, #3
+    // cbz x20, end
+    // ldr x8, [x19], #0x8
+    // blr x8
+    // sub x20, x20, #0x1
+    // cbnz x20, loop
+    let code: [u8; 48] = [
+        0x93, 0x00, 0x00, 0xb0, // adrp x19, 0x0
+        0x88, 0x00, 0x00, 0xb0, // adrp x8, 0x0
+        0x73, 0x76, 0x47, 0xf9, // ldr x19, [x19, #0xee8]
+        0x08, 0x79, 0x47, 0xf9, // ldr x8, [x8, #0xef0]
+        0x08, 0x01, 0x13, 0xcb, // sub x8, x8, x19
+        0x14, 0xfd, 0x43, 0xd3, // lsr x20, x8, #3
+        0xb4, 0x00, 0x00, 0xb4, // cbz x20, +0x18
+        0x68, 0x86, 0x40, 0xf8, // ldr x8, [x19], #0x8
+        0x00, 0x01, 0x3f, 0xd6, // blr x8
+        0x94, 0x06, 0x00, 0xd1, // sub x20, x20, #0x1
+        0xb5, 0xff, 0xff, 0xb5, // cbnz x20, -0x10
+        0xc0, 0x03, 0x5f, 0xd6, // ret
+    ];
+    let entry: Addr = 0x1000u64.into();
+    let cfg = Lifter::lift(&code, entry, entry);
+
+    let loop_block = &cfg.blocks[&(entry + 0x1c)];
+    assert!(loop_block.targets.contains(&(entry + 0x24)));
+}

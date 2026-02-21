@@ -130,10 +130,20 @@ impl Lifter {
                                     }
                                     br_targets.insert(curr_addr, targets);
                                 } else {
+                                    if inst.opcode == Opcode::BR {
+                                        panic!(
+                                            "Failed to analyze {:?} at 0x{:x} for jump table targets\ninstrs: {:?}",
+                                            inst.opcode, curr_addr, history
+                                        );
+                                    }
+                                }
+                                if inst.opcode == Opcode::BLR {
                                     panic!(
-                                        "Failed to analyze {:?} at 0x{:x} for jump table targets\ninstrs: {:?}",
-                                        inst.opcode, curr_addr, history
+                                        "Unsupported BLR without analyzable jump table at 0x{:x}\ninstrs: {:?}",
+                                        curr_addr, history
                                     );
+                                    // DEBUG: keep fallthrough path even if jump table analysis fails.
+                                    // add_target(next_addr);
                                 }
                                 // No fallthrough for BR
                             }
@@ -270,6 +280,10 @@ impl Lifter {
                                             current_block.add_target(t);
                                         }
                                     }
+                                    // if inst.opcode == Opcode::BLR {
+                                    //     // DEBUG: keep fallthrough path even if jump table analysis fails.
+                                    //     current_block.add_target(next_addr);
+                                    // }
                                 }
                                 Opcode::CBZ | Opcode::CBNZ => {
                                     if let Some(offset) = Self::get_pc_offset(&inst.operands[1]) {
@@ -341,15 +355,9 @@ impl Lifter {
             _ => return None,
         };
 
-        let (add_idx, add_inst) = history.iter().enumerate().rev().find(|(_, (_, inst))| {
-            if inst.opcode == Opcode::ADD {
-                match inst.operands[0] {
-                    Operand::Register(_, r) if r == br_reg => true,
-                    _ => false,
-                }
-            } else {
-                false
-            }
+        let (add_idx, add_inst) = Self::find_last(history, |(_, inst)| {
+            inst.opcode == Opcode::ADD
+                && matches!(inst.operands[0], Operand::Register(_, r) if r == br_reg)
         })?;
 
         let (ref_reg, offset_reg) = match (add_inst.1.operands[1], add_inst.1.operands[2]) {
@@ -360,18 +368,7 @@ impl Lifter {
 
         let history_before_add = &history[..add_idx];
 
-        let ref_val = history_before_add.iter().rev().find_map(|(addr, inst)| {
-            if inst.opcode == Opcode::ADR {
-                if let Operand::Register(_, r) = inst.operands[0] {
-                    if r == ref_reg {
-                        if let Operand::PCOffset(off) = inst.operands[1] {
-                            return Some(addr + off);
-                        }
-                    }
-                }
-            }
-            None
-        })?;
+        let ref_val = Self::resolve_adr(history_before_add, ref_reg)?;
 
         let (ldrsw_idx, ldrsw_inst) =
             history_before_add
@@ -394,10 +391,48 @@ impl Lifter {
 
         let history_before_ldrsw = &history_before_add[..ldrsw_idx];
 
-        let table_base = history_before_ldrsw.iter().rev().find_map(|(addr, inst)| {
+        let table_base = Self::resolve_adr(history_before_ldrsw, base_reg)?;
+        let table_size = Self::resolve_and_mask(history_before_ldrsw, index_reg)?;
+
+        let mut targets = Vec::new();
+        for i in 0..table_size {
+            let entry_addr = table_base + (i * 4);
+            if entry_addr < base_addr {
+                continue;
+            }
+            let offset_in_code = (entry_addr - base_addr) as usize;
+            if offset_in_code + 4 > code.len() {
+                break;
+            }
+
+            let entry_val = Self::read_i32(code, offset_in_code)?;
+
+            let target = ref_val + entry_val;
+            targets.push(target);
+        }
+
+        Some(targets)
+    }
+
+    fn find_last<F>(
+        history: &[(Addr, Instruction)],
+        mut predicate: F,
+    ) -> Option<(usize, &(Addr, Instruction))>
+    where
+        F: FnMut(&(Addr, Instruction)) -> bool,
+    {
+        history
+            .iter()
+            .enumerate()
+            .rev()
+            .find(|(_, item)| predicate(item))
+    }
+
+    fn resolve_adr(history: &[(Addr, Instruction)], reg: u16) -> Option<Addr> {
+        history.iter().rev().find_map(|(addr, inst)| {
             if inst.opcode == Opcode::ADR {
                 if let Operand::Register(_, r) = inst.operands[0] {
-                    if r == base_reg {
+                    if r == reg {
                         if let Operand::PCOffset(off) = inst.operands[1] {
                             return Some(addr + off);
                         }
@@ -405,9 +440,11 @@ impl Lifter {
                 }
             }
             None
-        })?;
+        })
+    }
 
-        let table_size = history_before_ldrsw.iter().rev().find_map(|(_, inst)| {
+    fn resolve_and_mask(history: &[(Addr, Instruction)], index_reg: u16) -> Option<u64> {
+        history.iter().rev().find_map(|(_, inst)| {
             if inst.opcode == Opcode::AND {
                 let is_dest_index = match inst.operands[0] {
                     Operand::RegisterOrSP(_, r) => r == index_reg,
@@ -425,26 +462,11 @@ impl Lifter {
                 }
             }
             None
-        })?;
+        })
+    }
 
-        let mut targets = Vec::new();
-        for i in 0..table_size {
-            let entry_addr = table_base + (i * 4);
-            if entry_addr < base_addr {
-                continue;
-            }
-            let offset_in_code = (entry_addr - base_addr) as usize;
-            if offset_in_code + 4 > code.len() {
-                break;
-            }
-
-            let entry_bytes: [u8; 4] = code[offset_in_code..offset_in_code + 4].try_into().ok()?;
-            let entry_val = i32::from_le_bytes(entry_bytes);
-
-            let target = ref_val + entry_val;
-            targets.push(target);
-        }
-
-        Some(targets)
+    fn read_i32(code: &[u8], offset: usize) -> Option<i32> {
+        let entry_bytes: [u8; 4] = code.get(offset..offset + 4)?.try_into().ok()?;
+        Some(i32::from_le_bytes(entry_bytes))
     }
 }
