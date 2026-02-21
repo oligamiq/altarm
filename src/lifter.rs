@@ -130,20 +130,13 @@ impl Lifter {
                                     }
                                     br_targets.insert(curr_addr, targets);
                                 } else {
-                                    if inst.opcode == Opcode::BR {
-                                        panic!(
-                                            "Failed to analyze {:?} at 0x{:x} for jump table targets\ninstrs: {:?}",
-                                            inst.opcode, curr_addr, history
-                                        );
-                                    }
+                                    panic!(
+                                        "Failed to analyze {:?} at 0x{:x} for jump table targets\ninstrs: {:?}",
+                                        inst.opcode, curr_addr, history
+                                    );
                                 }
                                 if inst.opcode == Opcode::BLR {
-                                    panic!(
-                                        "Unsupported BLR without analyzable jump table at 0x{:x}\ninstrs: {:?}",
-                                        curr_addr, history
-                                    );
-                                    // DEBUG: keep fallthrough path even if jump table analysis fails.
-                                    // add_target(next_addr);
+                                    add_target(next_addr);
                                 }
                                 // No fallthrough for BR
                             }
@@ -280,10 +273,9 @@ impl Lifter {
                                             current_block.add_target(t);
                                         }
                                     }
-                                    // if inst.opcode == Opcode::BLR {
-                                    //     // DEBUG: keep fallthrough path even if jump table analysis fails.
-                                    //     current_block.add_target(next_addr);
-                                    // }
+                                    if inst.opcode == Opcode::BLR {
+                                        current_block.add_target(next_addr);
+                                    }
                                 }
                                 Opcode::CBZ | Opcode::CBNZ => {
                                     if let Some(offset) = Self::get_pc_offset(&inst.operands[1]) {
@@ -355,10 +347,32 @@ impl Lifter {
             _ => return None,
         };
 
-        let (add_idx, add_inst) = Self::find_last(history, |(_, inst)| {
+        if let Some(targets) =
+            Self::analyze_jump_table_adr_ldrsw_and(br_reg, history, code, base_addr)
+        {
+            return Some(targets);
+        }
+
+        if br_inst.opcode == Opcode::BLR && Self::analyze_blr_indirect_call(br_reg, history) {
+            return Some(Vec::new());
+        }
+
+        None
+    }
+
+    fn analyze_jump_table_adr_ldrsw_and(
+        br_reg: u16,
+        history: &[(Addr, Instruction)],
+        code: &[u8],
+        base_addr: Addr,
+    ) -> Option<Vec<Addr>> {
+        let (add_idx, add_inst) = match Self::find_last(history, |(_, inst)| {
             inst.opcode == Opcode::ADD
                 && matches!(inst.operands[0], Operand::Register(_, r) if r == br_reg)
-        })?;
+        }) {
+            Some(found) => found,
+            None => return None,
+        };
 
         let (ref_reg, offset_reg) = match (add_inst.1.operands[1], add_inst.1.operands[2]) {
             (Operand::Register(_, r1), Operand::Register(_, r2)) => (r1, r2),
@@ -469,4 +483,24 @@ impl Lifter {
         let entry_bytes: [u8; 4] = code.get(offset..offset + 4)?.try_into().ok()?;
         Some(i32::from_le_bytes(entry_bytes))
     }
+
+    fn analyze_blr_indirect_call(br_reg: u16, history: &[(Addr, Instruction)]) -> bool {
+        let (ldr_idx, ldr_inst) = match Self::find_last(history, |(_, inst)| {
+            inst.opcode == Opcode::LDR
+                && matches!(inst.operands[0], Operand::Register(_, r) if r == br_reg)
+        }) {
+            Some(found) => found,
+            None => return false,
+        };
+
+        match ldr_inst.1.operands[1] {
+            Operand::RegPostIndex(_, _) => true,
+            Operand::RegPreIndex(_, _, _) => history[..ldr_idx].iter().rev().any(|(_, inst)| {
+                inst.opcode == Opcode::LDR
+                    && matches!(inst.operands[0], Operand::Register(_, r) if r == br_reg)
+            }),
+            _ => false,
+        }
+    }
+
 }
