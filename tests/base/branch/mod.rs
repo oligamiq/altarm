@@ -52,3 +52,8 @@ fn test_branch_merge_fallthrough() {
 fn test_branch_merge_into_multi_unauthed() {
     crate::util::IntTest!("branch_merge_into_multi_unauthed.zig", "0", "b.").run_test();
 }
+
+#[test]
+fn test_blr_basic() {
+    crate::util::IntTest!("blr_basic.zig", "42", "blr").run_test();
+}

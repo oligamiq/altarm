@@ -1,0 +1,30 @@
+const std = @import("std");
+
+pub export fn _start() void {
+    const val: u64 = 0x123456789abcdef0;
+    var res: u64 = 0;
+
+    // stur with negative offset
+    asm volatile (
+        \\ mov x0, %[in]
+        \\ stur x0, [sp, #-8]
+        \\ ldur %[out], [sp, #-8]
+        : [out] "=r" (res),
+        : [in] "r" (val),
+        : .{ .x0 = true, .memory = true }
+    );
+
+    var exit_code: u64 = 0;
+    if (res == val) {
+        exit_code = 42;
+    }
+
+    asm volatile (
+        \\ mov x0, %[code]
+        \\ mov x8, #93
+        \\ svc #0
+        :
+        : [code] "r" (exit_code),
+        : .{ .x0 = true, .x8 = true, .memory = true }
+    );
+}
