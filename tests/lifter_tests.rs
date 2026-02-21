@@ -238,10 +238,13 @@ fn test_lifter_blr_register_deref_from_dump() {
 #[test]
 fn test_lifter_bcc_target_missing_from_cfg() {
     // b.hs +0x20 (from zig_hello.dump: 0x54000102)
-    let code: [u8; 8] = [
-        0x02, 0x01, 0x00, 0x54, // b.hs +0x20
-        0x1f, 0x20, 0x03, 0xd5, // nop
-    ];
+    let mut code = Vec::new();
+    code.extend_from_slice(&[0x02, 0x01, 0x00, 0x54]); // b.hs +0x20
+    code.extend_from_slice(&[0x1f, 0x20, 0x03, 0xd5]); // nop
+    while code.len() < 0x20 {
+        code.extend_from_slice(&[0x1f, 0x20, 0x03, 0xd5]); // nop
+    }
+    code.extend_from_slice(&[0xc0, 0x03, 0x5f, 0xd6]); // ret
     let entry: Addr = 0x1000u64.into();
     let _cfg = Lifter::lift(&code, entry, entry);
 }
