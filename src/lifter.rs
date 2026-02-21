@@ -342,18 +342,17 @@ impl Lifter {
             }
         }
 
-        // targetsに含まれていないブロックを特定する
-        let all_targets: HashSet<Addr> = cfg
-            .blocks
-            .values()
-            .flat_map(|b| b.targets.iter().copied())
-            .collect();
-        for block in cfg.blocks.values() {
-            if block.addr != cfg.entry && !all_targets.contains(&block.addr) {
-                panic!(
-                    "Block at 0x{:x} is not the entry and is not targeted by any block! (Targets: {:?})",
-                    block.addr, all_targets
-                );
+        loop {
+            let all_targets: HashSet<Addr> = cfg
+                .blocks
+                .values()
+                .flat_map(|b| b.targets.iter().copied())
+                .collect();
+            let before_len = cfg.blocks.len();
+            cfg.blocks
+                .retain(|addr, _| *addr == cfg.entry || all_targets.contains(addr));
+            if cfg.blocks.len() == before_len {
+                break;
             }
         }
 
