@@ -1,6 +1,6 @@
 use crate::{
     cfg::{BasicBlockBuilder, ControlFlowGraph},
-    wasm_emitter::Addr,
+    wasm_emitter::{Addr, opcode_utils::{Calculator as _, ImmOperand}},
 };
 use core::panic;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -90,7 +90,18 @@ impl Lifter {
                                 // DO NOT add_target(next_addr)
                             }
                             Opcode::BRK => {
-                                // No fallthrough for BRK
+                                    // Support only brk #0x1 for now, which we treat as a special "exit with code 5" signal for testing purposes.
+                                    if ImmOperand::is(&inst.operands[0]) {
+                                        let imm = ImmOperand::from(&inst.operands[0]).calc();
+                                        if imm == 0x1 {
+                                            add_target(next_addr); // allow discovery of blocks after BRK, but they won't be targets
+                                        } else {
+                                            panic!("Unsupported BRK immediate value: 0x{:x}", imm);
+                                        }
+                                    } else {
+                                        println!("Unsupported BRK operand type: {:?}", inst.operands[0]);
+                                        panic!("Unsupported BRK operand type");
+                                    }
                             }
                             Opcode::BL => {
                                 if let Some(offset) = Self::get_pc_offset(&inst.operands[0]) {
@@ -102,6 +113,7 @@ impl Lifter {
                             }
                             Opcode::RET => {
                                 // No fallthrough for RET
+                                cut_points.insert(next_addr); // allow discovery of blocks after RET, but they won't be targets
                             }
                             Opcode::BR => {
                                 if let Some(targets) =
@@ -120,6 +132,9 @@ impl Lifter {
                                 // No fallthrough for BR
                             }
                             Opcode::BLR => {
+                                unimplemented!(
+                                    "Indirect branches with link (BLR) are not yet supported. They require dynamic handling that is not currently implemented."
+                                );
                                 // No fallthrough for BLR
                             }
                             Opcode::CBZ | Opcode::CBNZ => {
