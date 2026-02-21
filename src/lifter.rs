@@ -77,7 +77,14 @@ impl Lifter {
                         let mut add_target = |target: Addr| {
                             if is_valid_addr(target) {
                                 cut_points.insert(target);
-                                discovery_queue.push_back(target);
+                                if !discovery_queue.contains(&target) {
+                                    discovery_queue.push_back(target);
+                                }
+                            } else {
+                                println!(
+                                    "Invalid target 0x{:x} from instruction at 0x{:x} (opcode: {:?}), skipping",
+                                    target, curr_addr, inst.opcode
+                                );
                             }
                         };
 
@@ -159,12 +166,18 @@ impl Lifter {
                             }
                             Opcode::Bcc(_) => {
                                 if let Some(offset) = Self::get_pc_offset(&inst.operands[0]) {
-                                    add_target(curr_addr + offset);
+                                    let dest = curr_addr + offset;
+                                    println!(
+                                        "Found Bcc with target 0x{:x} at 0x{:x}",
+                                        dest, curr_addr
+                                    );
+                                    add_target(dest);
+                                    if dest != next_addr {
+                                        add_target(next_addr);
+                                    }
                                 } else {
                                     panic!("Bcc instruction without valid PC offset operand");
                                 }
-                                // only add once for fallthrough
-                                add_target(next_addr);
                             }
                             _ => {}
                         }

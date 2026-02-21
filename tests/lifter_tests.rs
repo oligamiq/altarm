@@ -250,6 +250,25 @@ fn test_lifter_bcc_target_missing_from_cfg() {
 }
 
 #[test]
+fn test_lifter_bcc_sequence_from_dump() {
+    // Sequence from zig_hello.dump at 0x1011ea4.
+    let code: [u8; 40] = [
+        0x1f, 0x00, 0x01, 0xeb, // cmp x0, x1
+        0x02, 0x01, 0x00, 0x54, // b.hs +0x20
+        0xe8, 0x03, 0x00, 0xaa, // mov x8, x0
+        0xa2, 0x00, 0x00, 0xb4, // cbz x2, +0x14
+        0x29, 0x14, 0x40, 0x38, // ldrb w9, [x1], #1
+        0x42, 0x04, 0x00, 0xd1, // sub x2, x2, #1
+        0x09, 0x15, 0x00, 0x38, // strb w9, [x8], #1
+        0xa2, 0xff, 0xff, 0xb5, // cbnz x2, -0xc
+        0xc0, 0x03, 0x5f, 0xd6, // ret
+        0x08, 0x04, 0x00, 0xd1, // sub x8, x0, #1
+    ];
+    let entry: Addr = 0x1000u64.into();
+    let _cfg = Lifter::lift(&code, entry, entry);
+}
+
+#[test]
 fn test_lifter_blr_pointer_array_postindex_from_dump() {
     // Pattern from zig_hello.dump (0x1010b18+):
     // adrp x19, ...
