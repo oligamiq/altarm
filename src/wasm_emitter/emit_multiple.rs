@@ -245,7 +245,14 @@ impl<
                         term.opcode
                     );
                 }
-                Opcode::BR => {
+                Opcode::BR | Opcode::BLR => {
+                    if term.opcode == Opcode::BLR {
+                        let return_addr = term_pc.expect("BLR should have term_pc") + 4;
+                        let return_addr: i64 = return_addr.into();
+                        self.pass(token)
+                            .i64_const(return_addr)
+                            .global_set(self.ctx().cpu().reg()[30]);
+                    }
                     self.pass(token)
                         .reg_operand(&term.operands[0])
                         .save_scratch_i64(0);
