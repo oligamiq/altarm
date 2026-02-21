@@ -187,8 +187,10 @@ impl Lifter {
             .filter(|&addr| is_valid_addr(addr))
             .collect();
         sorted_cut_points.sort();
-        for &cp in &sorted_cut_points {
-            println!("  CUT POINT: 0x{cp:x}");
+        if std::env::var("ALTARM_LIFTER_DEBUG").is_ok() {
+            for &cp in &sorted_cut_points {
+                println!("  CUT POINT: 0x{cp:x}");
+            }
         }
 
         // --- Pass 2: Build Blocks ---
@@ -290,11 +292,8 @@ impl Lifter {
                                     current_block.add_target(next_addr);
                                 }
                                 Opcode::Bcc(_) => {
-                                    for op in &inst.operands {
-                                        if let Some(offset) = Self::get_pc_offset(op) {
-                                            current_block.add_target(curr_addr + offset);
-                                            break;
-                                        }
+                                    if let Some(offset) = Self::get_pc_offset(&inst.operands[0]) {
+                                        current_block.add_target(curr_addr + offset);
                                     }
                                     current_block.add_target(next_addr);
                                 }
@@ -495,6 +494,7 @@ impl Lifter {
 
         match ldr_inst.1.operands[1] {
             Operand::RegPostIndex(_, _) => true,
+            Operand::RegPreIndex(_, 0, false) => true,
             Operand::RegPreIndex(_, _, _) => history[..ldr_idx].iter().rev().any(|(_, inst)| {
                 inst.opcode == Opcode::LDR
                     && matches!(inst.operands[0], Operand::Register(_, r) if r == br_reg)
@@ -502,5 +502,4 @@ impl Lifter {
             _ => false,
         }
     }
-
 }

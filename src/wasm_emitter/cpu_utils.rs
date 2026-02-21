@@ -977,11 +977,17 @@ impl<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, R: Root, B: Borrow<Simulati
             self.builder_mut().call(id);
         } else {
             let id = self.inner().branch_id();
-            self.builder_mut().global_get(id).unop(walrus::ir::UnaryOp::I64Eqz).if_else(None, |_| {
-            }, |ebuilder| {
-                // assert failure: trap
-                ebuilder.unreachable();
-            });
+            self.builder_mut()
+                .global_get(id)
+                .unop(walrus::ir::UnaryOp::I64Eqz)
+                .if_else(
+                    None,
+                    |_| {},
+                    |ebuilder| {
+                        // assert failure: trap
+                        ebuilder.unreachable();
+                    },
+                );
         }
         self
     }
@@ -1085,7 +1091,10 @@ impl<
             fb.name(format!("set_branch_id_0x{branch_id:x}"));
             let mut builder = fb.func_body();
             let assert_id = self.inner().assert_clear_branch_id_func().unwrap();
-            builder.call(assert_id).i64_const(branch_id as i64).global_set(id);
+            builder
+                .call(assert_id)
+                .i64_const(branch_id as i64)
+                .global_set(id);
 
             let func_id = fb.finish(vec![], &mut self.module_mut().funcs);
             self.builder_mut().call(func_id);
@@ -1639,10 +1648,14 @@ impl SimulationAround {
             let mut b = fb.func_body();
             b.global_get(branch_id);
             b.unop(walrus::ir::UnaryOp::I64Eqz);
-            b.if_else(None, |_| {}, |builder| {
-                // assert failure: trap
-                builder.unreachable();
-            });
+            b.if_else(
+                None,
+                |_| {},
+                |builder| {
+                    // assert failure: trap
+                    builder.unreachable();
+                },
+            );
             let func_id = fb.finish(vec![], &mut module.funcs);
             Some(func_id)
         } else {

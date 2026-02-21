@@ -219,6 +219,34 @@ fn test_lifter_blr_pointer_chain_from_dump() {
 }
 
 #[test]
+fn test_lifter_blr_register_deref_from_dump() {
+    // Pattern from zig_hello.dump (0x1010d3c+):
+    // ldr x9, [x8]
+    // blr x9
+    let code: [u8; 12] = [
+        0x09, 0x01, 0x40, 0xf9, // ldr x9, [x8]
+        0x20, 0x01, 0x3f, 0xd6, // blr x9
+        0xc0, 0x03, 0x5f, 0xd6, // ret
+    ];
+    let entry: Addr = 0x1000u64.into();
+    let cfg = Lifter::lift(&code, entry, entry);
+
+    let block = &cfg.blocks[&entry];
+    assert!(block.targets.contains(&(entry + 0x08)));
+}
+
+#[test]
+fn test_lifter_bcc_target_missing_from_cfg() {
+    // b.hs +0x20 (from zig_hello.dump: 0x54000102)
+    let code: [u8; 8] = [
+        0x02, 0x01, 0x00, 0x54, // b.hs +0x20
+        0x1f, 0x20, 0x03, 0xd5, // nop
+    ];
+    let entry: Addr = 0x1000u64.into();
+    let _cfg = Lifter::lift(&code, entry, entry);
+}
+
+#[test]
 fn test_lifter_blr_pointer_array_postindex_from_dump() {
     // Pattern from zig_hello.dump (0x1010b18+):
     // adrp x19, ...
