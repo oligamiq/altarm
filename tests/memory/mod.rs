@@ -4,6 +4,7 @@ pub mod ldr;
 pub mod ldrb;
 pub mod ldrh;
 pub mod ldur;
+pub mod mrs;
 pub mod stp;
 pub mod str;
 pub mod strb;

@@ -3,6 +3,22 @@ fn test_add_reg_i64() {
     crate::util::IntTest!("add_reg_i64.zig", "42", "add").run_test();
 }
 #[test]
+fn test_add_zero_zero() {
+    crate::util::IntTest!("add_zero_zero.zig", "42", "add").run_test();
+}
+#[test]
+fn test_add_max_one() {
+    crate::util::IntTest!("add_max_one.zig", "42", "add").run_test();
+}
+#[test]
+fn test_add_neg_one_pos_one() {
+    crate::util::IntTest!("add_neg_one_pos_one.zig", "42", "add").run_test();
+}
+#[test]
+fn test_add_max_max() {
+    crate::util::IntTest!("add_max_max.zig", "42", "add").run_test();
+}
+#[test]
 fn test_add_zero_rhs_i64() {
     crate::util::IntTest!("add_zero_rhs_i64.zig", "42", "add").run_test();
 }
