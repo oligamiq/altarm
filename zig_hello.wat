@@ -334,6 +334,7 @@
       else
       end
     end
+    unreachable
   )
   (func (;3;) (type 0)
     global.get 8
