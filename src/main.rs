@@ -165,6 +165,7 @@ fn main() -> Result<()> {
         });
 
         // Finish function...
+        builder.func_body().unreachable();
         let func_id = builder.finish(vec![], &mut module.funcs);
 
         // module.start = Some(func_id);
