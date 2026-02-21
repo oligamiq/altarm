@@ -1,6 +1,9 @@
 use crate::{
     cfg::{BasicBlockBuilder, ControlFlowGraph},
-    wasm_emitter::{Addr, opcode_utils::{Calculator as _, ImmOperand}},
+    wasm_emitter::{
+        Addr,
+        opcode_utils::{Calculator as _, ImmOperand},
+    },
 };
 use core::panic;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -90,18 +93,21 @@ impl Lifter {
                                 // DO NOT add_target(next_addr)
                             }
                             Opcode::BRK => {
-                                    // Support only brk #0x1 for now, which we treat as a special "exit with code 5" signal for testing purposes.
-                                    if ImmOperand::is(&inst.operands[0]) {
-                                        let imm = ImmOperand::from(&inst.operands[0]).calc();
-                                        if imm == 0x1 {
-                                            add_target(next_addr); // allow discovery of blocks after BRK, but they won't be targets
-                                        } else {
-                                            panic!("Unsupported BRK immediate value: 0x{:x}", imm);
-                                        }
+                                // Support only brk #0x1 for now, which we treat as a special "exit with code 5" signal for testing purposes.
+                                if ImmOperand::is(&inst.operands[0]) {
+                                    let imm = ImmOperand::from(&inst.operands[0]).calc();
+                                    if imm == 0x1 {
+                                        add_target(next_addr); // allow discovery of blocks after BRK, but they won't be targets
                                     } else {
-                                        println!("Unsupported BRK operand type: {:?}", inst.operands[0]);
-                                        panic!("Unsupported BRK operand type");
+                                        panic!("Unsupported BRK immediate value: 0x{:x}", imm);
                                     }
+                                } else {
+                                    println!(
+                                        "Unsupported BRK operand type: {:?}",
+                                        inst.operands[0]
+                                    );
+                                    panic!("Unsupported BRK operand type");
+                                }
                             }
                             Opcode::BL => {
                                 if let Some(offset) = Self::get_pc_offset(&inst.operands[0]) {
@@ -115,7 +121,7 @@ impl Lifter {
                                 // No fallthrough for RET
                                 cut_points.insert(next_addr); // allow discovery of blocks after RET, but they won't be targets
                             }
-                            Opcode::BR => {
+                            Opcode::BR | Opcode::BLR => {
                                 if let Some(targets) =
                                     Self::analyze_jump_table(&inst, &history, code, base_addr)
                                 {
@@ -125,17 +131,11 @@ impl Lifter {
                                     br_targets.insert(curr_addr, targets);
                                 } else {
                                     panic!(
-                                        "Failed to analyze BR instruction at 0x{:x} for jump table targets\ninstrs: {:?}",
-                                        curr_addr, history
+                                        "Failed to analyze {:?} at 0x{:x} for jump table targets\ninstrs: {:?}",
+                                        inst.opcode, curr_addr, history
                                     );
                                 }
                                 // No fallthrough for BR
-                            }
-                            Opcode::BLR => {
-                                unimplemented!(
-                                    "Indirect branches with link (BLR) are not yet supported. They require dynamic handling that is not currently implemented."
-                                );
-                                // No fallthrough for BLR
                             }
                             Opcode::CBZ | Opcode::CBNZ => {
                                 if let Some(offset) = Self::get_pc_offset(&inst.operands[1]) {
@@ -264,14 +264,13 @@ impl Lifter {
                                     // current_block.add_target(next_addr);
                                 }
                                 Opcode::RET => {}
-                                Opcode::BR => {
+                                Opcode::BR | Opcode::BLR => {
                                     if let Some(targets) = br_targets.get(&curr_addr) {
                                         for &t in targets {
                                             current_block.add_target(t);
                                         }
                                     }
                                 }
-                                Opcode::BLR => {}
                                 Opcode::CBZ | Opcode::CBNZ => {
                                     if let Some(offset) = Self::get_pc_offset(&inst.operands[1]) {
                                         current_block.add_target(curr_addr + offset);
