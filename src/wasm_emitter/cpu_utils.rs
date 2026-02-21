@@ -6,7 +6,6 @@ use std::{
 use fnv::FnvHashMap;
 use ghost_cell::{GhostCell, GhostToken};
 use goblin::elf::Elf;
-use num_traits::AsPrimitive;
 use walrus::{
     ir::{LoadKind, MemArg, StoreKind},
     *,
@@ -85,6 +84,9 @@ pub struct SimulationAround {
     /// Clear branch ID
     #[getset(get_copy = "pub")]
     clear_branch_id_func: Option<FunctionId>,
+    /// Check branch ID is 0
+    #[getset(get_copy = "pub")]
+    assert_clear_branch_id_func: Option<FunctionId>,
     /// Debug mode flag
     #[getset(get_copy = "pub")]
     debug: bool,
@@ -968,6 +970,22 @@ impl<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, R: Root, B: Borrow<Simulati
         self
     }
 
+    /// branch_idが0であるべき
+    pub fn assert_clear_branch_id(&mut self) -> &mut Self {
+        if self.debug() {
+            let id = self.inner().assert_clear_branch_id_func().unwrap();
+            self.builder_mut().call(id);
+        } else {
+            let id = self.inner().branch_id();
+            self.builder_mut().global_get(id).unop(walrus::ir::UnaryOp::I64Eqz).if_else(None, |_| {
+            }, |ebuilder| {
+                // assert failure: trap
+                ebuilder.unreachable();
+            });
+        }
+        self
+    }
+
     pub fn test_bit_is_zero_i64(&mut self, bit_idx: u8) -> &mut Self {
         self.builder_mut()
             .i64_const(1 << bit_idx)
@@ -1066,7 +1084,8 @@ impl<
             let mut fb = FunctionBuilder::new(&mut self.module_mut().types, &[], &[]);
             fb.name(format!("set_branch_id_0x{branch_id:x}"));
             let mut builder = fb.func_body();
-            builder.i64_const(branch_id as i64).global_set(id);
+            let assert_id = self.inner().assert_clear_branch_id_func().unwrap();
+            builder.call(assert_id).i64_const(branch_id as i64).global_set(id);
 
             let func_id = fb.finish(vec![], &mut self.module_mut().funcs);
             self.builder_mut().call(func_id);
@@ -1552,7 +1571,7 @@ impl SimulationAround {
         set_global_name(module, flag_c, "flag_c");
         set_global_name(module, flag_v, "flag_v");
 
-        let mut gen_vreg = |module: &mut Module| {
+        let gen_vreg = |module: &mut Module| {
             module
                 .globals
                 .add_local(ValType::V128, true, InitExpr::Value(ir::Value::V128(0)))
@@ -1614,6 +1633,22 @@ impl SimulationAround {
             None
         };
 
+        let assert_clear_branch_id_func = if debug {
+            let mut fb = FunctionBuilder::new(&mut module.types, &[], &[]);
+            fb.name("assert_clear_branch_id".to_string());
+            let mut b = fb.func_body();
+            b.global_get(branch_id);
+            b.unop(walrus::ir::UnaryOp::I64Eqz);
+            b.if_else(None, |_| {}, |builder| {
+                // assert failure: trap
+                builder.unreachable();
+            });
+            let func_id = fb.finish(vec![], &mut module.funcs);
+            Some(func_id)
+        } else {
+            None
+        };
+
         let cpu = SimulatedCpu {
             reg,
             sp,
@@ -1642,6 +1677,7 @@ impl SimulationAround {
             twice_func_id,
             get_branch_id_func,
             clear_branch_id_func,
+            assert_clear_branch_id_func,
             debug,
             block_debug,
         })
