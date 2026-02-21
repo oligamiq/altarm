@@ -1,4 +1,4 @@
-use derive_more::{AsRef, From, Into, IntoIterator, LowerHex};
+use derive_more::{AsRef, From, Into, IntoIterator, LowerHex, Index};
 use fnv::FnvHashMap;
 use ghost_cell::GhostToken;
 use num_traits::AsPrimitive;
@@ -97,7 +97,7 @@ impl Addr {
     }
 }
 
-#[derive(Debug, Clone, Default, From, IntoIterator, AsRef)]
+#[derive(Debug, Clone, Default, From, IntoIterator, AsRef, Index)]
 pub struct Addrs(#[into_iterator(owned, ref)] Box<[Addr]>);
 
 impl<T: Borrow<Addr>> FromIterator<T> for Addrs {
@@ -120,17 +120,6 @@ impl Addrs {
 
     pub fn contains(&self, addr: impl Borrow<Addr>) -> bool {
         self.0.contains(addr.borrow())
-    }
-
-    pub fn twice(&self) -> Option<(Addr, Addr)> {
-        assert!(self.iter().count() == 2);
-        let min = self.iter().min().copied()?;
-        let max = self.iter().max().copied()?;
-        Some((min, max))
-    }
-
-    pub fn top(&self) -> Option<Addr> {
-        self.iter().min().copied()
     }
 
     pub fn len(&self) -> usize {
@@ -177,7 +166,7 @@ impl NextPoint {
         if labels.is_empty() {
             NextPoint::None
         } else {
-            NextPoint::Block(labels.top().unwrap())
+            NextPoint::Block(*labels.iter().next().expect("Next labels must not be empty"))
         }
     }
 
