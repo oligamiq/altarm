@@ -121,6 +121,7 @@ impl Lifter {
                                 } else {
                                     panic!("BL instruction without valid PC offset operand");
                                 }
+                                cut_points.insert(next_addr); // allow discovery of blocks after BL, but they won't be targets
                                 // add_target(next_addr);
                             }
                             Opcode::RET => {
@@ -201,43 +202,22 @@ impl Lifter {
             }
         }
 
-        let cut_point_set: HashSet<Addr> = sorted_cut_points.iter().copied().collect();
-
         // --- Pass 2: Build Blocks ---
         for &start_addr in &sorted_cut_points {
-            let offset = (start_addr - base_addr) as usize;
-            // [DEBUG] PASS2: cut point 0x{:x} offset={} is_valid_addr={} code.len={}
-            // start_addr, offset, is_valid_addr(start_addr), code.len()
-            if !is_valid_addr(start_addr) {
-                // [DEBUG]   SKIP: 0x{:x} is not a valid addr (not inserted)
-                // start_addr
-                continue;
-            }
-
-            // Special case: if start_addr is EXACTLY at the end, insert empty block, skip decoding.
-            if offset >= code.len() {
-                // [DEBUG]   INSERT EMPTY BLOCK: 0x{:x} (offset {} == code.len {})
-                // start_addr, offset, code.len()
-                cfg.blocks
-                    .insert(start_addr, BasicBlockBuilder::new(start_addr).build());
-                // [DEBUG]   INSERTED (empty): 0x{:x} (start_addr)
-                // [DEBUG]   CFG KEYS NOW: {:?} (cfg.blocks.keys().collect::<Vec<_>>())
-                continue;
-            }
-
-            // [DEBUG]   INSERT NORMAL BLOCK: 0x{:x} (start_addr)
             let mut current_block = BasicBlockBuilder::new(start_addr);
 
             let mut curr_addr = start_addr;
 
             loop {
-                if curr_addr != start_addr && sorted_cut_points.binary_search(&curr_addr).is_ok() {
+                if curr_addr != start_addr && sorted_cut_points.contains(&curr_addr) {
                     current_block.set_target(Addrs::Single(curr_addr));
                     assert!(current_block.terminator().is_none());
                     break;
                 }
 
-                if !is_valid_addr(curr_addr) {
+                if curr_addr >= base_addr + code.len() as u64 {
+                    current_block.set_target(Addrs::None);
+                    assert!(current_block.terminator().is_none());
                     break;
                 }
 
@@ -267,7 +247,7 @@ impl Lifter {
                             current_block.set_terminator(inst.clone());
 
                             let mut set_target = |target: Addrs| {
-                                assert!(target.iter().all(|t| cut_point_set.contains(&t)), "Target 0x{:?} from instruction at 0x{:x} (opcode: {:?}) is not a valid cut point", target, curr_addr, inst.opcode);
+                                assert!(target.iter().all(|t| sorted_cut_points.contains(&t)), "Target 0x{:?} from instruction at 0x{:x} (opcode: {:?}) is not a valid cut point", target, curr_addr, inst.opcode);
                                 current_block.set_target(target);
                             };
 
@@ -278,7 +258,7 @@ impl Lifter {
                                 }
                                 Opcode::BL => {
                                     let offset = Self::get_pc_offset(&inst.operands[0]).unwrap();
-                                    set_target(Addrs::NextAndJump { next: next_addr, jump: curr_addr + offset });
+                                    set_target(Addrs::Single (curr_addr + offset));
                                 }
                                 Opcode::RET => {
                                     set_target(Addrs::None);

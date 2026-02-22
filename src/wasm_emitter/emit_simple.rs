@@ -204,7 +204,7 @@ impl<
                             pc,
                             term,
                             &Default::default(),
-                            NextPoint::block(next_labels.unwrap().first()),
+                            next_labels.map(|labels| NextPoint::Block(labels.first())).unwrap_or(NextPoint::None),
                         );
                     }
 
