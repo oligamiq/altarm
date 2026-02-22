@@ -90,6 +90,7 @@
       call $"block: 0x10108d0"
       call $CBNZ
       if ;; label = @2
+      else
         call $"block: 0x10108dc"
         loop ;; label = @3
           block ;; label = @4
@@ -98,240 +99,238 @@
             if ;; label = @5
               call $"block: 0x1010908"
             else
-            end
-            call $"block: 0x10108f0"
-            call $"#func229 Bcc.00"
-            if ;; label = @5
-              call $"block: 0x1010900"
-              br 1 (;@4;)
-            else
-            end
-            call $"block: 0x10108f8"
-            call $CBZ
-            if ;; label = @5
-              call $"block: 0x1010914"
-              call $"#func231 CBZ"
+              call $"block: 0x10108f0"
+              call $"#func230 Bcc.00"
               if ;; label = @6
+                call $"block: 0x1010900"
               else
-                block ;; label = @7
-                  loop ;; label = @8
-                    block ;; label = @9
-                      call $"block: 0x101092c"
-                      call $"#func232 Bcc.00"
-                      if ;; label = @10
-                        call $"block: 0x1010948"
-                      else
-                      end
-                      call $"block: 0x1010938"
-                      call $Bcc.01
-                      if ;; label = @10
-                      else
-                        call $"block: 0x1010940"
-                      end
-                    end
-                    call $"block: 0x1010950"
-                    call $"CBNZ reg x8 != 0"
-                    if ;; label = @9
-                      br 1 (;@8;)
-                    else
-                      br 2 (;@7;)
-                    end
-                  end
-                end
-              end
-              block ;; label = @6
-                call $"block: 0x101095c"
-                call $"#func235 CBNZ"
+                call $"block: 0x10108f8"
+                call $CBZ
                 if ;; label = @7
-                  call $"block: 0x1010970"
-                else
-                  call $"block: 0x1010960"
-                end
-              end
-              block ;; label = @6
-                call $"block: 0x1010980"
-                call $Bcc.03
-                if ;; label = @7
-                  call $set_branch_id_0x1010a08
-                else
-                  call $"block: 0x10109d4"
-                  call $"#func239 CBZ"
+                  call $"block: 0x1010914"
+                  call $"#func232 CBZ"
                   if ;; label = @8
-                    call $"block: 0x1010a24"
                   else
-                    call $"block: 0x1010a04"
-                  end
-                end
-              end
-              call $check_branch_ids_0x1010a08_0x1010a48
-              call $check_branch_ids_0x1010a08
-              if ;; label = @6
-                call $"block: 0x1010a08"
-              else
-              end
-              call $check_branch_ids_0x1010a48_0x1010a08
-              if ;; label = @6
-                call $"block: 0x1010a48"
-                i64.const 16845396
-                global.set 30
-                call $"block: 0x1011c84"
-                call $"#func240 CBZ"
-                if ;; label = @7
-                else
-                  call $"block: 0x1011c88"
-                  block ;; label = @8
-                    loop ;; label = @9
-                      block ;; label = @10
-                        call $"block: 0x1011ce4"
-                        call $TBZ
-                        if ;; label = @11
-                        else
-                          call $"block: 0x1011d08"
+                    block ;; label = @9
+                      loop ;; label = @10
+                        block ;; label = @11
+                          call $"block: 0x101092c"
+                          call $"#func233 Bcc.00"
+                          if ;; label = @12
+                            call $"block: 0x1010948"
+                          else
+                            call $"block: 0x1010938"
+                            call $Bcc.01
+                            if ;; label = @13
+                            else
+                              call $"block: 0x1010940"
+                            end
+                          end
                         end
-                      end
-                      block ;; label = @10
-                        call $"block: 0x1011d0c"
-                        call $"#func150 TBZ"
+                        call $"block: 0x1010950"
+                        call $"CBNZ reg x8 != 0"
                         if ;; label = @11
+                          br 1 (;@10;)
                         else
-                          call $"block: 0x1011d1c"
+                          br 2 (;@9;)
                         end
-                      end
-                      block ;; label = @10
-                        call $"block: 0x1011d20"
-                        call $"#func156 TBZ"
-                        if ;; label = @11
-                        else
-                          call $"block: 0x1011d3c"
-                        end
-                      end
-                      block ;; label = @10
-                        call $"block: 0x1011d40"
-                        call $"#func160 TBZ"
-                        if ;; label = @11
-                        else
-                          call $"block: 0x1011d50"
-                        end
-                      end
-                      block ;; label = @10
-                        call $"block: 0x1011d54"
-                        call $"#func166 TBZ"
-                        if ;; label = @11
-                        else
-                          call $"block: 0x1011d70"
-                        end
-                      end
-                      block ;; label = @10
-                        call $"block: 0x1011d74"
-                        call $"#func170 TBZ"
-                        if ;; label = @11
-                        else
-                          call $"block: 0x1011d84"
-                        end
-                      end
-                      block ;; label = @10
-                        call $"block: 0x1011d88"
-                        call $"#func176 TBZ"
-                        if ;; label = @11
-                        else
-                          call $"block: 0x1011da4"
-                        end
-                      end
-                      block ;; label = @10
-                        call $"block: 0x1011da8"
-                        call $"#func180 TBZ"
-                        if ;; label = @11
-                        else
-                          call $"block: 0x1011db8"
-                        end
-                      end
-                      block ;; label = @10
-                        call $"block: 0x1011dbc"
-                        call $"#func186 TBZ"
-                        if ;; label = @11
-                        else
-                          call $"block: 0x1011dd8"
-                        end
-                      end
-                      block ;; label = @10
-                        call $"block: 0x1011ddc"
-                        call $"#func190 TBZ"
-                        if ;; label = @11
-                        else
-                          call $"block: 0x1011dec"
-                        end
-                      end
-                      block ;; label = @10
-                        call $"block: 0x1011df0"
-                        call $"#func196 TBZ"
-                        if ;; label = @11
-                        else
-                          call $"block: 0x1011e0c"
-                        end
-                      end
-                      block ;; label = @10
-                        call $"block: 0x1011e10"
-                        call $"#func200 TBZ"
-                        if ;; label = @11
-                        else
-                          call $"block: 0x1011e20"
-                        end
-                      end
-                      block ;; label = @10
-                        call $"block: 0x1011e24"
-                        call $"#func206 TBZ"
-                        if ;; label = @11
-                        else
-                          call $"block: 0x1011e40"
-                        end
-                      end
-                      block ;; label = @10
-                        call $"block: 0x1011e44"
-                        call $"#func210 TBZ"
-                        if ;; label = @11
-                        else
-                          call $"block: 0x1011e54"
-                        end
-                      end
-                      block ;; label = @10
-                        call $"block: 0x1011e58"
-                        call $"#func216 TBZ"
-                        if ;; label = @11
-                        else
-                          call $"block: 0x1011e74"
-                        end
-                      end
-                      block ;; label = @10
-                        call $"block: 0x1011e78"
-                        call $"#func220 TBZ"
-                        if ;; label = @11
-                        else
-                          call $"block: 0x1011e88"
-                        end
-                      end
-                      call $"block: 0x1011e8c"
-                      call $"Bcc condition: 01"
-                      if ;; label = @10
-                        br 1 (;@9;)
-                      else
-                        br 2 (;@8;)
                       end
                     end
                   end
+                  block ;; label = @8
+                    call $"block: 0x101095c"
+                    call $"#func236 CBNZ"
+                    if ;; label = @9
+                      call $"block: 0x1010970"
+                    else
+                      call $"block: 0x1010960"
+                    end
+                  end
+                  block ;; label = @8
+                    call $"block: 0x1010980"
+                    call $Bcc.03
+                    if ;; label = @9
+                      call $set_branch_id_0x1010a08
+                    else
+                      call $"block: 0x10109d4"
+                      call $"#func240 CBZ"
+                      if ;; label = @10
+                        call $"block: 0x1010a24"
+                      else
+                        call $"block: 0x1010a04"
+                      end
+                    end
+                  end
+                  call $check_branch_ids_0x1010a08_0x1010a48
+                  call $check_branch_ids_0x1010a08
+                  if ;; label = @8
+                    call $"block: 0x1010a08"
+                  else
+                  end
+                  call $check_branch_ids_0x1010a48_0x1010a08
+                  if ;; label = @8
+                    call $"block: 0x1010a48"
+                    i64.const 16845396
+                    global.set 30
+                    call $"block: 0x1011c84"
+                    call $"#func241 CBZ"
+                    if ;; label = @9
+                    else
+                      call $"block: 0x1011c88"
+                      block ;; label = @10
+                        loop ;; label = @11
+                          block ;; label = @12
+                            call $"block: 0x1011ce4"
+                            call $TBZ
+                            if ;; label = @13
+                            else
+                              call $"block: 0x1011d08"
+                            end
+                          end
+                          block ;; label = @12
+                            call $"block: 0x1011d0c"
+                            call $"#func151 TBZ"
+                            if ;; label = @13
+                            else
+                              call $"block: 0x1011d1c"
+                            end
+                          end
+                          block ;; label = @12
+                            call $"block: 0x1011d20"
+                            call $"#func157 TBZ"
+                            if ;; label = @13
+                            else
+                              call $"block: 0x1011d3c"
+                            end
+                          end
+                          block ;; label = @12
+                            call $"block: 0x1011d40"
+                            call $"#func161 TBZ"
+                            if ;; label = @13
+                            else
+                              call $"block: 0x1011d50"
+                            end
+                          end
+                          block ;; label = @12
+                            call $"block: 0x1011d54"
+                            call $"#func167 TBZ"
+                            if ;; label = @13
+                            else
+                              call $"block: 0x1011d70"
+                            end
+                          end
+                          block ;; label = @12
+                            call $"block: 0x1011d74"
+                            call $"#func171 TBZ"
+                            if ;; label = @13
+                            else
+                              call $"block: 0x1011d84"
+                            end
+                          end
+                          block ;; label = @12
+                            call $"block: 0x1011d88"
+                            call $"#func177 TBZ"
+                            if ;; label = @13
+                            else
+                              call $"block: 0x1011da4"
+                            end
+                          end
+                          block ;; label = @12
+                            call $"block: 0x1011da8"
+                            call $"#func181 TBZ"
+                            if ;; label = @13
+                            else
+                              call $"block: 0x1011db8"
+                            end
+                          end
+                          block ;; label = @12
+                            call $"block: 0x1011dbc"
+                            call $"#func187 TBZ"
+                            if ;; label = @13
+                            else
+                              call $"block: 0x1011dd8"
+                            end
+                          end
+                          block ;; label = @12
+                            call $"block: 0x1011ddc"
+                            call $"#func191 TBZ"
+                            if ;; label = @13
+                            else
+                              call $"block: 0x1011dec"
+                            end
+                          end
+                          block ;; label = @12
+                            call $"block: 0x1011df0"
+                            call $"#func197 TBZ"
+                            if ;; label = @13
+                            else
+                              call $"block: 0x1011e0c"
+                            end
+                          end
+                          block ;; label = @12
+                            call $"block: 0x1011e10"
+                            call $"#func201 TBZ"
+                            if ;; label = @13
+                            else
+                              call $"block: 0x1011e20"
+                            end
+                          end
+                          block ;; label = @12
+                            call $"block: 0x1011e24"
+                            call $"#func207 TBZ"
+                            if ;; label = @13
+                            else
+                              call $"block: 0x1011e40"
+                            end
+                          end
+                          block ;; label = @12
+                            call $"block: 0x1011e44"
+                            call $"#func211 TBZ"
+                            if ;; label = @13
+                            else
+                              call $"block: 0x1011e54"
+                            end
+                          end
+                          block ;; label = @12
+                            call $"block: 0x1011e58"
+                            call $"#func217 TBZ"
+                            if ;; label = @13
+                            else
+                              call $"block: 0x1011e74"
+                            end
+                          end
+                          block ;; label = @12
+                            call $"block: 0x1011e78"
+                            call $"#func221 TBZ"
+                            if ;; label = @13
+                            else
+                              call $"block: 0x1011e88"
+                            end
+                          end
+                          call $"block: 0x1011e8c"
+                          call $"Bcc condition: 01"
+                          if ;; label = @12
+                            br 1 (;@11;)
+                          else
+                            br 2 (;@10;)
+                          end
+                        end
+                      end
+                    end
+                    call $"block: 0x1011ea0"
+                    call $"Function return"
+                  else
+                  end
+                  call $clear_branch_id
+                else
+                  call $"block: 0x10108fc"
                 end
-                call $"block: 0x1011ea0"
-                call $"Function return"
-              else
               end
-              call $clear_branch_id
-            else
-              call $"block: 0x10108fc"
             end
           end
           call $"block: 0x101090c"
           br 0 (;@3;)
         end
-      else
       end
     end
     unreachable
@@ -796,46 +795,46 @@
     global.set 39
   )
   (func $"block: 0x1011c88" (;13;) (type 0)
-    call $"#func135 emit_SUB"
+    call $"#func136 emit_SUB"
     call $"#func273 emit_ADRP"
     call $"#func274 emit_ADRP"
     call $emit_DUP
-    call $"#func76 emit_LDR"
     call $"#func77 emit_LDR"
+    call $"#func78 emit_LDR"
     call $"#func275 emit_ADRP"
     call $"#func276 emit_ADRP"
     call $"#func277 emit_ADRP"
-    call $"#func136 emit_ADD"
-    call $"#func78 emit_LDR"
+    call $"#func137 emit_ADD"
     call $"#func79 emit_LDR"
     call $"#func80 emit_LDR"
+    call $"#func81 emit_LDR"
     call $"#func278 emit_ADRP"
     call $"#func279 emit_ADRP"
     call $"#func280 emit_ADRP"
-    call $"#func137 emit_AND"
-    call $"#func81 emit_LDR"
+    call $"#func138 emit_AND"
     call $"#func82 emit_LDR"
     call $"#func83 emit_LDR"
-    call $"#func138 emit_SUB"
-    call $"#func139 emit_ADD"
+    call $"#func84 emit_LDR"
+    call $"#func139 emit_SUB"
+    call $"#func140 emit_ADD"
     call $"#func281 emit_MOVZ"
   )
   (func $"block: 0x1010980" (;14;) (type 0)
     call $emit_SUB
-    call $"#func116 emit_ADD"
-    call $"#func117 emit_SUB"
+    call $"#func117 emit_ADD"
+    call $"#func118 emit_SUB"
     call $emit_ANDS
-    call $"#func118 emit_AND"
-    call $"#func119 emit_SUB"
+    call $"#func119 emit_AND"
+    call $"#func120 emit_SUB"
     call $"#func16 emit_ANDS"
     call $"#func264 emit_MOVZ"
-    call $"#func120 emit_ADD"
+    call $"#func121 emit_ADD"
     call $emit_CSEL
     call $"#func11 emit_SUBS"
     call $"#func265 emit_ADRP"
-    call $"#func121 emit_ADD"
     call $"#func122 emit_ADD"
     call $"#func123 emit_ADD"
+    call $"#func124 emit_ADD"
     call $"#func266 emit_MOVZ"
     call $"#func28 emit_STP"
     call $emit_CCMP
@@ -1156,14 +1155,14 @@
     i64.store align=1
   )
   (func $"block: 0x10109d4" (;34;) (type 0)
-    call $"#func124 emit_ADD"
-    call $"#func125 emit_ORR"
+    call $"#func125 emit_ADD"
+    call $"#func126 emit_ORR"
     call $"#func267 emit_MOVZ"
-    call $"#func126 emit_SUB"
+    call $"#func127 emit_SUB"
     call $"#func268 emit_MOVZ"
     call $"#func269 emit_MOVZ"
-    call $"#func127 emit_MOVN"
-    call $"#func128 emit_ORR"
+    call $"#func128 emit_MOVN"
+    call $"#func129 emit_ORR"
     call $emit_SVC
     call $emit_ADDS
     call $emit_CSNEG
@@ -1193,26 +1192,26 @@
     global.set 8
   )
   (func $"block: 0x10108ac" (;37;) (type 0)
-    call $"#func97 emit_SUB"
+    call $"#func98 emit_SUB"
     call $emit_STR
     call $emit_STP
-    call $"#func98 emit_ORR"
+    call $"#func99 emit_ORR"
     call $emit_MOVN
     call $emit_LDR
     call $emit_ADD
-    call $"#func100 emit_ADD"
-    call $"#func101 emit_ORR"
+    call $"#func101 emit_ADD"
+    call $"#func102 emit_ORR"
   )
   (func $"block: 0x1010a24" (;38;) (type 0)
     call $"#func36 emit_LDP"
-    call $"#func70 emit_STR"
+    call $"#func71 emit_STR"
     call $"#func30 emit_STP"
     call $"#func31 emit_STP"
-    call $"#func129 emit_ADD"
-    call $"#func130 emit_SUB"
-    call $"#func71 emit_STR"
+    call $"#func130 emit_ADD"
     call $"#func131 emit_SUB"
-    call $"#func132 emit_AND"
+    call $"#func72 emit_STR"
+    call $"#func132 emit_SUB"
+    call $"#func133 emit_AND"
   )
   (func $emit_LDR (;39;) (type 0)
     global.get 9
@@ -1246,16 +1245,27 @@
     i32.or
   )
   (func $"block: 0x1011ce4" (;42;) (type 0)
-    call $"#func140 emit_SUB"
-    call $"#func242 emit_DUP"
-    call $"#func141 emit_ORR"
+    call $"#func141 emit_SUB"
+    call $"#func243 emit_DUP"
+    call $"#func142 emit_ORR"
     call $emit_CMHS
     call $emit_XTN
     call $emit_UZP1
-    call $"#func144 emit_UZP1"
+    call $"#func145 emit_UZP1"
     call $emit_UMOV
   )
-  (func $"#func43 emit_LDR" (@name "emit_LDR") (;43;) (type 0)
+  (func $clear_branch_id (;43;) (type 0)
+    global.get 33
+    i64.const 0
+    i64.eq
+    if ;; label = @1
+      unreachable
+    else
+      i64.const 0
+      global.set 33
+    end
+  )
+  (func $"#func44 emit_LDR" (@name "emit_LDR") (;44;) (type 0)
     global.get 15
     i64.const 0
     i64.add
@@ -1264,7 +1274,7 @@
     i64.extend_i32_u
     global.set 18
   )
-  (func $emit_CSEL (;44;) (type 0)
+  (func $emit_CSEL (;45;) (type 0)
     global.get 16
     global.get 1
     global.get 37
@@ -1273,7 +1283,7 @@
     select (result i64)
     global.set 1
   )
-  (func $emit_STURB (;45;) (type 0)
+  (func $emit_STURB (;46;) (type 0)
     global.get 9
     i64.const -7
     i64.add
@@ -1282,7 +1292,7 @@
     i32.wrap_i64
     i32.store8
   )
-  (func $"#func46 emit_STURB" (@name "emit_STURB") (;46;) (type 0)
+  (func $"#func47 emit_STURB" (@name "emit_STURB") (;47;) (type 0)
     global.get 9
     i64.const -6
     i64.add
@@ -1291,7 +1301,7 @@
     i32.wrap_i64
     i32.store8
   )
-  (func $"#func47 emit_STURB" (@name "emit_STURB") (;47;) (type 0)
+  (func $"#func48 emit_STURB" (@name "emit_STURB") (;48;) (type 0)
     global.get 9
     i64.const -5
     i64.add
@@ -1300,7 +1310,7 @@
     i32.wrap_i64
     i32.store8
   )
-  (func $"#func48 emit_STURB" (@name "emit_STURB") (;48;) (type 0)
+  (func $"#func49 emit_STURB" (@name "emit_STURB") (;49;) (type 0)
     global.get 9
     i64.const -4
     i64.add
@@ -1309,7 +1319,7 @@
     i32.wrap_i64
     i32.store8
   )
-  (func $"#func49 emit_STURB" (@name "emit_STURB") (;49;) (type 0)
+  (func $"#func50 emit_STURB" (@name "emit_STURB") (;50;) (type 0)
     global.get 9
     i64.const -3
     i64.add
@@ -1318,7 +1328,7 @@
     i32.wrap_i64
     i32.store8
   )
-  (func $"#func50 emit_STURB" (@name "emit_STURB") (;50;) (type 0)
+  (func $"#func51 emit_STURB" (@name "emit_STURB") (;51;) (type 0)
     global.get 9
     i64.const -2
     i64.add
@@ -1327,7 +1337,7 @@
     i32.wrap_i64
     i32.store8
   )
-  (func $"#func51 emit_STURB" (@name "emit_STURB") (;51;) (type 0)
+  (func $"#func52 emit_STURB" (@name "emit_STURB") (;52;) (type 0)
     global.get 9
     i64.const -1
     i64.add
@@ -1336,18 +1346,9 @@
     i32.wrap_i64
     i32.store8
   )
-  (func $emit_STRB (;52;) (type 0)
+  (func $emit_STRB (;53;) (type 0)
     global.get 9
     i64.const 1
-    i64.add
-    i32.wrap_i64
-    global.get 1
-    i32.wrap_i64
-    i32.store8
-  )
-  (func $"#func53 emit_STRB" (@name "emit_STRB") (;53;) (type 0)
-    global.get 9
-    i64.const 2
     i64.add
     i32.wrap_i64
     global.get 1
@@ -1356,7 +1357,7 @@
   )
   (func $"#func54 emit_STRB" (@name "emit_STRB") (;54;) (type 0)
     global.get 9
-    i64.const 3
+    i64.const 2
     i64.add
     i32.wrap_i64
     global.get 1
@@ -1365,7 +1366,7 @@
   )
   (func $"#func55 emit_STRB" (@name "emit_STRB") (;55;) (type 0)
     global.get 9
-    i64.const 4
+    i64.const 3
     i64.add
     i32.wrap_i64
     global.get 1
@@ -1374,7 +1375,7 @@
   )
   (func $"#func56 emit_STRB" (@name "emit_STRB") (;56;) (type 0)
     global.get 9
-    i64.const 5
+    i64.const 4
     i64.add
     i32.wrap_i64
     global.get 1
@@ -1383,7 +1384,7 @@
   )
   (func $"#func57 emit_STRB" (@name "emit_STRB") (;57;) (type 0)
     global.get 9
-    i64.const 6
+    i64.const 5
     i64.add
     i32.wrap_i64
     global.get 1
@@ -1392,7 +1393,7 @@
   )
   (func $"#func58 emit_STRB" (@name "emit_STRB") (;58;) (type 0)
     global.get 9
-    i64.const 7
+    i64.const 6
     i64.add
     i32.wrap_i64
     global.get 1
@@ -1401,6 +1402,15 @@
   )
   (func $"#func59 emit_STRB" (@name "emit_STRB") (;59;) (type 0)
     global.get 9
+    i64.const 7
+    i64.add
+    i32.wrap_i64
+    global.get 1
+    i32.wrap_i64
+    i32.store8
+  )
+  (func $"#func60 emit_STRB" (@name "emit_STRB") (;60;) (type 0)
+    global.get 9
     i64.const 8
     i64.add
     i32.wrap_i64
@@ -1408,7 +1418,7 @@
     i32.wrap_i64
     i32.store8
   )
-  (func $emit_STR (;60;) (type 0)
+  (func $emit_STR (;61;) (type 0)
     global.get 31
     i64.const 64
     i64.add
@@ -1416,7 +1426,7 @@
     global.get 30
     i64.store align=1
   )
-  (func $emit_ADD (;61;) (type 0)
+  (func $emit_ADD (;62;) (type 0)
     global.get 9
     global.get 11
     i64.const 3
@@ -1424,7 +1434,7 @@
     i64.add
     global.set 8
   )
-  (func $emit_LDUR (;62;) (type 0)
+  (func $emit_LDUR (;63;) (type 0)
     global.get 15
     i64.const -8
     i64.add
@@ -1432,7 +1442,7 @@
     i64.load align=1
     global.set 16
   )
-  (func $"#func63 emit_LDR" (@name "emit_LDR") (;63;) (type 0)
+  (func $"#func64 emit_LDR" (@name "emit_LDR") (;64;) (type 0)
     global.get 15
     i64.const 0
     i64.add
@@ -1440,7 +1450,7 @@
     i64.load align=1
     global.set 14
   )
-  (func $"#func64 emit_LDR" (@name "emit_LDR") (;64;) (type 0)
+  (func $"#func65 emit_LDR" (@name "emit_LDR") (;65;) (type 0)
     global.get 15
     i64.const 0
     i64.add
@@ -1448,7 +1458,7 @@
     i64.load align=1
     global.set 13
   )
-  (func $"#func65 emit_STR" (@name "emit_STR") (;65;) (type 0)
+  (func $"#func66 emit_STR" (@name "emit_STR") (;66;) (type 0)
     global.get 15
     i64.const 256
     i64.add
@@ -1456,7 +1466,7 @@
     global.get 8
     i64.store align=1
   )
-  (func $"#func66 emit_LDR" (@name "emit_LDR") (;66;) (type 0)
+  (func $"#func67 emit_LDR" (@name "emit_LDR") (;67;) (type 0)
     global.get 15
     i64.const 16
     i64.add
@@ -1464,7 +1474,7 @@
     i64.load align=1
     global.set 16
   )
-  (func $"#func67 emit_LDR" (@name "emit_LDR") (;67;) (type 0)
+  (func $"#func68 emit_LDR" (@name "emit_LDR") (;68;) (type 0)
     global.get 17
     i64.const 16
     i64.add
@@ -1472,7 +1482,7 @@
     i64.load align=1
     global.set 18
   )
-  (func $"#func68 emit_LDR" (@name "emit_LDR") (;68;) (type 0)
+  (func $"#func69 emit_LDR" (@name "emit_LDR") (;69;) (type 0)
     global.get 17
     i64.const 32
     i64.add
@@ -1480,7 +1490,7 @@
     i64.load align=1
     global.set 15
   )
-  (func $emit_SUB (;69;) (type 0)
+  (func $emit_SUB (;70;) (type 0)
     global.get 8
     i64.const 1
     i64.sub
@@ -1488,20 +1498,12 @@
     i64.extend_i32_u
     global.set 16
   )
-  (func $"#func70 emit_STR" (@name "emit_STR") (;70;) (type 0)
+  (func $"#func71 emit_STR" (@name "emit_STR") (;71;) (type 0)
     global.get 31
     i64.const 24
     i64.add
     i32.wrap_i64
     global.get 9
-    i64.store align=1
-  )
-  (func $"#func71 emit_STR" (@name "emit_STR") (;71;) (type 0)
-    global.get 31
-    i64.const 72
-    i64.add
-    i32.wrap_i64
-    global.get 10
     i64.store align=1
   )
   (func $"#func72 emit_STR" (@name "emit_STR") (;72;) (type 0)
@@ -1514,21 +1516,29 @@
   )
   (func $"#func73 emit_STR" (@name "emit_STR") (;73;) (type 0)
     global.get 31
+    i64.const 72
+    i64.add
+    i32.wrap_i64
+    global.get 10
+    i64.store align=1
+  )
+  (func $"#func74 emit_STR" (@name "emit_STR") (;74;) (type 0)
+    global.get 31
     i64.const 24
     i64.add
     i32.wrap_i64
     global.get 9
     i64.store align=1
   )
-  (func $"block: 0x1010a08" (;74;) (type 0)
+  (func $"block: 0x1010a08" (;75;) (type 0)
     call $"#func32 emit_STP"
     call $emit_HINT
     call $emit_ADR
     call $"#func33 emit_STP"
-    call $"#func72 emit_STR"
     call $"#func73 emit_STR"
+    call $"#func74 emit_STR"
   )
-  (func $emit_ORR (;75;) (type 0)
+  (func $emit_ORR (;76;) (type 0)
     i64.const 0
     i64.const 0
     i64.or
@@ -1536,7 +1546,7 @@
     i64.extend_i32_u
     global.set 1
   )
-  (func $"#func76 emit_LDR" (@name "emit_LDR") (;76;) (type 0)
+  (func $"#func77 emit_LDR" (@name "emit_LDR") (;77;) (type 0)
     global.get 10
     i64.const 1280
     i64.add
@@ -1544,7 +1554,7 @@
     v128.load align=1
     global.set 41
   )
-  (func $"#func77 emit_LDR" (@name "emit_LDR") (;77;) (type 0)
+  (func $"#func78 emit_LDR" (@name "emit_LDR") (;78;) (type 0)
     global.get 11
     i64.const 1376
     i64.add
@@ -1552,7 +1562,7 @@
     v128.load align=1
     global.set 42
   )
-  (func $"#func78 emit_LDR" (@name "emit_LDR") (;78;) (type 0)
+  (func $"#func79 emit_LDR" (@name "emit_LDR") (;79;) (type 0)
     global.get 9
     i64.const 1264
     i64.add
@@ -1560,7 +1570,7 @@
     v128.load align=1
     global.set 43
   )
-  (func $"#func79 emit_LDR" (@name "emit_LDR") (;79;) (type 0)
+  (func $"#func80 emit_LDR" (@name "emit_LDR") (;80;) (type 0)
     global.get 10
     i64.const 1344
     i64.add
@@ -1568,7 +1578,7 @@
     v128.load align=1
     global.set 44
   )
-  (func $"#func80 emit_LDR" (@name "emit_LDR") (;80;) (type 0)
+  (func $"#func81 emit_LDR" (@name "emit_LDR") (;81;) (type 0)
     global.get 11
     i64.const 1408
     i64.add
@@ -1576,7 +1586,7 @@
     v128.load align=1
     global.set 45
   )
-  (func $"#func81 emit_LDR" (@name "emit_LDR") (;81;) (type 0)
+  (func $"#func82 emit_LDR" (@name "emit_LDR") (;82;) (type 0)
     global.get 9
     i64.const 1392
     i64.add
@@ -1584,7 +1594,7 @@
     v128.load align=1
     global.set 46
   )
-  (func $"#func82 emit_LDR" (@name "emit_LDR") (;82;) (type 0)
+  (func $"#func83 emit_LDR" (@name "emit_LDR") (;83;) (type 0)
     global.get 10
     i64.const 1360
     i64.add
@@ -1592,7 +1602,7 @@
     v128.load align=1
     global.set 47
   )
-  (func $"#func83 emit_LDR" (@name "emit_LDR") (;83;) (type 0)
+  (func $"#func84 emit_LDR" (@name "emit_LDR") (;84;) (type 0)
     global.get 11
     i64.const 1296
     i64.add
@@ -1600,77 +1610,77 @@
     v128.load align=1
     global.set 56
   )
-  (func $"block: 0x1011d20" (;84;) (type 0)
-    call $"#func151 emit_ORR"
+  (func $"block: 0x1011d20" (;85;) (type 0)
+    call $"#func152 emit_ORR"
     call $"#func18 emit_CMHS"
-    call $"#func152 emit_XTN"
-    call $"#func153 emit_UZP1"
+    call $"#func153 emit_XTN"
     call $"#func154 emit_UZP1"
-    call $"#func155 emit_UMOV"
+    call $"#func155 emit_UZP1"
+    call $"#func156 emit_UMOV"
   )
-  (func $"block: 0x1011d54" (;85;) (type 0)
-    call $"#func161 emit_ORR"
+  (func $"block: 0x1011d54" (;86;) (type 0)
+    call $"#func162 emit_ORR"
     call $"#func19 emit_CMHS"
-    call $"#func162 emit_XTN"
-    call $"#func163 emit_UZP1"
+    call $"#func163 emit_XTN"
     call $"#func164 emit_UZP1"
-    call $"#func165 emit_UMOV"
+    call $"#func165 emit_UZP1"
+    call $"#func166 emit_UMOV"
   )
-  (func $"block: 0x1011d88" (;86;) (type 0)
-    call $"#func171 emit_ORR"
+  (func $"block: 0x1011d88" (;87;) (type 0)
+    call $"#func172 emit_ORR"
     call $"#func20 emit_CMHS"
-    call $"#func172 emit_XTN"
-    call $"#func173 emit_UZP1"
+    call $"#func173 emit_XTN"
     call $"#func174 emit_UZP1"
-    call $"#func175 emit_UMOV"
+    call $"#func175 emit_UZP1"
+    call $"#func176 emit_UMOV"
   )
-  (func $"block: 0x1011dbc" (;87;) (type 0)
-    call $"#func181 emit_ORR"
+  (func $"block: 0x1011dbc" (;88;) (type 0)
+    call $"#func182 emit_ORR"
     call $"#func21 emit_CMHS"
-    call $"#func182 emit_XTN"
-    call $"#func183 emit_UZP1"
+    call $"#func183 emit_XTN"
     call $"#func184 emit_UZP1"
-    call $"#func185 emit_UMOV"
+    call $"#func185 emit_UZP1"
+    call $"#func186 emit_UMOV"
   )
-  (func $"block: 0x1011df0" (;88;) (type 0)
-    call $"#func191 emit_ORR"
+  (func $"block: 0x1011df0" (;89;) (type 0)
+    call $"#func192 emit_ORR"
     call $"#func22 emit_CMHS"
-    call $"#func192 emit_XTN"
-    call $"#func193 emit_UZP1"
+    call $"#func193 emit_XTN"
     call $"#func194 emit_UZP1"
-    call $"#func195 emit_UMOV"
+    call $"#func195 emit_UZP1"
+    call $"#func196 emit_UMOV"
   )
-  (func $"block: 0x1011e24" (;89;) (type 0)
-    call $"#func201 emit_ORR"
+  (func $"block: 0x1011e24" (;90;) (type 0)
+    call $"#func202 emit_ORR"
     call $"#func23 emit_CMHS"
-    call $"#func202 emit_XTN"
-    call $"#func203 emit_UZP1"
+    call $"#func203 emit_XTN"
     call $"#func204 emit_UZP1"
-    call $"#func205 emit_UMOV"
+    call $"#func205 emit_UZP1"
+    call $"#func206 emit_UMOV"
   )
-  (func $"block: 0x1011e58" (;90;) (type 0)
-    call $"#func211 emit_ORR"
+  (func $"block: 0x1011e58" (;91;) (type 0)
+    call $"#func212 emit_ORR"
     call $"#func24 emit_CMHS"
-    call $"#func212 emit_XTN"
-    call $"#func213 emit_UZP1"
+    call $"#func213 emit_XTN"
     call $"#func214 emit_UZP1"
-    call $"#func215 emit_UMOV"
+    call $"#func215 emit_UZP1"
+    call $"#func216 emit_UMOV"
   )
-  (func $"block: 0x1010914" (;91;) (type 0)
+  (func $"block: 0x1010914" (;92;) (type 0)
     call $emit_ADRP
-    call $"#func105 emit_ORR"
-    call $"#func65 emit_STR"
     call $"#func106 emit_ORR"
+    call $"#func66 emit_STR"
     call $"#func107 emit_ORR"
+    call $"#func108 emit_ORR"
   )
-  (func $"#func92 emit_STRB" (@name "emit_STRB") (;92;) (type 0)
+  (func $"#func93 emit_STRB" (@name "emit_STRB") (;93;) (type 0)
     global.get 9
     i32.wrap_i64
     global.get 1
     i32.wrap_i64
     i32.store8
   )
-  (func $assert_clear_branch_id (;93;) (type 0)
+  (func $assert_clear_branch_id (;94;) (type 0)
     global.get 33
     i64.eqz
     if ;; label = @1
@@ -1678,937 +1688,933 @@
       unreachable
     end
   )
-  (func $"#func94 emit_ADD" (@name "emit_ADD") (;94;) (type 0)
+  (func $"#func95 emit_ADD" (@name "emit_ADD") (;95;) (type 0)
     global.get 31
     i64.const 0
     i64.add
     global.set 0
   )
-  (func $emit_AND (;95;) (type 0)
+  (func $emit_AND (;96;) (type 0)
     global.get 0
     i64.const -16
     i64.and
     global.set 31
   )
-  (func $"block: 0x1010898" (;96;) (type 0)
+  (func $"block: 0x1010898" (;97;) (type 0)
     call $emit_MOVZ
     call $"#func255 emit_MOVZ"
-    call $"#func94 emit_ADD"
+    call $"#func95 emit_ADD"
     call $emit_AND
   )
-  (func $"#func97 emit_SUB" (@name "emit_SUB") (;97;) (type 0)
+  (func $"#func98 emit_SUB" (@name "emit_SUB") (;98;) (type 0)
     global.get 31
     i64.const 96
     i64.sub
     global.set 31
   )
-  (func $"#func98 emit_ORR" (@name "emit_ORR") (;98;) (type 0)
+  (func $"#func99 emit_ORR" (@name "emit_ORR") (;99;) (type 0)
     i64.const 0
     global.get 0
     i64.or
     global.set 9
   )
-  (func $emit_MOVN (;99;) (type 0)
+  (func $emit_MOVN (;100;) (type 0)
     i64.const 0
     i64.const -1
     i64.xor
     global.set 10
   )
-  (func $"#func100 emit_ADD" (@name "emit_ADD") (;100;) (type 0)
+  (func $"#func101 emit_ADD" (@name "emit_ADD") (;101;) (type 0)
     global.get 8
     i64.const 8
     i64.add
     global.set 12
   )
-  (func $"#func101 emit_ORR" (@name "emit_ORR") (;101;) (type 0)
+  (func $"#func102 emit_ORR" (@name "emit_ORR") (;102;) (type 0)
     i64.const 0
     global.get 12
     i64.or
     global.set 8
   )
-  (func $"#func102 emit_ADD" (@name "emit_ADD") (;102;) (type 0)
+  (func $"#func103 emit_ADD" (@name "emit_ADD") (;103;) (type 0)
     global.get 10
     i64.const 1
     i64.add
     global.set 10
   )
-  (func $"#func103 emit_ORR" (@name "emit_ORR") (;103;) (type 0)
+  (func $"#func104 emit_ORR" (@name "emit_ORR") (;104;) (type 0)
     i64.const 0
     i64.const 0
     i64.or
     global.set 14
   )
-  (func $"#func104 emit_ADD" (@name "emit_ADD") (;104;) (type 0)
+  (func $"#func105 emit_ADD" (@name "emit_ADD") (;105;) (type 0)
     global.get 8
     i64.const 8
     i64.add
     global.set 15
   )
-  (func $"#func105 emit_ORR" (@name "emit_ORR") (;105;) (type 0)
+  (func $"#func106 emit_ORR" (@name "emit_ORR") (;106;) (type 0)
     i64.const 0
     i64.const 0
     i64.or
     global.set 17
   )
-  (func $"#func106 emit_ORR" (@name "emit_ORR") (;106;) (type 0)
+  (func $"#func107 emit_ORR" (@name "emit_ORR") (;107;) (type 0)
     i64.const 0
     global.get 13
     i64.or
     global.set 8
   )
-  (func $"#func107 emit_ORR" (@name "emit_ORR") (;107;) (type 0)
+  (func $"#func108 emit_ORR" (@name "emit_ORR") (;108;) (type 0)
     i64.const 0
     global.get 14
     i64.or
     global.set 15
   )
-  (func $"#func108 emit_SUB" (@name "emit_SUB") (;108;) (type 0)
+  (func $"#func109 emit_SUB" (@name "emit_SUB") (;109;) (type 0)
     global.get 14
     global.get 16
     i64.sub
     global.set 16
   )
-  (func $"#func109 emit_ORR" (@name "emit_ORR") (;109;) (type 0)
+  (func $"#func110 emit_ORR" (@name "emit_ORR") (;110;) (type 0)
     i64.const 0
     global.get 15
     i64.or
     global.set 17
   )
-  (func $"#func110 emit_ADD" (@name "emit_ADD") (;110;) (type 0)
+  (func $"#func111 emit_ADD" (@name "emit_ADD") (;111;) (type 0)
     global.get 15
     i64.const 56
     i64.add
     global.set 15
   )
-  (func $"#func111 emit_SUB" (@name "emit_SUB") (;111;) (type 0)
+  (func $"#func112 emit_SUB" (@name "emit_SUB") (;112;) (type 0)
     global.get 8
     i64.const 1
     i64.sub
     global.set 8
   )
-  (func $"#func112 emit_ADD" (@name "emit_ADD") (;112;) (type 0)
+  (func $"#func113 emit_ADD" (@name "emit_ADD") (;113;) (type 0)
     global.get 18
     global.get 16
     i64.add
     global.set 18
   )
-  (func $"block: 0x1010970" (;113;) (type 0)
-    call $"#func67 emit_LDR"
+  (func $"block: 0x1010970" (;114;) (type 0)
     call $"#func68 emit_LDR"
+    call $"#func69 emit_LDR"
     call $emit_LDP
-    call $"#func112 emit_ADD"
+    call $"#func113 emit_ADD"
   )
-  (func $"#func114 emit_ORR" (@name "emit_ORR") (;114;) (type 0)
+  (func $"#func115 emit_ORR" (@name "emit_ORR") (;115;) (type 0)
     i64.const 0
     i64.const 0
     i64.or
     global.set 15
   )
-  (func $"#func115 emit_ORR" (@name "emit_ORR") (;115;) (type 0)
+  (func $"#func116 emit_ORR" (@name "emit_ORR") (;116;) (type 0)
     i64.const 0
     i64.const -6148914691236517206
     i64.or
     global.set 18
   )
-  (func $"#func116 emit_ADD" (@name "emit_ADD") (;116;) (type 0)
+  (func $"#func117 emit_ADD" (@name "emit_ADD") (;117;) (type 0)
     global.get 8
     i64.const 15
     i64.add
     global.set 0
   )
-  (func $"#func117 emit_SUB" (@name "emit_SUB") (;117;) (type 0)
+  (func $"#func118 emit_SUB" (@name "emit_SUB") (;118;) (type 0)
     i64.const 0
     global.get 8
     i64.sub
     global.set 1
   )
-  (func $"#func118 emit_AND" (@name "emit_AND") (;118;) (type 0)
+  (func $"#func119 emit_AND" (@name "emit_AND") (;119;) (type 0)
     global.get 0
     global.get 1
     i64.and
     global.set 0
   )
-  (func $"#func119 emit_SUB" (@name "emit_SUB") (;119;) (type 0)
+  (func $"#func120 emit_SUB" (@name "emit_SUB") (;120;) (type 0)
     global.get 8
     global.get 2
     i64.sub
     global.set 1
   )
-  (func $"#func120 emit_ADD" (@name "emit_ADD") (;120;) (type 0)
+  (func $"#func121 emit_ADD" (@name "emit_ADD") (;121;) (type 0)
     global.get 1
     i64.const 24
     i64.add
     global.set 1
   )
-  (func $"#func121 emit_ADD" (@name "emit_ADD") (;121;) (type 0)
+  (func $"#func122 emit_ADD" (@name "emit_ADD") (;122;) (type 0)
     global.get 16
     i64.const 264
     i64.add
     global.set 16
   )
-  (func $"#func122 emit_ADD" (@name "emit_ADD") (;122;) (type 0)
+  (func $"#func123 emit_ADD" (@name "emit_ADD") (;123;) (type 0)
     global.get 1
     global.get 0
     i64.add
     global.set 0
   )
-  (func $"#func123 emit_ADD" (@name "emit_ADD") (;123;) (type 0)
+  (func $"#func124 emit_ADD" (@name "emit_ADD") (;124;) (type 0)
     global.get 0
     global.get 17
     i64.add
     global.set 2
   )
-  (func $"#func124 emit_ADD" (@name "emit_ADD") (;124;) (type 0)
+  (func $"#func125 emit_ADD" (@name "emit_ADD") (;125;) (type 0)
     global.get 8
     global.get 2
     i64.add
     global.set 8
   )
-  (func $"#func125 emit_ORR" (@name "emit_ORR") (;125;) (type 0)
+  (func $"#func126 emit_ORR" (@name "emit_ORR") (;126;) (type 0)
     i64.const 0
     i64.const 0
     i64.or
     global.set 0
   )
-  (func $"#func126 emit_SUB" (@name "emit_SUB") (;126;) (type 0)
+  (func $"#func127 emit_SUB" (@name "emit_SUB") (;127;) (type 0)
     global.get 8
     i64.const 1
     i64.sub
     global.set 1
   )
-  (func $"#func127 emit_MOVN" (@name "emit_MOVN") (;127;) (type 0)
+  (func $"#func128 emit_MOVN" (@name "emit_MOVN") (;128;) (type 0)
     i64.const 0
     i64.const -1
     i64.xor
     global.set 4
   )
-  (func $"#func128 emit_ORR" (@name "emit_ORR") (;128;) (type 0)
+  (func $"#func129 emit_ORR" (@name "emit_ORR") (;129;) (type 0)
     i64.const 0
     i64.const 0
     i64.or
     global.set 5
   )
-  (func $"#func129 emit_ADD" (@name "emit_ADD") (;129;) (type 0)
+  (func $"#func130 emit_ADD" (@name "emit_ADD") (;130;) (type 0)
     global.get 0
     global.get 8
     i64.add
     global.set 9
   )
-  (func $"#func130 emit_SUB" (@name "emit_SUB") (;130;) (type 0)
+  (func $"#func131 emit_SUB" (@name "emit_SUB") (;131;) (type 0)
     i64.const 0
     global.get 8
     i64.sub
     global.set 8
   )
-  (func $"#func131 emit_SUB" (@name "emit_SUB") (;131;) (type 0)
+  (func $"#func132 emit_SUB" (@name "emit_SUB") (;132;) (type 0)
     global.get 9
     i64.const 1
     i64.sub
     global.set 9
   )
-  (func $"#func132 emit_AND" (@name "emit_AND") (;132;) (type 0)
+  (func $"#func133 emit_AND" (@name "emit_AND") (;133;) (type 0)
     global.get 9
     global.get 8
     i64.and
     global.set 19
   )
-  (func $check_branch_ids_0x1010a08 (;133;) (type 1) (result i32)
+  (func $check_branch_ids_0x1010a08 (;134;) (type 1) (result i32)
     (local $use_in_emit2 i64)
     call $get_branch_id
     local.tee $use_in_emit2
     i64.const 16845320
     i64.eq
   )
-  (func $"#func134 emit_ORR" (@name "emit_ORR") (;134;) (type 0)
+  (func $"#func135 emit_ORR" (@name "emit_ORR") (;135;) (type 0)
     i64.const 0
     global.get 19
     i64.or
     global.set 0
   )
-  (func $"#func135 emit_SUB" (@name "emit_SUB") (;135;) (type 0)
+  (func $"#func136 emit_SUB" (@name "emit_SUB") (;136;) (type 0)
     global.get 2
     i64.const 1
     i64.sub
     global.set 9
   )
-  (func $"#func136 emit_ADD" (@name "emit_ADD") (;136;) (type 0)
+  (func $"#func137 emit_ADD" (@name "emit_ADD") (;137;) (type 0)
     global.get 2
     i64.const 15
     i64.add
     global.set 8
   )
-  (func $"#func137 emit_AND" (@name "emit_AND") (;137;) (type 0)
+  (func $"#func138 emit_AND" (@name "emit_AND") (;138;) (type 0)
     global.get 8
     i64.const -16
     i64.and
     global.set 8
   )
-  (func $"#func138 emit_SUB" (@name "emit_SUB") (;138;) (type 0)
+  (func $"#func139 emit_SUB" (@name "emit_SUB") (;139;) (type 0)
     i64.const 0
     global.get 8
     i64.sub
     global.set 8
   )
-  (func $"#func139 emit_ADD" (@name "emit_ADD") (;139;) (type 0)
+  (func $"#func140 emit_ADD" (@name "emit_ADD") (;140;) (type 0)
     global.get 0
     i64.const 7
     i64.add
     global.set 9
   )
-  (func $"#func140 emit_SUB" (@name "emit_SUB") (;140;) (type 0)
+  (func $"#func141 emit_SUB" (@name "emit_SUB") (;141;) (type 0)
     global.get 10
     i64.const 15
     i64.sub
     global.set 11
   )
-  (func $"#func141 emit_ORR" (@name "emit_ORR") (;141;) (type 0)
+  (func $"#func142 emit_ORR" (@name "emit_ORR") (;142;) (type 0)
     global.get 57
     global.get 56
     v128.or
     global.set 58
   )
-  (func $emit_XTN (;142;) (type 0)
+  (func $emit_XTN (;143;) (type 0)
     global.get 58
     v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
     i8x16.shuffle 0 1 2 3 8 9 10 11 16 16 16 16 16 16 16 16
     global.set 58
   )
-  (func $emit_UZP1 (;143;) (type 0)
+  (func $emit_UZP1 (;144;) (type 0)
     global.get 58
     global.get 40
     i8x16.shuffle 0 2 4 6 8 10 12 14 0 0 0 0 0 0 0 0
     global.set 59
   )
-  (func $"#func144 emit_UZP1" (@name "emit_UZP1") (;144;) (type 0)
+  (func $"#func145 emit_UZP1" (@name "emit_UZP1") (;145;) (type 0)
     global.get 59
     global.get 40
     i8x16.shuffle 0 2 4 6 8 10 12 14 16 18 20 22 24 26 28 30
     global.set 59
   )
-  (func $emit_UMOV (;145;) (type 0)
+  (func $emit_UMOV (;146;) (type 0)
     global.get 59
     i8x16.extract_lane_u 0
     i64.extend_i32_u
     global.set 11
   )
-  (func $TBZ (;146;) (type 1) (result i32)
+  (func $TBZ (;147;) (type 1) (result i32)
     global.get 11
     i64.const 1
     i64.and
     i64.eqz
   )
-  (func $"#func147 emit_UZP1" (@name "emit_UZP1") (;147;) (type 0)
+  (func $"#func148 emit_UZP1" (@name "emit_UZP1") (;148;) (type 0)
     global.get 58
     global.get 40
     i8x16.shuffle 0 2 4 6 8 10 12 14 0 0 0 0 0 0 0 0
     global.set 58
   )
-  (func $"#func148 emit_UZP1" (@name "emit_UZP1") (;148;) (type 0)
+  (func $"#func149 emit_UZP1" (@name "emit_UZP1") (;149;) (type 0)
     global.get 58
     global.get 40
     i8x16.shuffle 0 2 4 6 8 10 12 14 16 18 20 22 24 26 28 30
     global.set 58
   )
-  (func $"#func149 emit_UMOV" (@name "emit_UMOV") (;149;) (type 0)
+  (func $"#func150 emit_UMOV" (@name "emit_UMOV") (;150;) (type 0)
     global.get 58
     i8x16.extract_lane_u 1
     i64.extend_i32_u
     global.set 11
   )
-  (func $"#func150 TBZ" (@name "TBZ") (;150;) (type 1) (result i32)
+  (func $"#func151 TBZ" (@name "TBZ") (;151;) (type 1) (result i32)
     global.get 11
     i64.const 1
     i64.and
     i64.eqz
   )
-  (func $"#func151 emit_ORR" (@name "emit_ORR") (;151;) (type 0)
+  (func $"#func152 emit_ORR" (@name "emit_ORR") (;152;) (type 0)
     global.get 57
     global.get 47
     v128.or
     global.set 58
   )
-  (func $"#func152 emit_XTN" (@name "emit_XTN") (;152;) (type 0)
+  (func $"#func153 emit_XTN" (@name "emit_XTN") (;153;) (type 0)
     global.get 58
     v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
     i8x16.shuffle 0 1 2 3 8 9 10 11 16 16 16 16 16 16 16 16
     global.set 58
   )
-  (func $"#func153 emit_UZP1" (@name "emit_UZP1") (;153;) (type 0)
+  (func $"#func154 emit_UZP1" (@name "emit_UZP1") (;154;) (type 0)
     global.get 40
     global.get 58
     i8x16.shuffle 0 2 4 6 8 10 12 14 0 0 0 0 0 0 0 0
     global.set 59
   )
-  (func $"#func154 emit_UZP1" (@name "emit_UZP1") (;154;) (type 0)
+  (func $"#func155 emit_UZP1" (@name "emit_UZP1") (;155;) (type 0)
     global.get 59
     global.get 40
     i8x16.shuffle 0 2 4 6 8 10 12 14 16 18 20 22 24 26 28 30
     global.set 59
   )
-  (func $"#func155 emit_UMOV" (@name "emit_UMOV") (;155;) (type 0)
+  (func $"#func156 emit_UMOV" (@name "emit_UMOV") (;156;) (type 0)
     global.get 59
     i8x16.extract_lane_u 2
     i64.extend_i32_u
     global.set 11
   )
-  (func $"#func156 TBZ" (@name "TBZ") (;156;) (type 1) (result i32)
+  (func $"#func157 TBZ" (@name "TBZ") (;157;) (type 1) (result i32)
     global.get 11
     i64.const 1
     i64.and
     i64.eqz
   )
-  (func $"#func157 emit_UZP1" (@name "emit_UZP1") (;157;) (type 0)
+  (func $"#func158 emit_UZP1" (@name "emit_UZP1") (;158;) (type 0)
     global.get 40
     global.get 58
     i8x16.shuffle 0 2 4 6 8 10 12 14 0 0 0 0 0 0 0 0
     global.set 58
   )
-  (func $"#func158 emit_UZP1" (@name "emit_UZP1") (;158;) (type 0)
+  (func $"#func159 emit_UZP1" (@name "emit_UZP1") (;159;) (type 0)
     global.get 58
     global.get 40
     i8x16.shuffle 0 2 4 6 8 10 12 14 16 18 20 22 24 26 28 30
     global.set 58
   )
-  (func $"#func159 emit_UMOV" (@name "emit_UMOV") (;159;) (type 0)
+  (func $"#func160 emit_UMOV" (@name "emit_UMOV") (;160;) (type 0)
     global.get 58
     i8x16.extract_lane_u 3
     i64.extend_i32_u
     global.set 11
   )
-  (func $"#func160 TBZ" (@name "TBZ") (;160;) (type 1) (result i32)
+  (func $"#func161 TBZ" (@name "TBZ") (;161;) (type 1) (result i32)
     global.get 11
     i64.const 1
     i64.and
     i64.eqz
   )
-  (func $"#func161 emit_ORR" (@name "emit_ORR") (;161;) (type 0)
+  (func $"#func162 emit_ORR" (@name "emit_ORR") (;162;) (type 0)
     global.get 57
     global.get 46
     v128.or
     global.set 58
   )
-  (func $"#func162 emit_XTN" (@name "emit_XTN") (;162;) (type 0)
+  (func $"#func163 emit_XTN" (@name "emit_XTN") (;163;) (type 0)
     global.get 58
     v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
     i8x16.shuffle 0 1 2 3 8 9 10 11 16 16 16 16 16 16 16 16
     global.set 58
   )
-  (func $"#func163 emit_UZP1" (@name "emit_UZP1") (;163;) (type 0)
+  (func $"#func164 emit_UZP1" (@name "emit_UZP1") (;164;) (type 0)
     global.get 58
     global.get 40
     i8x16.shuffle 0 2 4 6 8 10 12 14 0 0 0 0 0 0 0 0
     global.set 59
   )
-  (func $"#func164 emit_UZP1" (@name "emit_UZP1") (;164;) (type 0)
+  (func $"#func165 emit_UZP1" (@name "emit_UZP1") (;165;) (type 0)
     global.get 40
     global.get 59
     i8x16.shuffle 0 2 4 6 8 10 12 14 16 18 20 22 24 26 28 30
     global.set 59
   )
-  (func $"#func165 emit_UMOV" (@name "emit_UMOV") (;165;) (type 0)
+  (func $"#func166 emit_UMOV" (@name "emit_UMOV") (;166;) (type 0)
     global.get 59
     i8x16.extract_lane_u 4
     i64.extend_i32_u
     global.set 11
   )
-  (func $"#func166 TBZ" (@name "TBZ") (;166;) (type 1) (result i32)
+  (func $"#func167 TBZ" (@name "TBZ") (;167;) (type 1) (result i32)
     global.get 11
     i64.const 1
     i64.and
     i64.eqz
   )
-  (func $"#func167 emit_UZP1" (@name "emit_UZP1") (;167;) (type 0)
+  (func $"#func168 emit_UZP1" (@name "emit_UZP1") (;168;) (type 0)
     global.get 58
     global.get 40
     i8x16.shuffle 0 2 4 6 8 10 12 14 0 0 0 0 0 0 0 0
     global.set 58
   )
-  (func $"#func168 emit_UZP1" (@name "emit_UZP1") (;168;) (type 0)
+  (func $"#func169 emit_UZP1" (@name "emit_UZP1") (;169;) (type 0)
     global.get 40
     global.get 58
     i8x16.shuffle 0 2 4 6 8 10 12 14 16 18 20 22 24 26 28 30
     global.set 58
   )
-  (func $"#func169 emit_UMOV" (@name "emit_UMOV") (;169;) (type 0)
+  (func $"#func170 emit_UMOV" (@name "emit_UMOV") (;170;) (type 0)
     global.get 58
     i8x16.extract_lane_u 5
     i64.extend_i32_u
     global.set 11
   )
-  (func $"#func170 TBZ" (@name "TBZ") (;170;) (type 1) (result i32)
+  (func $"#func171 TBZ" (@name "TBZ") (;171;) (type 1) (result i32)
     global.get 11
     i64.const 1
     i64.and
     i64.eqz
   )
-  (func $"#func171 emit_ORR" (@name "emit_ORR") (;171;) (type 0)
+  (func $"#func172 emit_ORR" (@name "emit_ORR") (;172;) (type 0)
     global.get 57
     global.get 45
     v128.or
     global.set 58
   )
-  (func $"#func172 emit_XTN" (@name "emit_XTN") (;172;) (type 0)
+  (func $"#func173 emit_XTN" (@name "emit_XTN") (;173;) (type 0)
     global.get 58
     v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
     i8x16.shuffle 0 1 2 3 8 9 10 11 16 16 16 16 16 16 16 16
     global.set 58
   )
-  (func $"#func173 emit_UZP1" (@name "emit_UZP1") (;173;) (type 0)
+  (func $"#func174 emit_UZP1" (@name "emit_UZP1") (;174;) (type 0)
     global.get 40
     global.get 58
     i8x16.shuffle 0 2 4 6 8 10 12 14 0 0 0 0 0 0 0 0
     global.set 59
   )
-  (func $"#func174 emit_UZP1" (@name "emit_UZP1") (;174;) (type 0)
+  (func $"#func175 emit_UZP1" (@name "emit_UZP1") (;175;) (type 0)
     global.get 40
     global.get 59
     i8x16.shuffle 0 2 4 6 8 10 12 14 16 18 20 22 24 26 28 30
     global.set 59
   )
-  (func $"#func175 emit_UMOV" (@name "emit_UMOV") (;175;) (type 0)
+  (func $"#func176 emit_UMOV" (@name "emit_UMOV") (;176;) (type 0)
     global.get 59
     i8x16.extract_lane_u 6
     i64.extend_i32_u
     global.set 11
   )
-  (func $"#func176 TBZ" (@name "TBZ") (;176;) (type 1) (result i32)
+  (func $"#func177 TBZ" (@name "TBZ") (;177;) (type 1) (result i32)
     global.get 11
     i64.const 1
     i64.and
     i64.eqz
   )
-  (func $"#func177 emit_UZP1" (@name "emit_UZP1") (;177;) (type 0)
+  (func $"#func178 emit_UZP1" (@name "emit_UZP1") (;178;) (type 0)
     global.get 40
     global.get 58
     i8x16.shuffle 0 2 4 6 8 10 12 14 0 0 0 0 0 0 0 0
     global.set 58
   )
-  (func $"#func178 emit_UZP1" (@name "emit_UZP1") (;178;) (type 0)
+  (func $"#func179 emit_UZP1" (@name "emit_UZP1") (;179;) (type 0)
     global.get 40
     global.get 58
     i8x16.shuffle 0 2 4 6 8 10 12 14 16 18 20 22 24 26 28 30
     global.set 58
   )
-  (func $"#func179 emit_UMOV" (@name "emit_UMOV") (;179;) (type 0)
+  (func $"#func180 emit_UMOV" (@name "emit_UMOV") (;180;) (type 0)
     global.get 58
     i8x16.extract_lane_u 7
     i64.extend_i32_u
     global.set 11
   )
-  (func $"#func180 TBZ" (@name "TBZ") (;180;) (type 1) (result i32)
+  (func $"#func181 TBZ" (@name "TBZ") (;181;) (type 1) (result i32)
     global.get 11
     i64.const 1
     i64.and
     i64.eqz
   )
-  (func $"#func181 emit_ORR" (@name "emit_ORR") (;181;) (type 0)
+  (func $"#func182 emit_ORR" (@name "emit_ORR") (;182;) (type 0)
     global.get 57
     global.get 44
     v128.or
     global.set 58
   )
-  (func $"#func182 emit_XTN" (@name "emit_XTN") (;182;) (type 0)
+  (func $"#func183 emit_XTN" (@name "emit_XTN") (;183;) (type 0)
     global.get 58
     v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
     i8x16.shuffle 0 1 2 3 8 9 10 11 16 16 16 16 16 16 16 16
     global.set 58
   )
-  (func $"#func183 emit_UZP1" (@name "emit_UZP1") (;183;) (type 0)
+  (func $"#func184 emit_UZP1" (@name "emit_UZP1") (;184;) (type 0)
     global.get 58
     global.get 40
     i8x16.shuffle 0 2 4 6 8 10 12 14 0 0 0 0 0 0 0 0
     global.set 59
   )
-  (func $"#func184 emit_UZP1" (@name "emit_UZP1") (;184;) (type 0)
+  (func $"#func185 emit_UZP1" (@name "emit_UZP1") (;185;) (type 0)
     global.get 59
     global.get 40
     i8x16.shuffle 0 2 4 6 8 10 12 14 16 18 20 22 24 26 28 30
     global.set 59
   )
-  (func $"#func185 emit_UMOV" (@name "emit_UMOV") (;185;) (type 0)
+  (func $"#func186 emit_UMOV" (@name "emit_UMOV") (;186;) (type 0)
     global.get 59
     i8x16.extract_lane_u 0
     i64.extend_i32_u
     global.set 11
   )
-  (func $"#func186 TBZ" (@name "TBZ") (;186;) (type 1) (result i32)
+  (func $"#func187 TBZ" (@name "TBZ") (;187;) (type 1) (result i32)
     global.get 11
     i64.const 1
     i64.and
     i64.eqz
   )
-  (func $"#func187 emit_UZP1" (@name "emit_UZP1") (;187;) (type 0)
+  (func $"#func188 emit_UZP1" (@name "emit_UZP1") (;188;) (type 0)
     global.get 58
     global.get 40
     i8x16.shuffle 0 2 4 6 8 10 12 14 0 0 0 0 0 0 0 0
     global.set 58
   )
-  (func $"#func188 emit_UZP1" (@name "emit_UZP1") (;188;) (type 0)
+  (func $"#func189 emit_UZP1" (@name "emit_UZP1") (;189;) (type 0)
     global.get 58
     global.get 40
     i8x16.shuffle 0 2 4 6 8 10 12 14 16 18 20 22 24 26 28 30
     global.set 58
   )
-  (func $"#func189 emit_UMOV" (@name "emit_UMOV") (;189;) (type 0)
+  (func $"#func190 emit_UMOV" (@name "emit_UMOV") (;190;) (type 0)
     global.get 58
     i8x16.extract_lane_u 1
     i64.extend_i32_u
     global.set 11
   )
-  (func $"#func190 TBZ" (@name "TBZ") (;190;) (type 1) (result i32)
+  (func $"#func191 TBZ" (@name "TBZ") (;191;) (type 1) (result i32)
     global.get 11
     i64.const 1
     i64.and
     i64.eqz
   )
-  (func $"#func191 emit_ORR" (@name "emit_ORR") (;191;) (type 0)
+  (func $"#func192 emit_ORR" (@name "emit_ORR") (;192;) (type 0)
     global.get 57
     global.get 43
     v128.or
     global.set 58
   )
-  (func $"#func192 emit_XTN" (@name "emit_XTN") (;192;) (type 0)
+  (func $"#func193 emit_XTN" (@name "emit_XTN") (;193;) (type 0)
     global.get 58
     v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
     i8x16.shuffle 0 1 2 3 8 9 10 11 16 16 16 16 16 16 16 16
     global.set 58
   )
-  (func $"#func193 emit_UZP1" (@name "emit_UZP1") (;193;) (type 0)
+  (func $"#func194 emit_UZP1" (@name "emit_UZP1") (;194;) (type 0)
     global.get 40
     global.get 58
     i8x16.shuffle 0 2 4 6 8 10 12 14 0 0 0 0 0 0 0 0
     global.set 59
   )
-  (func $"#func194 emit_UZP1" (@name "emit_UZP1") (;194;) (type 0)
+  (func $"#func195 emit_UZP1" (@name "emit_UZP1") (;195;) (type 0)
     global.get 59
     global.get 40
     i8x16.shuffle 0 2 4 6 8 10 12 14 16 18 20 22 24 26 28 30
     global.set 59
   )
-  (func $"#func195 emit_UMOV" (@name "emit_UMOV") (;195;) (type 0)
+  (func $"#func196 emit_UMOV" (@name "emit_UMOV") (;196;) (type 0)
     global.get 59
     i8x16.extract_lane_u 2
     i64.extend_i32_u
     global.set 11
   )
-  (func $"#func196 TBZ" (@name "TBZ") (;196;) (type 1) (result i32)
+  (func $"#func197 TBZ" (@name "TBZ") (;197;) (type 1) (result i32)
     global.get 11
     i64.const 1
     i64.and
     i64.eqz
   )
-  (func $"#func197 emit_UZP1" (@name "emit_UZP1") (;197;) (type 0)
+  (func $"#func198 emit_UZP1" (@name "emit_UZP1") (;198;) (type 0)
     global.get 40
     global.get 58
     i8x16.shuffle 0 2 4 6 8 10 12 14 0 0 0 0 0 0 0 0
     global.set 58
   )
-  (func $"#func198 emit_UZP1" (@name "emit_UZP1") (;198;) (type 0)
+  (func $"#func199 emit_UZP1" (@name "emit_UZP1") (;199;) (type 0)
     global.get 58
     global.get 40
     i8x16.shuffle 0 2 4 6 8 10 12 14 16 18 20 22 24 26 28 30
     global.set 58
   )
-  (func $"#func199 emit_UMOV" (@name "emit_UMOV") (;199;) (type 0)
+  (func $"#func200 emit_UMOV" (@name "emit_UMOV") (;200;) (type 0)
     global.get 58
     i8x16.extract_lane_u 3
     i64.extend_i32_u
     global.set 11
   )
-  (func $"#func200 TBZ" (@name "TBZ") (;200;) (type 1) (result i32)
+  (func $"#func201 TBZ" (@name "TBZ") (;201;) (type 1) (result i32)
     global.get 11
     i64.const 1
     i64.and
     i64.eqz
   )
-  (func $"#func201 emit_ORR" (@name "emit_ORR") (;201;) (type 0)
+  (func $"#func202 emit_ORR" (@name "emit_ORR") (;202;) (type 0)
     global.get 57
     global.get 42
     v128.or
     global.set 58
   )
-  (func $"#func202 emit_XTN" (@name "emit_XTN") (;202;) (type 0)
+  (func $"#func203 emit_XTN" (@name "emit_XTN") (;203;) (type 0)
     global.get 58
     v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
     i8x16.shuffle 0 1 2 3 8 9 10 11 16 16 16 16 16 16 16 16
     global.set 58
   )
-  (func $"#func203 emit_UZP1" (@name "emit_UZP1") (;203;) (type 0)
+  (func $"#func204 emit_UZP1" (@name "emit_UZP1") (;204;) (type 0)
     global.get 58
     global.get 40
     i8x16.shuffle 0 2 4 6 8 10 12 14 0 0 0 0 0 0 0 0
     global.set 59
   )
-  (func $"#func204 emit_UZP1" (@name "emit_UZP1") (;204;) (type 0)
+  (func $"#func205 emit_UZP1" (@name "emit_UZP1") (;205;) (type 0)
     global.get 40
     global.get 59
     i8x16.shuffle 0 2 4 6 8 10 12 14 16 18 20 22 24 26 28 30
     global.set 59
   )
-  (func $"#func205 emit_UMOV" (@name "emit_UMOV") (;205;) (type 0)
+  (func $"#func206 emit_UMOV" (@name "emit_UMOV") (;206;) (type 0)
     global.get 59
     i8x16.extract_lane_u 4
     i64.extend_i32_u
     global.set 11
   )
-  (func $"#func206 TBZ" (@name "TBZ") (;206;) (type 1) (result i32)
+  (func $"#func207 TBZ" (@name "TBZ") (;207;) (type 1) (result i32)
     global.get 11
     i64.const 1
     i64.and
     i64.eqz
   )
-  (func $"#func207 emit_UZP1" (@name "emit_UZP1") (;207;) (type 0)
+  (func $"#func208 emit_UZP1" (@name "emit_UZP1") (;208;) (type 0)
     global.get 58
     global.get 40
     i8x16.shuffle 0 2 4 6 8 10 12 14 0 0 0 0 0 0 0 0
     global.set 58
   )
-  (func $"#func208 emit_UZP1" (@name "emit_UZP1") (;208;) (type 0)
+  (func $"#func209 emit_UZP1" (@name "emit_UZP1") (;209;) (type 0)
     global.get 40
     global.get 58
     i8x16.shuffle 0 2 4 6 8 10 12 14 16 18 20 22 24 26 28 30
     global.set 58
   )
-  (func $"#func209 emit_UMOV" (@name "emit_UMOV") (;209;) (type 0)
+  (func $"#func210 emit_UMOV" (@name "emit_UMOV") (;210;) (type 0)
     global.get 58
     i8x16.extract_lane_u 5
     i64.extend_i32_u
     global.set 11
   )
-  (func $"#func210 TBZ" (@name "TBZ") (;210;) (type 1) (result i32)
+  (func $"#func211 TBZ" (@name "TBZ") (;211;) (type 1) (result i32)
     global.get 11
     i64.const 1
     i64.and
     i64.eqz
   )
-  (func $"#func211 emit_ORR" (@name "emit_ORR") (;211;) (type 0)
+  (func $"#func212 emit_ORR" (@name "emit_ORR") (;212;) (type 0)
     global.get 57
     global.get 41
     v128.or
     global.set 57
   )
-  (func $"#func212 emit_XTN" (@name "emit_XTN") (;212;) (type 0)
+  (func $"#func213 emit_XTN" (@name "emit_XTN") (;213;) (type 0)
     global.get 57
     v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
     i8x16.shuffle 0 1 2 3 8 9 10 11 16 16 16 16 16 16 16 16
     global.set 57
   )
-  (func $"#func213 emit_UZP1" (@name "emit_UZP1") (;213;) (type 0)
+  (func $"#func214 emit_UZP1" (@name "emit_UZP1") (;214;) (type 0)
     global.get 40
     global.get 57
     i8x16.shuffle 0 2 4 6 8 10 12 14 0 0 0 0 0 0 0 0
     global.set 58
   )
-  (func $"#func214 emit_UZP1" (@name "emit_UZP1") (;214;) (type 0)
+  (func $"#func215 emit_UZP1" (@name "emit_UZP1") (;215;) (type 0)
     global.get 40
     global.get 58
     i8x16.shuffle 0 2 4 6 8 10 12 14 16 18 20 22 24 26 28 30
     global.set 58
   )
-  (func $"#func215 emit_UMOV" (@name "emit_UMOV") (;215;) (type 0)
+  (func $"#func216 emit_UMOV" (@name "emit_UMOV") (;216;) (type 0)
     global.get 58
     i8x16.extract_lane_u 6
     i64.extend_i32_u
     global.set 11
   )
-  (func $"#func216 TBZ" (@name "TBZ") (;216;) (type 1) (result i32)
+  (func $"#func217 TBZ" (@name "TBZ") (;217;) (type 1) (result i32)
     global.get 11
     i64.const 1
     i64.and
     i64.eqz
   )
-  (func $"#func217 emit_UZP1" (@name "emit_UZP1") (;217;) (type 0)
+  (func $"#func218 emit_UZP1" (@name "emit_UZP1") (;218;) (type 0)
     global.get 40
     global.get 57
     i8x16.shuffle 0 2 4 6 8 10 12 14 0 0 0 0 0 0 0 0
     global.set 57
   )
-  (func $"#func218 emit_UZP1" (@name "emit_UZP1") (;218;) (type 0)
+  (func $"#func219 emit_UZP1" (@name "emit_UZP1") (;219;) (type 0)
     global.get 40
     global.get 57
     i8x16.shuffle 0 2 4 6 8 10 12 14 16 18 20 22 24 26 28 30
     global.set 57
   )
-  (func $"#func219 emit_UMOV" (@name "emit_UMOV") (;219;) (type 0)
+  (func $"#func220 emit_UMOV" (@name "emit_UMOV") (;220;) (type 0)
     global.get 57
     i8x16.extract_lane_u 7
     i64.extend_i32_u
     global.set 11
   )
-  (func $"#func220 TBZ" (@name "TBZ") (;220;) (type 1) (result i32)
+  (func $"#func221 TBZ" (@name "TBZ") (;221;) (type 1) (result i32)
     global.get 11
     i64.const 1
     i64.and
     i64.eqz
   )
-  (func $"#func221 emit_ADD" (@name "emit_ADD") (;221;) (type 0)
+  (func $"#func222 emit_ADD" (@name "emit_ADD") (;222;) (type 0)
     global.get 10
     i64.const 16
     i64.add
     global.set 10
   )
-  (func $"#func222 emit_ADD" (@name "emit_ADD") (;222;) (type 0)
+  (func $"#func223 emit_ADD" (@name "emit_ADD") (;223;) (type 0)
     global.get 9
     i64.const 16
     i64.add
     global.set 9
   )
-  (func $"#func223 emit_ADD" (@name "emit_ADD") (;223;) (type 0)
+  (func $"#func224 emit_ADD" (@name "emit_ADD") (;224;) (type 0)
     global.get 8
     global.get 10
     i64.add
     global.set 11
   )
-  (func $"block: 0x1011e8c" (;224;) (type 0)
-    call $"#func221 emit_ADD"
+  (func $"block: 0x1011e8c" (;225;) (type 0)
     call $"#func222 emit_ADD"
     call $"#func223 emit_ADD"
+    call $"#func224 emit_ADD"
     call $"#func12 emit_SUBS"
   )
-  (func $"Function return" (;225;) (type 0)
+  (func $"Function return" (;226;) (type 0)
     global.get 0
     i32.wrap_i64
     call 1
     unreachable
   )
-  (func $"#func226 emit_ADD" (@name "emit_ADD") (;226;) (type 0)
+  (func $"#func227 emit_ADD" (@name "emit_ADD") (;227;) (type 0)
     global.get 15
     i64.const 16
     i64.add
     global.set 15
   )
-  (func $CBNZ (;227;) (type 1) (result i32)
+  (func $CBNZ (;228;) (type 1) (result i32)
     global.get 13
     i64.const 0
     i64.ne
   )
-  (func $Bcc.00 (;228;) (type 1) (result i32)
+  (func $Bcc.00 (;229;) (type 1) (result i32)
     global.get 37
     i32.const 1
     i32.eq
   )
-  (func $"#func229 Bcc.00" (@name "Bcc.00") (;229;) (type 1) (result i32)
+  (func $"#func230 Bcc.00" (@name "Bcc.00") (;230;) (type 1) (result i32)
     global.get 37
     i32.const 1
     i32.eq
   )
-  (func $CBZ (;230;) (type 1) (result i32)
+  (func $CBZ (;231;) (type 1) (result i32)
     global.get 16
     i64.const 0
     i64.eq
   )
-  (func $"#func231 CBZ" (@name "CBZ") (;231;) (type 1) (result i32)
+  (func $"#func232 CBZ" (@name "CBZ") (;232;) (type 1) (result i32)
     global.get 13
     i64.const 0
     i64.eq
   )
-  (func $"#func232 Bcc.00" (@name "Bcc.00") (;232;) (type 1) (result i32)
+  (func $"#func233 Bcc.00" (@name "Bcc.00") (;233;) (type 1) (result i32)
     global.get 37
     i32.const 1
     i32.eq
   )
-  (func $Bcc.01 (;233;) (type 1) (result i32)
+  (func $Bcc.01 (;234;) (type 1) (result i32)
     global.get 37
     i32.const 0
     i32.eq
   )
-  (func $"CBNZ reg x8 != 0" (;234;) (type 1) (result i32)
+  (func $"CBNZ reg x8 != 0" (;235;) (type 1) (result i32)
     global.get 8
     i64.const 0
     i64.ne
   )
-  (func $"#func235 CBNZ" (@name "CBNZ") (;235;) (type 1) (result i32)
+  (func $"#func236 CBNZ" (@name "CBNZ") (;236;) (type 1) (result i32)
     global.get 17
     i64.const 0
     i64.ne
   )
-  (func $"block: 0x1010960" (;236;) (type 0)
-    call $"#func114 emit_ORR"
+  (func $"block: 0x1010960" (;237;) (type 0)
     call $"#func115 emit_ORR"
+    call $"#func116 emit_ORR"
     call $"#func263 emit_MOVZ"
   )
-  (func $Bcc.03 (;237;) (type 1) (result i32)
+  (func $Bcc.03 (;238;) (type 1) (result i32)
     global.get 38
     i32.const 0
     i32.eq
   )
-  (func $set_branch_id_0x1010a08 (;238;) (type 0)
+  (func $set_branch_id_0x1010a08 (;239;) (type 0)
     call $assert_clear_branch_id
     i64.const 16845320
     global.set 33
   )
-  (func $"#func239 CBZ" (@name "CBZ") (;239;) (type 1) (result i32)
+  (func $"#func240 CBZ" (@name "CBZ") (;240;) (type 1) (result i32)
     global.get 8
     i64.const 0
     i64.eq
   )
-  (func $"#func240 CBZ" (@name "CBZ") (;240;) (type 1) (result i32)
+  (func $"#func241 CBZ" (@name "CBZ") (;241;) (type 1) (result i32)
     global.get 2
     i64.const 0
     i64.eq
   )
-  (func $emit_DUP (;241;) (type 0)
+  (func $emit_DUP (;242;) (type 0)
     global.get 9
     i64x2.splat
     global.set 40
   )
-  (func $"#func242 emit_DUP" (@name "emit_DUP") (;242;) (type 0)
+  (func $"#func243 emit_DUP" (@name "emit_DUP") (;243;) (type 0)
     global.get 11
     i64x2.splat
     global.set 57
   )
-  (func $"block: 0x1011d0c" (;243;) (type 0)
-    call $"#func147 emit_UZP1"
+  (func $"block: 0x1011d0c" (;244;) (type 0)
     call $"#func148 emit_UZP1"
-    call $"#func149 emit_UMOV"
+    call $"#func149 emit_UZP1"
+    call $"#func150 emit_UMOV"
   )
-  (func $"block: 0x1011d40" (;244;) (type 0)
-    call $"#func157 emit_UZP1"
+  (func $"block: 0x1011d40" (;245;) (type 0)
     call $"#func158 emit_UZP1"
-    call $"#func159 emit_UMOV"
+    call $"#func159 emit_UZP1"
+    call $"#func160 emit_UMOV"
   )
-  (func $"block: 0x1011d74" (;245;) (type 0)
-    call $"#func167 emit_UZP1"
+  (func $"block: 0x1011d74" (;246;) (type 0)
     call $"#func168 emit_UZP1"
-    call $"#func169 emit_UMOV"
+    call $"#func169 emit_UZP1"
+    call $"#func170 emit_UMOV"
   )
-  (func $"block: 0x1011da8" (;246;) (type 0)
-    call $"#func177 emit_UZP1"
+  (func $"block: 0x1011da8" (;247;) (type 0)
     call $"#func178 emit_UZP1"
-    call $"#func179 emit_UMOV"
+    call $"#func179 emit_UZP1"
+    call $"#func180 emit_UMOV"
   )
-  (func $"block: 0x1011ddc" (;247;) (type 0)
-    call $"#func187 emit_UZP1"
+  (func $"block: 0x1011ddc" (;248;) (type 0)
     call $"#func188 emit_UZP1"
-    call $"#func189 emit_UMOV"
+    call $"#func189 emit_UZP1"
+    call $"#func190 emit_UMOV"
   )
-  (func $"block: 0x1011e10" (;248;) (type 0)
-    call $"#func197 emit_UZP1"
+  (func $"block: 0x1011e10" (;249;) (type 0)
     call $"#func198 emit_UZP1"
-    call $"#func199 emit_UMOV"
+    call $"#func199 emit_UZP1"
+    call $"#func200 emit_UMOV"
   )
-  (func $"block: 0x1011e44" (;249;) (type 0)
-    call $"#func207 emit_UZP1"
+  (func $"block: 0x1011e44" (;250;) (type 0)
     call $"#func208 emit_UZP1"
-    call $"#func209 emit_UMOV"
+    call $"#func209 emit_UZP1"
+    call $"#func210 emit_UMOV"
   )
-  (func $"block: 0x1011e78" (;250;) (type 0)
-    call $"#func217 emit_UZP1"
+  (func $"block: 0x1011e78" (;251;) (type 0)
     call $"#func218 emit_UZP1"
-    call $"#func219 emit_UMOV"
+    call $"#func219 emit_UZP1"
+    call $"#func220 emit_UMOV"
   )
-  (func $"Bcc condition: 01" (;251;) (type 1) (result i32)
+  (func $"Bcc condition: 01" (;252;) (type 1) (result i32)
     global.get 37
     i32.const 0
     i32.eq
   )
-  (func $twice (;252;) (type 5) (param i64) (result i64 i64)
+  (func $twice (;253;) (type 5) (param i64) (result i64 i64)
     local.get 0
     local.get 0
-  )
-  (func $clear_branch_id (;253;) (type 0)
-    i64.const 0
-    global.set 33
   )
   (func $emit_MOVZ (;254;) (type 0)
     i64.const 0
@@ -2620,11 +2626,11 @@
   )
   (func $"block: 0x10108d0" (;256;) (type 0)
     call $"#func40 emit_LDR"
-    call $"#func102 emit_ADD"
+    call $"#func103 emit_ADD"
   )
   (func $"block: 0x10108dc" (;257;) (type 0)
-    call $"#func103 emit_ORR"
-    call $"#func104 emit_ADD"
+    call $"#func104 emit_ORR"
+    call $"#func105 emit_ADD"
   )
   (func $"block: 0x10108e4" (;258;) (type 0)
     call $emit_LDUR
@@ -2635,16 +2641,16 @@
     global.set 15
   )
   (func $"block: 0x101092c" (;260;) (type 0)
-    call $"#func43 emit_LDR"
+    call $"#func44 emit_LDR"
     call $emit_SUBS
   )
   (func $"block: 0x1010948" (;261;) (type 0)
-    call $"#func66 emit_LDR"
-    call $"#func108 emit_SUB"
+    call $"#func67 emit_LDR"
+    call $"#func109 emit_SUB"
   )
   (func $"block: 0x1010950" (;262;) (type 0)
-    call $"#func110 emit_ADD"
-    call $"#func111 emit_SUB"
+    call $"#func111 emit_ADD"
+    call $"#func112 emit_SUB"
   )
   (func $"#func263 emit_MOVZ" (@name "emit_MOVZ") (;263;) (type 0)
     i64.const 8
@@ -2683,7 +2689,7 @@
     global.set 19
   )
   (func $"block: 0x1010a48" (;272;) (type 0)
-    call $"#func134 emit_ORR"
+    call $"#func135 emit_ORR"
     call $emit_ORR
   )
   (func $"#func273 emit_ADRP" (@name "emit_ADRP") (;273;) (type 0)
@@ -2726,19 +2732,19 @@
     global.get 33
   )
   (func $"block: 0x1010908" (;283;) (type 0)
-    call $"#func63 emit_LDR"
+    call $"#func64 emit_LDR"
   )
   (func $"block: 0x10108f0" (;284;) (type 0)
     call $"#func10 emit_SUBS"
   )
   (func $"block: 0x1010900" (;285;) (type 0)
-    call $"#func64 emit_LDR"
+    call $"#func65 emit_LDR"
   )
   (func $"block: 0x1010938" (;286;) (type 0)
     call $"#func7 emit_SUBS"
   )
   (func $"block: 0x1010940" (;287;) (type 0)
-    call $"#func109 emit_ORR"
+    call $"#func110 emit_ORR"
   )
   (func $emit_SVC (;288;) (type 0)
     call 3
@@ -2750,52 +2756,52 @@
     call $emit_STURB
   )
   (func $"block: 0x1011d1c" (;291;) (type 0)
-    call $"#func46 emit_STURB"
-  )
-  (func $"block: 0x1011d3c" (;292;) (type 0)
     call $"#func47 emit_STURB"
   )
-  (func $"block: 0x1011d50" (;293;) (type 0)
+  (func $"block: 0x1011d3c" (;292;) (type 0)
     call $"#func48 emit_STURB"
   )
-  (func $"block: 0x1011d70" (;294;) (type 0)
+  (func $"block: 0x1011d50" (;293;) (type 0)
     call $"#func49 emit_STURB"
   )
-  (func $"block: 0x1011d84" (;295;) (type 0)
+  (func $"block: 0x1011d70" (;294;) (type 0)
     call $"#func50 emit_STURB"
   )
-  (func $"block: 0x1011da4" (;296;) (type 0)
+  (func $"block: 0x1011d84" (;295;) (type 0)
     call $"#func51 emit_STURB"
   )
+  (func $"block: 0x1011da4" (;296;) (type 0)
+    call $"#func52 emit_STURB"
+  )
   (func $"block: 0x1011db8" (;297;) (type 0)
-    call $"#func92 emit_STRB"
+    call $"#func93 emit_STRB"
   )
   (func $"block: 0x1011dd8" (;298;) (type 0)
     call $emit_STRB
   )
   (func $"block: 0x1011dec" (;299;) (type 0)
-    call $"#func53 emit_STRB"
-  )
-  (func $"block: 0x1011e0c" (;300;) (type 0)
     call $"#func54 emit_STRB"
   )
-  (func $"block: 0x1011e20" (;301;) (type 0)
+  (func $"block: 0x1011e0c" (;300;) (type 0)
     call $"#func55 emit_STRB"
   )
-  (func $"block: 0x1011e40" (;302;) (type 0)
+  (func $"block: 0x1011e20" (;301;) (type 0)
     call $"#func56 emit_STRB"
   )
-  (func $"block: 0x1011e54" (;303;) (type 0)
+  (func $"block: 0x1011e40" (;302;) (type 0)
     call $"#func57 emit_STRB"
   )
-  (func $"block: 0x1011e74" (;304;) (type 0)
+  (func $"block: 0x1011e54" (;303;) (type 0)
     call $"#func58 emit_STRB"
   )
-  (func $"block: 0x1011e88" (;305;) (type 0)
+  (func $"block: 0x1011e74" (;304;) (type 0)
     call $"#func59 emit_STRB"
   )
+  (func $"block: 0x1011e88" (;305;) (type 0)
+    call $"#func60 emit_STRB"
+  )
   (func $"block: 0x101090c" (;306;) (type 0)
-    call $"#func226 emit_ADD"
+    call $"#func227 emit_ADD"
   )
   (func (;307;) (type 6) (param i64 i64 i64 i64 i64 i64 i64))
   (func $"block: 0x10108f8" (;308;) (type 0))
