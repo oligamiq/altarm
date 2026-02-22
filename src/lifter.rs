@@ -26,8 +26,8 @@ impl Lifter {
         let mut cfg = ControlFlowGraph::new(entry);
 
         // --- Pass 1: Identify Cut Points ---
-        let mut cut_points = HashSet::new();
-        cut_points.insert(entry);
+        let mut cut_points = HashMap::new();
+        cut_points.insert(entry, true);
 
         let mut visited_addrs = HashSet::new();
         let mut discovery_queue = VecDeque::new();
@@ -55,6 +55,10 @@ impl Lifter {
             let mut history: Vec<(Addr, Instruction)> = Vec::new();
 
             loop {
+                if curr_addr == 0x1011ea8u64.into() {
+                    println!("DEBUG: Found Bcc at 0x1011ea8, history: {:?}", history);
+                }
+
                 if !is_valid_addr(curr_addr) {
                     break;
                 }
@@ -75,7 +79,7 @@ impl Lifter {
 
                         let mut add_target = |target: Addr| {
                             if is_valid_addr(target) {
-                                cut_points.insert(target);
+                                cut_points.insert(target, true);
                                 if !discovery_queue.contains(&target) {
                                     discovery_queue.push_back(target);
                                 }
@@ -87,6 +91,12 @@ impl Lifter {
                             }
                         };
 
+                        let try_insert_cut_point = |cut_points: &mut HashMap<Addr, bool>, addr: Addr| {
+                            if !cut_points.contains_key(&addr) {
+                                cut_points.insert(addr, false);
+                            }
+                        };
+
                         match inst.opcode {
                             Opcode::B => {
                                 if let Some(offset) = Self::get_pc_offset(&inst.operands[0]) {
@@ -95,15 +105,14 @@ impl Lifter {
                                 } else {
                                     panic!("B instruction without valid PC offset operand");
                                 }
-                                // No fallthrough for B
-                                // DO NOT add_target(next_addr)
+                                try_insert_cut_point(&mut cut_points, next_addr); // allow discovery of blocks after B, but they won't be targets
                             }
                             Opcode::BRK => {
                                 // Support only brk #0x1 for now, which we treat as a special "exit with code 5" signal for testing purposes.
                                 if ImmOperand::is(&inst.operands[0]) {
                                     let imm = ImmOperand::from(&inst.operands[0]).calc();
                                     if imm == 0x1 {
-                                        add_target(next_addr); // allow discovery of blocks after BRK, but they won't be targets
+                                        try_insert_cut_point(&mut cut_points, next_addr); // allow discovery of blocks after BRK, but they won't be targets
                                     } else {
                                         panic!("Unsupported BRK immediate value: 0x{:x}", imm);
                                     }
@@ -121,12 +130,12 @@ impl Lifter {
                                 } else {
                                     panic!("BL instruction without valid PC offset operand");
                                 }
-                                cut_points.insert(next_addr); // allow discovery of blocks after BL, but they won't be targets
+                                try_insert_cut_point(&mut cut_points, next_addr); // allow discovery of blocks after BL, but they won't be targets
                                 // add_target(next_addr);
                             }
                             Opcode::RET => {
                                 // No fallthrough for RET
-                                cut_points.insert(next_addr); // allow discovery of blocks after RET, but they won't be targets
+                                try_insert_cut_point(&mut cut_points, next_addr); // allow discovery of blocks after RET, but they won't be targets
                             }
                             Opcode::BR | Opcode::BLR => {
                                 if let Some(targets) =
@@ -143,7 +152,7 @@ impl Lifter {
                                     );
                                 }
                                 if inst.opcode == Opcode::BLR {
-                                    add_target(next_addr);
+                                    try_insert_cut_point(&mut cut_points, next_addr); // allow discovery of blocks after BLR, but they won't be targets
                                 }
                                 // No fallthrough for BR
                             }
@@ -168,12 +177,10 @@ impl Lifter {
                                 if let Some(offset) = Self::get_pc_offset(&inst.operands[0]) {
                                     let dest = curr_addr + offset;
                                     add_target(dest);
-                                    if dest != next_addr {
-                                        add_target(next_addr);
-                                    }
                                 } else {
                                     panic!("Bcc instruction without valid PC offset operand");
                                 }
+                                add_target(next_addr); // queue fallthrough
                             }
                             _ => {}
                         }
@@ -191,24 +198,28 @@ impl Lifter {
             }
         }
 
-        let mut sorted_cut_points: Vec<Addr> = cut_points
-            .into_iter()
+        let mut sorted_cut_points: Vec<_> = cut_points
+            .iter()
             .collect();
         sorted_cut_points.sort();
         if std::env::var("ALTARM_LIFTER_DEBUG").is_ok() {
-            for &cp in &sorted_cut_points {
+            for &(cp, _) in &sorted_cut_points {
                 println!("  CUT POINT: 0x{cp:x}");
             }
         }
 
         // --- Pass 2: Build Blocks ---
-        for &start_addr in &sorted_cut_points {
+        for &(&start_addr, &used) in &sorted_cut_points {
+            if !used {
+                continue;
+            }
+
             let mut current_block = BasicBlockBuilder::new(start_addr);
 
             let mut curr_addr = start_addr;
 
             loop {
-                if curr_addr != start_addr && sorted_cut_points.contains(&curr_addr) {
+                if curr_addr != start_addr && cut_points.contains_key(&curr_addr) {
                     current_block.set_target(Addrs::Single(curr_addr));
                     assert!(current_block.terminator().is_none());
                     break;
@@ -250,7 +261,7 @@ impl Lifter {
                             current_block.set_terminator(inst.clone());
 
                             let mut set_target = |target: Addrs| {
-                                assert!(target.iter().all(|t| sorted_cut_points.contains(&t)), "Target 0x{:?} from instruction at 0x{:x} (opcode: {:?}) is not a valid cut point", target, curr_addr, inst.opcode);
+                                assert!(target.iter().all(|t| cut_points.contains_key(&t)), "Target {:?} from instruction at 0x{:x} (opcode: {:?}) is not a valid cut point", target, curr_addr, inst.opcode);
                                 current_block.set_target(target);
                             };
 
@@ -272,7 +283,7 @@ impl Lifter {
                                 }
                                 Opcode::BLR => {
                                     let targets = br_targets.get(&curr_addr).unwrap().clone().into_boxed_slice();
-                                    set_target(Addrs::TableAndNext { table: targets, next: next_addr });
+                                    set_target(Addrs::Table(targets));
                                 }
                                 Opcode::CBZ | Opcode::CBNZ => {
                                     let offset = Self::get_pc_offset(&inst.operands[1]).unwrap();

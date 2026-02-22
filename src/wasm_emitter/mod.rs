@@ -104,13 +104,8 @@ pub enum Addrs {
         next: Addr,
         jump: Addr,
     },
-    /// BR
+    /// BR | BLR
     Table(Box<[Addr]>),
-    /// BLR
-    TableAndNext {
-        table: Box<[Addr]>,
-        next: Addr,
-    },
     /// B
     Single(Addr),
     /// Ret
@@ -167,18 +162,6 @@ impl<'a> Iterator for AddrsIterator<'a> {
                         None
                     }
                 }
-                Addrs::TableAndNext { table, next } => {
-                    if *index < table.len() {
-                        let addr = table[*index];
-                        *index += 1;
-                        Some(addr)
-                    } else if *index == table.len() {
-                        *index += 1;
-                        Some(*next)
-                    } else {
-                        None
-                    }
-                }
                 Addrs::Single(addr) => {
                     if *index == 0 {
                         *index += 1;
@@ -206,18 +189,6 @@ impl<'a> Iterator for AddrsIterator<'a> {
                         let addr = vec[*index];
                         *index += 1;
                         Some(addr)
-                    } else {
-                        None
-                    }
-                }
-                Addrs::TableAndNext { table, next } => {
-                    if *index < table.len() {
-                        let addr = table[*index];
-                        *index += 1;
-                        Some(addr)
-                    } else if *index == table.len() {
-                        *index += 1;
-                        Some(*next)
                     } else {
                         None
                     }
