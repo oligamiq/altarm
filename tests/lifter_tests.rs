@@ -89,7 +89,7 @@ fn test_lifter_uncond_branch() {
     assert!(cfg.blocks.contains_key(&entry));
     let block = &cfg.blocks[&entry];
     assert_eq!(block.targets.len(), 1);
-    assert_eq!(block.targets.as_ref()[0], entry);
+    assert_eq!(block.targets.iter().next().unwrap(), entry);
 }
 
 #[test]
