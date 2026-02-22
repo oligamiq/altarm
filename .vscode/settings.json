@@ -6,6 +6,7 @@
         "instrs",
         "movz",
         "objdump",
+        "reloop",
         "Relooper",
         "syscall",
         "syscalls",

@@ -11,7 +11,7 @@ use crate::{
     wasm_emitter::{
         Addr, Addrs, BlockBreakTarget, LoopInfo, NextPoint,
         cpu_utils::{Root, SimulationAround, SimulationCtx},
-        get_label::GetLabel as _,
+        get_label::{GetLabel as _, Labels},
     },
     wrap_debug,
 };
@@ -46,7 +46,7 @@ impl<
         term: Option<(Addr, &Instruction, &Addrs)>,
         instrs: Option<(Addr, &[Instruction])>,
         multi: &MultipleBlock<Addr>,
-        next_labels: &Addrs,
+        next_labels: Option<&Labels>,
         has_merged_into_multi: bool,
         next_point: NextPoint,
     ) {
@@ -103,35 +103,20 @@ impl<
 
         if let Some((_, term, targets)) = term {
             match &term.opcode {
-                Opcode::CBZ | Opcode::CBNZ | Opcode::TBZ => {
-                    assert!(
-                        handled
-                            .iter()
-                            .map(|b| {
-                                assert!(
-                                    b.labels.len() == 1,
-                                    "emit_multiple: CBZ handled blocks should have exactly one label each"
-                                );
-                                b.labels[0]
-                            })
-                            .any(|l| targets.contains(&l)),
-                        "emit_multiple: CBZ handled blocks should contain terminator targets"
-                    );
-                    assert!(
-                        handled.len() <= 2,
-                        "emit_multiple: CBZ terminator should have at most two handled blocks (true/false)"
-                    );
+                Opcode::CBZ | Opcode::CBNZ | Opcode::TBZ | Opcode::Bcc(_) => {
+                    let (next, jump) = if let Addrs::NextAndJump { next, jump } = targets {
+                        (*next, *jump)
+                    } else {
+                        panic!(
+                            "emit_multiple: For CBZ/CBNZ/TBZ, targets should be NextAndJump, got {targets:?}",
+                        );
+                    };
 
-                    let (targets_min, targets_max) = targets.twice().unwrap();
-                    let true_block = handled.iter().find(|b| b.labels.contains(&targets_max));
-                    let false_block = handled.iter().find(|b| b.labels.contains(&targets_min));
+                    let true_block = handled.iter().find(|b| b.labels.contains(&jump));
+                    let false_block = handled.iter().find(|b| b.labels.contains(&next));
 
-                    if let (Some(true_block), Some(false_block)) = (true_block, false_block) {
-                        assert!(
-                            true_block.labels[0] > false_block.labels[0],
-                            "emit_multiple: For CBZ/CBNZ, true_block label should be greater than false_block label for consistency"
-                        )
-                    }
+                    let next = true_block.map(|b| &b.labels);
+                    let jump = false_block.map(|b| &b.labels);
 
                     if &term.opcode == &Opcode::CBZ {
                         wrap_debug!(self, "CBZ", |emitter, token, root_token| -> I32 => {
@@ -163,30 +148,36 @@ impl<
                             };
                             emitter.pass(token).test_bit_is_zero_i64(bit_idx);
                         });
+                    } else if let Opcode::Bcc(cond) = &term.opcode {
+                        wrap_debug!(self, format!("Bcc.{:02x?}", cond), |emitter, token, root_token| -> I32 => {
+                            emitter.emit_condition_code_eval(token, *cond);
+                        });
+                    } else {
+                        unreachable!();
                     }
 
                     if has_merged_into_multi {
+                        let ids = [next, jump].into_iter().flatten().flatten().collect::<Vec<_>>();
                         if self.ctx().debug() {
                             self.pass(token)
                                 .pass_root_token(root_token)
-                                .check_branch_ids(self, targets);
+                                .check_branch_ids(self, &ids);
                         }
-                        self.pass(token)
-                            .get_branch_id()
-                            .i64_const(targets_max.into())
-                            .binop(walrus::ir::BinaryOp::I64Eq);
 
-                        if self.debug() {
-                            if self.debug() {
-                                self.pass(token).clear_branch_id();
-                            }
-                        }
+                        let jump_alt = if jump.is_none() {
+                            Some(ids.into_iter().filter(|id| !next.unwrap().contains(*id)).copied().collect::<Vec<_>>())
+                        } else {
+                            None
+                        };
+                        let jump = jump.unwrap_or_else(|| jump_alt.as_ref().unwrap());
+                        self.pass(token)
+                        .pass_root_token(root_token).check_branch_ids(self, jump);
 
                         self.pass(token).binop(walrus::ir::BinaryOp::I32Or);
                     }
 
                     let root_token = &*std::cell::UnsafeCell::from_mut(root_token);
-                    let branch = |builder: &mut InstrSeqBuilder<'_>, shape: &ShapedBlock<Addr>| {
+                    let branch = |builder: &mut InstrSeqBuilder<'_>, shape: &ShapedBlock<Addr>, next_point: NextPoint| {
                         let root_token = unsafe { &mut *root_token.get() };
                         self.with_builder_with_fn(builder, |emitter, token| {
                             emitter.emit_recursive(
@@ -214,36 +205,46 @@ impl<
                         }
                     };
 
-                    assert!(
-                        handled.iter().all(|v| v.break_after),
-                        "emit_multiple: For CBZ/CBNZ, all handled blocks should be break_after for proper if-else structure"
-                    );
-
-                    self.pass(token).if_else(
-                        None,
-                        |seq_builder| {
-                            if let Some(true_block) = true_block {
-                                branch(seq_builder, &true_block.inner);
-                            } else {
-                                // No true block means the condition is never true, so we can just set the branch ID and break.
-                                set_branch(seq_builder);
-                            }
-                        },
-                        |else_builder| {
-                            if let Some(false_block) = false_block {
-                                branch(else_builder, &false_block.inner);
-                            } else {
-                                // No false block means the condition is never false, so we can just set the branch ID and break.
-                                set_branch(else_builder);
-                            }
-                        },
-                    );
+                    if let Some(true_block) = true_block && !true_block.break_after {
+                        let false_block = false_block.unwrap();
+                        assert!(false_block.labels.len() == 1);
+                        let new_next_point = NextPoint::block(false_block.labels[0]);
+                        self.pass(token).if_else(
+                            None,
+                            |seq_builder| {
+                                branch(seq_builder, &true_block.inner, new_next_point);
+                            },
+                            |_| {},
+                        );
+                        branch(
+                            self.pass(token).builder_mut(),
+                            &false_block.inner,
+                            next_point,
+                        );
+                    } else {
+                        self.pass(token).if_else(
+                            None,
+                            |seq_builder| {
+                                if let Some(true_block) = true_block {
+                                    branch(seq_builder, &true_block.inner, next_point.clone());
+                                } else {
+                                    // No true block means the condition is never true, so we can just set the branch ID and break.
+                                    set_branch(seq_builder);
+                                }
+                            },
+                            |else_builder| {
+                                if let Some(false_block) = false_block {
+                                    branch(else_builder, &false_block.inner, next_point.clone());
+                                } else {
+                                    // No false block means the condition is never false, so we can just set the branch ID and break.
+                                    set_branch(else_builder);
+                                }
+                            },
+                        );
+                    }
                 }
                 Opcode::B => {
-                    unimplemented!(
-                        "emit_multiple: Handling of MultipleBlock with term opcode {:?} is not yet implemented",
-                        term.opcode
-                    );
+                    unreachable!("Unconditional branches should have been handled in emit_simple, not emitted as Multiple blocks");
                 }
                 Opcode::BR | Opcode::BLR => {
                     if term.opcode == Opcode::BLR {
@@ -290,7 +291,7 @@ impl<
                             .map(Some)
                             .chain(std::iter::repeat(None)),
                     ) {
-                        let labels = handled_block.get_labels();
+                        let labels = &handled_block.labels;
 
                         let new_next_point = if let Some(next) = next_handled_block {
                             if handled_block.break_after {
@@ -331,165 +332,6 @@ impl<
                         }
                     }
                 }
-                Opcode::Bcc(cond) => {
-                    if handled.len() == 2 {
-                        // Conditional branch with two targets: if-true and if-false.
-                        let (true_block, false_block) = (&handled[1], &handled[0]);
-
-                        assert!(
-                            true_block.labels.len() == 1,
-                            "emit_multiple: true_block should have exactly one label"
-                        );
-                        assert!(
-                            false_block.labels.len() == 1,
-                            "emit_multiple: false_block should have exactly one label"
-                        );
-
-                        let true_l = true_block.labels[0];
-                        let false_l = false_block.labels[0];
-
-                        assert!(
-                            true_l > false_l,
-                            "emit_multiple: true_block labels should be less than false_block labels for consistency"
-                        );
-
-                        if has_merged_into_multi {
-                            if self.ctx().debug() {
-                                self.pass(token)
-                                    .pass_root_token(root_token)
-                                    .check_branch_ids(
-                                        self,
-                                        &[true_l, false_l].into_iter().collect(),
-                                    );
-                            }
-
-                            wrap_debug!(self, format!("Bcc.{:02x?}", cond), |emitter, token, root_token| -> I32 => {
-                                emitter.emit_condition_code_eval(token, *cond);
-                            });
-
-                            self.pass(token)
-                                .get_branch_id()
-                                .i64_const(true_l.into())
-                                .binop(walrus::ir::BinaryOp::I64Eq);
-
-                            if self.debug() {
-                                if self.debug() {
-                                    self.pass(token).clear_branch_id();
-                                }
-                            }
-
-                            self.pass(token).binop(walrus::ir::BinaryOp::I32Or);
-                        } else {
-                            wrap_debug!(self, format!("Bcc.{:02x?}", cond), |emitter, token, root_token| -> I32 => {
-                                emitter.emit_condition_code_eval(token, *cond);
-                            });
-                        }
-
-                        let root_token = &*std::cell::UnsafeCell::from_mut(root_token);
-                        let branch = |builder: &mut InstrSeqBuilder<'_>,
-                                      shape: &ShapedBlock<Addr>,
-                                      next_point: NextPoint| {
-                            let root_token = unsafe { &mut *root_token.get() };
-                            self.with_builder_with_fn(builder, |emitter, token| {
-                                emitter.emit_recursive(
-                                    token,
-                                    root_token,
-                                    shape,
-                                    None,
-                                    None,
-                                    next_labels,
-                                    false,
-                                    next_point,
-                                );
-                            });
-                        };
-
-                        if !true_block.break_after {
-                            // Emit the true block.
-                            self.pass(token).if_else(
-                                None,
-                                |seq_builder| {
-                                    branch(seq_builder, &true_block.inner, next_point.clone());
-                                },
-                                |else_builder| {
-                                    branch(else_builder, &false_block.inner, next_point.clone());
-                                },
-                            );
-                        } else {
-                            // relooperで作ることが可能な同等のより良い実装があるため、
-                            // この状況になることはないと思うが、念のため作る。
-                            let new_next_point = NextPoint::block(false_l);
-                            self.pass(token).if_else(
-                                None,
-                                |seq_builder| {
-                                    branch(seq_builder, &true_block.inner, new_next_point);
-                                },
-                                |_| {},
-                            );
-                            branch(
-                                self.pass(token).builder_mut(),
-                                &false_block.inner,
-                                next_point,
-                            );
-                        }
-                    } else if handled.len() == 1 {
-                        // Single conditional branch: if-true only.
-                        let true_block = &handled[0];
-                        assert!(
-                            true_block.labels.len() == 1,
-                            "emit_multiple: true_block should have exactly one label"
-                        );
-
-                        assert!(
-                            !has_merged_into_multi,
-                            "emit_multiple: single handled block with has_merged_into_multi is not supported"
-                        );
-
-                        wrap_debug!(self, format!("Bcc.{:02x?}", cond), |emitter, token, root_token| -> I32 => {
-                            emitter.emit_condition_code_eval(token, *cond);
-                        });
-
-                        let root_token = &*std::cell::UnsafeCell::from_mut(root_token);
-
-                        // Emit the true block.
-                        self.pass(token).if_else(
-                            None,
-                            |seq_builder| {
-                                let root_token = unsafe { &mut *root_token.get() };
-
-                                if let Some(addr) = next_point.is_multi_next_point() {
-                                    self.with_builder_with_fn(seq_builder, |emitter, token| {
-                                        emitter
-                                            .pass(token)
-                                            .pass_root_token(root_token)
-                                            .set_branch_id(addr);
-                                    });
-                                }
-                            },
-                            |else_builder| {
-                                let root_token = unsafe { &mut *root_token.get() };
-                                self.with_builder_with_fn(else_builder, |emitter, token| {
-                                    emitter.emit_recursive(
-                                        token,
-                                        root_token,
-                                        &true_block.inner,
-                                        None,
-                                        None,
-                                        next_labels,
-                                        false,
-                                        next_point.clone(),
-                                    );
-                                });
-                            },
-                        );
-                    } else {
-                        unimplemented!(
-                            "emit_multiple: Handling of MultipleBlock with term opcode {:?} and multiple handled blocks is not yet implemented\nhandled: {:?}",
-                            term.opcode,
-                            handled
-                        );
-                    }
-                }
                 _ => {
                     unimplemented!(
                         "emit_multiple: Handling of MultipleBlock with term opcode {:?} is not yet implemented",
@@ -499,10 +341,10 @@ impl<
             }
         } else {
             if self.ctx().debug() {
-                let labels: Addrs = multi.get_labels().into();
+                let labels: Labels = multi.get_labels();
                 self.pass(token)
                     .pass_root_token(root_token)
-                    .check_branch_ids(self, &labels);
+                    .check_branch_ids(self, &labels.into_iter().collect::<Vec<_>>());
             }
 
             let mut not_br_afters = Vec::with_capacity(handled.len());
@@ -513,7 +355,7 @@ impl<
                     .map(Some)
                     .chain(std::iter::repeat(None)),
             ) {
-                let labels = handled_block.get_labels();
+                let labels = &handled_block.labels;
 
                 let new_next_point = if let Some(next) = next_handled_block {
                     if handled_block.break_after {
@@ -528,7 +370,7 @@ impl<
 
                 self.pass(token)
                     .pass_root_token(root_token)
-                    .is_branch_ids(self, &labels.iter().chain(not_br_afters.iter()).collect());
+                    .is_branch_ids(self, &labels.iter().chain(not_br_afters.iter()).collect::<Vec<_>>());
                 self.pass(token).if_else(
                     None,
                     |seq_builder| {
@@ -545,7 +387,7 @@ impl<
                             );
                         });
                     },
-                    |_else_builder| {},
+                    |_| {},
                 );
                 if handled_block.break_after {
                     not_br_afters.clear();
@@ -555,9 +397,7 @@ impl<
             }
 
             if self.debug() {
-                if self.debug() {
-                    self.pass(token).clear_branch_id();
-                }
+                self.pass(token).clear_branch_id();
             }
         }
     }

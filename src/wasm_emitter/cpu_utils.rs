@@ -678,9 +678,7 @@ impl<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, R: Root, B: Borrow<Simulati
     }
 
     // スタックの最初のi64の値を消費し、渡された引数に含まれているかをi32で返す。
-    pub fn contains_addr<T>(&mut self, values: impl IntoIterator<Item = T>) -> &mut Self
-    where
-        T: Borrow<Addr>,
+    pub fn contains_addr(&mut self, values: impl IntoIterator<Item = impl Borrow<Addr>>) -> &mut Self
     {
         let mut iter = values.into_iter();
         let id = self.inner().scratch_i64_inner()[2];
@@ -1109,7 +1107,7 @@ impl<
     pub fn is_branch_ids<'cfg, R2, B2, C2, H2, I2>(
         &mut self,
         emitter: &WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R2, B2, C2, H2, I2>,
-        valid_ids: &Addrs,
+        valid_ids: &[impl Borrow<Addr>],
     ) -> &mut Self
     where
         R2: Root + 'root,
@@ -1120,6 +1118,7 @@ impl<
     {
         let addrs = valid_ids
             .iter()
+            .map(Borrow::borrow)
             .map(|id| format!("0x{id:x}"))
             .collect::<Vec<_>>()
             .join("_");
@@ -1128,7 +1127,7 @@ impl<
             &[walrus::ValType::I32],
             emitter,
             |emitter, token, _| {
-                emitter.pass(token).get_branch_id().contains_addr(valid_ids);
+                emitter.pass(token).get_branch_id().contains_addr(valid_ids.iter().map(Borrow::borrow));
             },
         );
         self.builder_mut().call(fid);
@@ -1138,7 +1137,7 @@ impl<
     pub fn check_branch_ids<'cfg, R2, B2, C2, H2, I2>(
         &mut self,
         emitter: &WasmEmitter<'a, 'b, 'brand, 'root_brand, 'root, 'cfg, R2, B2, C2, H2, I2>,
-        valid_ids: &Addrs,
+        valid_ids: &[impl Borrow<Addr>],
     ) -> &mut Self
     where
         R2: Root + 'root,
@@ -1149,6 +1148,7 @@ impl<
     {
         let addrs = valid_ids
             .iter()
+            .map(Borrow::borrow)
             .map(|id| format!("0x{id:x}"))
             .collect::<Vec<_>>()
             .join("_");
@@ -1160,7 +1160,7 @@ impl<
                 emitter
                     .pass(token)
                     .get_branch_id()
-                    .contains_addr(valid_ids)
+                    .contains_addr(valid_ids.iter().map(Borrow::borrow))
                     .if_else(
                         None,
                         |_| {},
@@ -1173,6 +1173,7 @@ impl<
                                         "Reached unauthorized branch. ID allowed: {}",
                                         valid_ids
                                             .iter()
+                                            .map(Borrow::borrow)
                                             .map(|id| format!("0x{id:x}"))
                                             .collect::<Vec<_>>()
                                             .join(", ")
@@ -1634,8 +1635,16 @@ impl SimulationAround {
             let mut fb = FunctionBuilder::new(&mut module.types, &[], &[]);
             fb.name("clear_branch_id".to_string());
             let mut b = fb.func_body();
-            b.i64_const(0);
-            b.global_set(branch_id);
+            b.global_get(branch_id)
+                .i64_const(0)
+                .binop(walrus::ir::BinaryOp::I64Eq)
+                .if_else(None, |b| {
+                    // assert failure: trap
+                    b.unreachable();
+                }, |b| {
+                    b.i64_const(0);
+                    b.global_set(branch_id);
+                });
             let func_id = fb.finish(vec![], &mut module.funcs);
             Some(func_id)
         } else {

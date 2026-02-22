@@ -16,7 +16,7 @@ pub struct BasicBlockBuilder {
     pub addr: Addr,
     pub instructions: Vec<Instruction>,
     pub terminator: Option<Instruction>, // The branch/ret instruction
-    pub targets: Vec<Addr>,              // Where this block can jump to
+    pub targets: Option<Addrs>,              // Where this block can jump to
 }
 
 impl BasicBlockBuilder {
@@ -25,7 +25,7 @@ impl BasicBlockBuilder {
             addr,
             instructions: Vec::new(),
             terminator: None,
-            targets: Vec::new(),
+            targets: None,
         }
     }
 
@@ -41,10 +41,8 @@ impl BasicBlockBuilder {
         self.terminator = None;
     }
 
-    pub fn add_target(&mut self, target: Addr) {
-        if !self.targets.contains(&target) {
-            self.targets.push(target);
-        }
+    pub fn set_target(&mut self, targets: Addrs) {
+        self.targets = Some(targets);
     }
 
     pub fn build(self) -> BasicBlock {
@@ -52,7 +50,7 @@ impl BasicBlockBuilder {
             addr: self.addr,
             instructions: self.instructions.into_boxed_slice(),
             terminator: self.terminator,
-            targets: self.targets.into(),
+            targets: self.targets.expect("BasicBlockBuilder must have targets set before building"),
         }
     }
 }

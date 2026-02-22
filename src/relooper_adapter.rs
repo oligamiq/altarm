@@ -4,7 +4,7 @@ use relooper::{ShapedBlock, reloop};
 pub fn run_relooper(cfg: &ControlFlowGraph) -> Box<ShapedBlock<Addr>> {
     let mut blocks = Vec::new();
     for (id, block) in &cfg.blocks {
-        blocks.push((*id, block.targets.iter().copied().collect()));
+        blocks.push((*id, block.targets.iter().collect()));
     }
     // Relooper requires sorted blocks (by id) to be deterministic and possibly correct mapping
     blocks.sort_by_key(|b| b.0);

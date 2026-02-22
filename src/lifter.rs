@@ -1,8 +1,7 @@
 use crate::{
     cfg::{BasicBlockBuilder, ControlFlowGraph},
     wasm_emitter::{
-        Addr,
-        opcode_utils::{Calculator as _, ImmOperand},
+        Addr, Addrs, opcode_utils::{Calculator as _, ImmOperand}
     },
 };
 use core::panic;
@@ -81,7 +80,7 @@ impl Lifter {
                                     discovery_queue.push_back(target);
                                 }
                             } else {
-                                println!(
+                                panic!(
                                     "Invalid target 0x{:x} from instruction at 0x{:x} (opcode: {:?}), skipping",
                                     target, curr_addr, inst.opcode
                                 );
@@ -233,9 +232,13 @@ impl Lifter {
 
             loop {
                 if curr_addr != start_addr && sorted_cut_points.binary_search(&curr_addr).is_ok() {
-                    current_block.add_target(curr_addr);
-                    current_block.clear_terminator();
-                    break;
+                    // current_block.add_target(curr_addr);
+                    // current_block.clear_terminator();
+                    // break;
+                    panic!(
+                        "Unexpected cut point 0x{:x} in the middle of block starting at 0x{:x}",
+                        curr_addr, start_addr
+                    );
                 }
 
                 if !is_valid_addr(curr_addr) {
@@ -267,52 +270,40 @@ impl Lifter {
                         if is_terminator {
                             current_block.set_terminator(inst.clone());
 
-                            let mut add_target = |target: Addr| {
-                                if cut_point_set.contains(&target) {
-                                    current_block.add_target(target);
-                                }
+                            let mut set_target = |target: Addrs| {
+                                assert!(target.iter().all(|t| cut_point_set.contains(&t)), "Target 0x{:?} from instruction at 0x{:x} (opcode: {:?}) is not a valid cut point", target, curr_addr, inst.opcode);
+                                current_block.set_target(target);
                             };
 
                             match inst.opcode {
                                 Opcode::B => {
-                                    if let Some(offset) = Self::get_pc_offset(&inst.operands[0]) {
-                                        add_target(curr_addr + offset);
-                                    }
+                                    let offset = Self::get_pc_offset(&inst.operands[0]).unwrap();
+                                    set_target(Addrs::Single(curr_addr + offset));
                                 }
                                 Opcode::BL => {
-                                    if let Some(offset) = Self::get_pc_offset(&inst.operands[0]) {
-                                        add_target(curr_addr + offset);
-                                    }
-                                    // current_block.add_target(next_addr);
+                                    let offset = Self::get_pc_offset(&inst.operands[0]).unwrap();
+                                    set_target(Addrs::NextAndJump { next: next_addr, jump: curr_addr + offset });
                                 }
                                 Opcode::RET => {}
-                                Opcode::BR | Opcode::BLR => {
-                                    if let Some(targets) = br_targets.get(&curr_addr) {
-                                        for &t in targets {
-                                            add_target(t);
-                                        }
-                                    }
-                                    if inst.opcode == Opcode::BLR {
-                                        add_target(next_addr);
-                                    }
+                                Opcode::BR => {
+                                    let targets = br_targets.get(&curr_addr).unwrap().clone().into_boxed_slice();
+                                    set_target(Addrs::Table(targets));
+                                }
+                                Opcode::BLR => {
+                                    let targets = br_targets.get(&curr_addr).unwrap().clone().into_boxed_slice();
+                                    set_target(Addrs::TableAndNext { table: targets, next: next_addr });
                                 }
                                 Opcode::CBZ | Opcode::CBNZ => {
-                                    if let Some(offset) = Self::get_pc_offset(&inst.operands[1]) {
-                                        add_target(curr_addr + offset);
-                                    }
-                                    add_target(next_addr);
+                                    let offset = Self::get_pc_offset(&inst.operands[1]).unwrap();
+                                    set_target(Addrs::NextAndJump { next: next_addr, jump: curr_addr + offset });
                                 }
                                 Opcode::TBZ | Opcode::TBNZ => {
-                                    if let Some(offset) = Self::get_pc_offset(&inst.operands[2]) {
-                                        add_target(curr_addr + offset);
-                                    }
-                                    add_target(next_addr);
+                                    let offset = Self::get_pc_offset(&inst.operands[2]).unwrap();
+                                    set_target(Addrs::NextAndJump { next: next_addr, jump: curr_addr + offset });
                                 }
                                 Opcode::Bcc(_) => {
-                                    if let Some(offset) = Self::get_pc_offset(&inst.operands[0]) {
-                                        add_target(curr_addr + offset);
-                                    }
-                                    add_target(next_addr);
+                                    let offset = Self::get_pc_offset(&inst.operands[0]).unwrap();
+                                    set_target(Addrs::NextAndJump { next: next_addr, jump: curr_addr + offset });
                                 }
                                 _ => {}
                             }
@@ -332,8 +323,8 @@ impl Lifter {
         // println!("LIFTER BLOCKS: {:?}", cfg.blocks.keys().collect::<Vec<_>>());
         for block in cfg.blocks.values() {
             // println!("BLOCK 0x{:x} TARGETS: {:?}", block.addr, block.targets);
-            for target in &block.targets {
-                if !cfg.blocks.contains_key(target) {
+            for target in block.targets.iter() {
+                if !cfg.blocks.contains_key(&target) {
                     panic!(
                         "Block at 0x{:x} has target 0x{:x} which is not in the CFG! (Terminator: {:?})",
                         block.addr, target, block.terminator
@@ -346,7 +337,7 @@ impl Lifter {
             let all_targets: HashSet<Addr> = cfg
                 .blocks
                 .values()
-                .flat_map(|b| b.targets.iter().copied())
+                .flat_map(|b| b.targets.iter())
                 .collect();
             let before_len = cfg.blocks.len();
             cfg.blocks

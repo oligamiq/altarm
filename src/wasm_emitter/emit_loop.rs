@@ -2,7 +2,7 @@ use std::borrow::Borrow;
 
 use crate::wasm_emitter::{
     Addr, Addrs, BlockBreakTarget, LoopInfo, NextPoint, collect_branches::CollectMyBranches as _,
-    cpu_utils::Root, get_label::GetLabel,
+    cpu_utils::Root, get_label::{GetLabel, Labels},
 };
 use fnv::FnvHashMap;
 use ghost_cell::GhostToken;
@@ -42,7 +42,7 @@ impl<
         root_token: &mut GhostToken<'root_brand>,
         loop_block: &LoopBlock<Addr>,
         instrs: Option<(Addr, &[Instruction])>,
-        next_labels: &Addrs,
+        next_labels: Option<&Labels>,
         is_merged_into_multi: bool,
         next_point: NextPoint,
     ) {
@@ -182,7 +182,7 @@ impl<
         token: &mut GhostToken<'brand>,
         root_token: &mut GhostToken<'root_brand>,
         loop_block: &LoopBlock<Addr>,
-        next_labels: &Addrs,
+        next_labels: Option<&Labels>,
         block_id: Option<InstrSeqId>,
         is_merged_into_multi: bool,
         has_loop_continue: bool,
@@ -255,7 +255,7 @@ impl<
         token: &mut GhostToken<'brand>,
         root_token: &mut GhostToken<'root_brand>,
         inner: &ShapedBlock<Addr>,
-        next_labels: &Addrs,
+        next_labels: Option<&Labels>,
         is_merged_into_multi: bool,
         has_continue_into_multi: bool,
         next_point: NextPoint,

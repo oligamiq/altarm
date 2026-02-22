@@ -1,4 +1,4 @@
-use derive_more::{AsRef, From, Into, IntoIterator, LowerHex, Index};
+use derive_more::{AsRef, From, Into, LowerHex};
 use fnv::FnvHashMap;
 use ghost_cell::GhostToken;
 use num_traits::AsPrimitive;
@@ -9,7 +9,7 @@ use yaxpeax_arm::armv8::a64::Instruction;
 
 use crate::{
     cfg::ControlFlowGraph,
-    wasm_emitter::cpu_utils::{Root, SimulationAround, SimulationCtx, SimulationCtxWithToken},
+    wasm_emitter::{cpu_utils::{Root, SimulationAround, SimulationCtx, SimulationCtxWithToken}, get_label::Labels},
 };
 use walrus::ir::InstrSeqId;
 
@@ -97,38 +97,184 @@ impl Addr {
     }
 }
 
-#[derive(Debug, Clone, Default, From, IntoIterator, AsRef, Index)]
-pub struct Addrs(#[into_iterator(owned, ref)] Box<[Addr]>);
+#[derive(Debug, Clone)]
+pub enum Addrs {
+    // From Lifter
+    NextAndJump {
+        next: Addr,
+        jump: Addr,
+    },
+    /// BR
+    Table(Box<[Addr]>),
+    /// BLR
+    TableAndNext {
+        table: Box<[Addr]>,
+        next: Addr,
+    },
+    /// B
+    Single(Addr),
+}
 
-impl<T: Borrow<Addr>> FromIterator<T> for Addrs {
-    fn from_iter<I: IntoIterator<Item = T>>(iter: I) -> Self {
-        let addrs = iter.into_iter().map(|a| *a.borrow()).collect();
-        Addrs(addrs)
+impl IntoIterator for Addrs {
+    type Item = Addr;
+    type IntoIter = AddrsIterator<'static>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        AddrsIterator::Own(self, 0)
     }
 }
 
-impl From<Vec<Addr>> for Addrs {
-    fn from(vec: Vec<Addr>) -> Self {
-        Addrs(vec.into_boxed_slice())
+impl<'a> IntoIterator for &'a Addrs {
+    type Item = Addr;
+    type IntoIter = AddrsIterator<'a>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        AddrsIterator::Ref(self, 0)
     }
 }
+
+#[derive(Debug)]
+pub enum AddrsIterator<'a> {
+    Own(Addrs, usize),
+    Ref(&'a Addrs, usize),
+}
+
+impl<'a> Iterator for AddrsIterator<'a> {
+    type Item = Addr;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        match self {
+            AddrsIterator::Own(addrs, index) => match addrs {
+                Addrs::NextAndJump { next, jump } => {
+                    if *index == 0 {
+                        *index += 1;
+                        Some(*next)
+                    } else if *index == 1 {
+                        *index += 1;
+                        Some(*jump)
+                    } else {
+                        None
+                    }
+                }
+                Addrs::Table(vec) => {
+                    if *index < vec.len() {
+                        let addr = vec[*index];
+                        *index += 1;
+                        Some(addr)
+                    } else {
+                        None
+                    }
+                }
+                Addrs::TableAndNext { table, next } => {
+                    if *index < table.len() {
+                        let addr = table[*index];
+                        *index += 1;
+                        Some(addr)
+                    } else if *index == table.len() {
+                        *index += 1;
+                        Some(*next)
+                    } else {
+                        None
+                    }
+                }
+                Addrs::Single(addr) => {
+                    if *index == 0 {
+                        *index += 1;
+                        Some(*addr)
+                    } else {
+                        None
+                    }
+                }
+            },
+            AddrsIterator::Ref(addrs, index) => match addrs {
+                Addrs::NextAndJump { next, jump } => {
+                    if *index == 0 {
+                        *index += 1;
+                        Some(*next)
+                    } else if *index == 1 {
+                        *index += 1;
+                        Some(*jump)
+                    } else {
+                        None
+                    }
+                }
+                Addrs::Table(vec) => {
+                    if *index < vec.len() {
+                        let addr = vec[*index];
+                        *index += 1;
+                        Some(addr)
+                    } else {
+                        None
+                    }
+                }
+                Addrs::TableAndNext { table, next } => {
+                    if *index < table.len() {
+                        let addr = table[*index];
+                        *index += 1;
+                        Some(addr)
+                    } else if *index == table.len() {
+                        *index += 1;
+                        Some(*next)
+                    } else {
+                        None
+                    }
+                }
+                Addrs::Single(addr) => {
+                    if *index == 0 {
+                        *index += 1;
+                        Some(*addr)
+                    } else {
+                        None
+                    }
+                }
+            },
+        }
+    }
+}
+
+// impl<T: Borrow<Addr>> FromIterator<T> for Addrs {
+//     fn from_iter<I: IntoIterator<Item = T>>(iter: I) -> Self {
+//         let addrs = iter.into_iter().map(|a| *a.borrow()).collect();
+//         Addrs::MultipleAddrs(addrs)
+//     }
+// }
+
+// impl From<Vec<Addr>> for Addrs {
+//     fn from(vec: Vec<Addr>) -> Self {
+//         Addrs::MultipleAddrs(vec.into_boxed_slice())
+//     }
+// }
 
 impl Addrs {
-    pub fn iter(&self) -> impl Iterator<Item = &Addr> {
-        self.0.iter()
-    }
-
     pub fn contains(&self, addr: impl Borrow<Addr>) -> bool {
-        self.0.contains(addr.borrow())
+        self.into_iter().any(|a| a == *addr.borrow())
     }
 
     pub fn len(&self) -> usize {
-        self.0.len()
+        self.into_iter().count()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.len() == 0
     }
+
+    pub fn iter(&self) -> impl Iterator<Item = Addr> + '_ {
+        self.into_iter()
+    }
+
+    // pub fn next(&self) -> Option<Addr> {
+    //     match self {
+    //         Addrs::MultipleAddrs(vec) => vec.first().copied(),
+    //         Addrs::MultipleAddrsRef(vec) => vec.first().copied(),
+    //         Addrs::NextAndJump { next, .. } => Some(*next),
+    //         Addrs::Table(vec) => vec.first().copied(),
+    //         Addrs::TableAndNext { table, .. } => table.first().copied(),
+    //         Addrs::Single(addr) => Some(*addr),
+    //         Addrs::NestedMultipleAddrs(_) => {
+    //             unreachable!("NestedMultipleAddrs should not be directly iterated over. It should be flattened first.")
+    //         }
+    //     }
+    // }
 }
 
 #[derive(Debug, Clone)]
@@ -162,18 +308,22 @@ impl NextPoint {
         NextPoint::Block(addr)
     }
 
-    pub fn block_from_labels(labels: &Addrs) -> Self {
-        if labels.is_empty() {
-            NextPoint::None
-        } else {
-            NextPoint::Block(*labels.iter().next().expect("Next labels must not be empty"))
-        }
+    pub fn multi(labels: Labels) -> Self {
+        NextPoint::Multi(labels)
     }
 
-    pub fn multi(next_block_addrs: impl IntoIterator<Item = impl Borrow<Addr>>) -> Self {
-        let addrs: Addrs = next_block_addrs.into_iter().collect();
-        NextPoint::Multi(addrs)
-    }
+    // pub fn block_from_labels(labels: &Addrs) -> Self {
+    //     if labels.is_empty() {
+    //         NextPoint::None
+    //     } else {
+    //         NextPoint::Block(*labels.iter().next().expect("Next labels must not be empty"))
+    //     }
+    // }
+
+    // pub fn multi(next_block_addrs: impl IntoIterator<Item = impl Borrow<Addr>>) -> Self {
+    //     let addrs: Addrs = next_block_addrs.into_iter().collect();
+    //     NextPoint::Multi(addrs)
+    // }
 
     pub fn is_none(&self) -> bool {
         matches!(self, NextPoint::None)
@@ -186,7 +336,7 @@ impl NextPoint {
         }
     }
 
-    pub fn is_multi_point(&self) -> Option<&Addrs> {
+    pub fn is_multi_point<'a>(&'a self) -> Option<&'a Labels> {
         match &self {
             NextPoint::Multi(addrs) => Some(addrs),
             _ => None,
@@ -196,11 +346,7 @@ impl NextPoint {
     pub fn is_multi_next_point(&self) -> Option<Addr> {
         match &self {
             NextPoint::Multi(addrs) => {
-                assert!(
-                    addrs.as_ref().len() >= 1,
-                    "Multi next point should have at least one address"
-                );
-                Some(addrs.as_ref()[0])
+                Some(addrs.first())
             }
             _ => None,
         }
@@ -222,7 +368,7 @@ pub enum NextPoint {
     /// MultipleBlockに続いているかではなく、IntoMultiの対象となっており、
     /// branch_idをセットする必要があるものがMultiとなり、
     /// そうでないものがBlockとなる
-    Multi(Addrs),
+    Multi(Labels),
 }
 
 #[derive(Debug, Clone)]
@@ -477,7 +623,7 @@ impl<
             shape,
             None,
             None,
-            &Default::default(),
+            None,
             false,
             NextPoint::None,
         );
@@ -490,7 +636,7 @@ impl<
         shape: &ShapedBlock<Addr>,
         term: Option<(Addr, &Instruction, &Addrs)>,
         instrs: Option<(Addr, &[Instruction])>,
-        next_labels: &Addrs,
+        next_labels: Option<&Labels>,
         is_merged_into_multi: bool,
         next_point: NextPoint,
     ) {
