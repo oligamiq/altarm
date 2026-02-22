@@ -193,7 +193,6 @@ impl Lifter {
 
         let mut sorted_cut_points: Vec<Addr> = cut_points
             .into_iter()
-            .filter(|&addr| is_valid_addr(addr))
             .collect();
         sorted_cut_points.sort();
         if std::env::var("ALTARM_LIFTER_DEBUG").is_ok() {
@@ -219,6 +218,10 @@ impl Lifter {
                     current_block.set_target(Addrs::None);
                     assert!(current_block.terminator().is_none());
                     break;
+                }
+
+                if !is_valid_addr(curr_addr) {
+                    panic!("Invalid address 0x{:x} during block construction for block starting at 0x{:x}", curr_addr, start_addr);
                 }
 
                 let offset = (curr_addr - base_addr) as usize;
