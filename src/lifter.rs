@@ -232,13 +232,9 @@ impl Lifter {
 
             loop {
                 if curr_addr != start_addr && sorted_cut_points.binary_search(&curr_addr).is_ok() {
-                    // current_block.add_target(curr_addr);
-                    // current_block.clear_terminator();
-                    // break;
-                    panic!(
-                        "Unexpected cut point 0x{:x} in the middle of block starting at 0x{:x}",
-                        curr_addr, start_addr
-                    );
+                    current_block.set_target(Addrs::Single(curr_addr));
+                    assert!(current_block.terminator().is_none());
+                    break;
                 }
 
                 if !is_valid_addr(curr_addr) {

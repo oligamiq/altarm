@@ -11,10 +11,11 @@ pub struct BasicBlock {
     pub targets: Addrs,                  // Where this block can jump to
 }
 
-#[derive(Debug)]
+#[derive(Debug, getset::Getters)]
 pub struct BasicBlockBuilder {
     pub addr: Addr,
     pub instructions: Vec<Instruction>,
+    #[getset(get = "pub")]
     pub terminator: Option<Instruction>, // The branch/ret instruction
     pub targets: Option<Addrs>,              // Where this block can jump to
 }
@@ -35,10 +36,6 @@ impl BasicBlockBuilder {
 
     pub fn set_terminator(&mut self, instr: Instruction) {
         self.terminator = Some(instr);
-    }
-
-    pub fn clear_terminator(&mut self) {
-        self.terminator = None;
     }
 
     pub fn set_target(&mut self, targets: Addrs) {
