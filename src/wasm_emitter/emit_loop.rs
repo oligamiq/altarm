@@ -1,7 +1,7 @@
 use std::borrow::Borrow;
 
 use crate::wasm_emitter::{
-    Addr, Addrs, BlockBreakTarget, LoopInfo, NextPoint, collect_branches::CollectMyBranches as _,
+    Addr, BlockBreakTarget, LoopInfo, NextPoint, collect_branches::CollectMyBranches as _,
     cpu_utils::Root, get_label::{GetLabel, Labels},
 };
 use fnv::FnvHashMap;
@@ -62,35 +62,39 @@ impl<
         // We need to capture the loop's block ID.
 
         let inner_labels = loop_block.get_labels();
+        let next_labels_binding = loop_block.next.as_ref().map(|next| next.get_labels());
         let next_labels = loop_block
             .next
             .as_ref()
-            .map(|next| next.get_labels().into())
-            .unwrap_or_else(|| next_labels.clone());
+            .map(|_| Some(next_labels_binding.as_ref().unwrap()))
+            .unwrap_or(next_labels);
         let branches = loop_block.collect_my_branches();
 
         let has_continue_into_multi = branches.iter().any(|(target, mode)| {
             matches!(mode, BranchMode::LoopContinueIntoMulti(_)) && inner_labels.contains(target)
         });
         // emit_simple における、has_merged_into_multi と同様の役割
-        let has_loop_break_into_multi = branches.iter().any(|(target, mode)| {
+        let has_loop_break_into_multi = next_labels.map(|next_labels| branches.iter().any(|(target, mode)| {
             matches!(mode, BranchMode::LoopBreakIntoMulti(_)) && next_labels.contains(target)
-        });
+        }));
         let has_loop_continue = branches.iter().any(|(target, mode)| {
             matches!(mode, BranchMode::LoopContinue(_)) && inner_labels.contains(target)
         });
-        let has_loop_break = branches.iter().any(|(target, mode)| {
+        let has_loop_break = next_labels.map(|next_labels| branches.iter().any(|(target, mode)| {
             matches!(mode, BranchMode::LoopBreak(_)) && next_labels.contains(target)
-        });
+        }));
 
         assert!(
             has_continue_into_multi
                 || has_loop_continue
-                || has_loop_break
-                || has_loop_break_into_multi
+                || has_loop_break.unwrap_or(false)
+                || has_loop_break_into_multi.unwrap_or(false)
         );
 
-        if has_loop_break || has_loop_break_into_multi {
+        if has_loop_break.unwrap_or(false) || has_loop_break_into_multi.unwrap_or(false) {
+            let has_loop_break_into_multi = has_loop_break_into_multi.unwrap();
+            let has_loop_break = has_loop_break.unwrap();
+            let next_labels = next_labels.unwrap();
             let new_next_point = if let Some(_) = &loop_block.next {
                 if has_loop_break_into_multi {
                     println!(
@@ -103,7 +107,7 @@ impl<
                         "Loop {} has loop break but no break into multi, so next point is the top of next labels",
                         loop_block.loop_id
                     );
-                    NextPoint::block(next_labels.top().expect("Next block must have a label"))
+                    NextPoint::block(next_labels.first())
                 }
             } else {
                 next_point.clone()
@@ -117,7 +121,7 @@ impl<
                         token,
                         root_token,
                         loop_block,
-                        &next_labels,
+                        Some(next_labels),
                         Some(block_id),
                         is_merged_into_multi,
                         has_loop_continue,
@@ -136,14 +140,14 @@ impl<
                     next,
                     None,
                     None,
-                    &next_labels,
+                    Some(next_labels),
                     has_loop_break_into_multi,
                     next_point,
                 );
             }
         } else {
             let new_next_point = if let Some(_) = &loop_block.next {
-                NextPoint::block(next_labels.top().expect("Next block must have a label"))
+                NextPoint::block(next_labels.unwrap().first())
             } else {
                 next_point.clone()
             };
@@ -152,13 +156,13 @@ impl<
                 token,
                 root_token,
                 loop_block,
-                &next_labels,
+                next_labels,
                 None,
                 is_merged_into_multi,
                 has_loop_continue,
                 has_continue_into_multi,
-                has_loop_break,
-                has_loop_break_into_multi,
+                false,
+                false,
                 new_next_point,
             );
 
@@ -169,7 +173,7 @@ impl<
                     next,
                     None,
                     None,
-                    &next_labels,
+                    next_labels,
                     false,
                     next_point,
                 );
