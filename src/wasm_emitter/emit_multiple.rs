@@ -112,11 +112,13 @@ impl<
                         );
                     };
 
+                    println!("CBZ/CBNZ/TBZ/Bcc with next: {next:?}, jump: {jump:?}");
+
                     let true_block = handled.iter().find(|b| b.labels.contains(&jump));
                     let false_block = handled.iter().find(|b| b.labels.contains(&next));
 
-                    let next = true_block.map(|b| &b.labels);
-                    let jump = false_block.map(|b| &b.labels);
+                    let jump = true_block.map(|b| &b.labels);
+                    let next = false_block.map(|b| &b.labels);
 
                     if &term.opcode == &Opcode::CBZ {
                         wrap_debug!(self, "CBZ", |emitter, token, root_token| -> I32 => {
