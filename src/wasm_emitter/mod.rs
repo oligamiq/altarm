@@ -113,6 +113,8 @@ pub enum Addrs {
     },
     /// B
     Single(Addr),
+    /// Ret
+    None,
 }
 
 impl IntoIterator for Addrs {
@@ -185,6 +187,7 @@ impl<'a> Iterator for AddrsIterator<'a> {
                         None
                     }
                 }
+                Addrs::None => None,
             },
             AddrsIterator::Ref(addrs, index) => match addrs {
                 Addrs::NextAndJump { next, jump } => {
@@ -227,6 +230,7 @@ impl<'a> Iterator for AddrsIterator<'a> {
                         None
                     }
                 }
+                Addrs::None => None,
             },
         }
     }

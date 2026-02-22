@@ -284,7 +284,9 @@ impl Lifter {
                                     let offset = Self::get_pc_offset(&inst.operands[0]).unwrap();
                                     set_target(Addrs::NextAndJump { next: next_addr, jump: curr_addr + offset });
                                 }
-                                Opcode::RET => {}
+                                Opcode::RET => {
+                                    set_target(Addrs::None);
+                                }
                                 Opcode::BR => {
                                     let targets = br_targets.get(&curr_addr).unwrap().clone().into_boxed_slice();
                                     set_target(Addrs::Table(targets));
