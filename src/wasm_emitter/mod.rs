@@ -9,7 +9,10 @@ use yaxpeax_arm::armv8::a64::Instruction;
 
 use crate::{
     cfg::ControlFlowGraph,
-    wasm_emitter::{cpu_utils::{Root, SimulationAround, SimulationCtx, SimulationCtxWithToken}, get_label::Labels},
+    wasm_emitter::{
+        cpu_utils::{Root, SimulationAround, SimulationCtx, SimulationCtxWithToken},
+        get_label::Labels,
+    },
 };
 use walrus::ir::InstrSeqId;
 
@@ -320,9 +323,7 @@ impl NextPoint {
 
     pub fn is_multi_next_point(&self) -> Option<Addr> {
         match &self {
-            NextPoint::Multi(addrs) => {
-                Some(addrs.first())
-            }
+            NextPoint::Multi(addrs) => Some(addrs.first()),
             _ => None,
         }
     }

@@ -112,14 +112,22 @@ impl GetLabel for LoopBlock<Addr> {
 
 impl GetLabel for MultipleBlock<Addr> {
     fn get_labels(&self) -> Labels {
-        assert!(!self.handled.is_empty(), "MultipleBlock must have at least one handled block");
-        Labels::NestedMultiple(self.handled
-            .iter()
-            .map(|block| {
-                assert!(!block.labels.is_empty(), "Each block in MultipleBlock must have at least one label");
-                SmallVec::from_slice(&block.labels)
-            })
-            .collect::<SmallVec<_>>())
+        assert!(
+            !self.handled.is_empty(),
+            "MultipleBlock must have at least one handled block"
+        );
+        Labels::NestedMultiple(
+            self.handled
+                .iter()
+                .map(|block| {
+                    assert!(
+                        !block.labels.is_empty(),
+                        "Each block in MultipleBlock must have at least one label"
+                    );
+                    SmallVec::from_slice(&block.labels)
+                })
+                .collect::<SmallVec<_>>(),
+        )
     }
 }
 

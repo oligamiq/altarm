@@ -678,8 +678,10 @@ impl<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, R: Root, B: Borrow<Simulati
     }
 
     // スタックの最初のi64の値を消費し、渡された引数に含まれているかをi32で返す。
-    pub fn contains_addr(&mut self, values: impl IntoIterator<Item = impl Borrow<Addr>>) -> &mut Self
-    {
+    pub fn contains_addr(
+        &mut self,
+        values: impl IntoIterator<Item = impl Borrow<Addr>>,
+    ) -> &mut Self {
         let mut iter = values.into_iter();
         let id = self.inner().scratch_i64_inner()[2];
         self.builder_mut()
@@ -1127,7 +1129,10 @@ impl<
             &[walrus::ValType::I32],
             emitter,
             |emitter, token, _| {
-                emitter.pass(token).get_branch_id().contains_addr(valid_ids.iter().map(Borrow::borrow));
+                emitter
+                    .pass(token)
+                    .get_branch_id()
+                    .contains_addr(valid_ids.iter().map(Borrow::borrow));
             },
         );
         self.builder_mut().call(fid);
@@ -1638,13 +1643,17 @@ impl SimulationAround {
             b.global_get(branch_id)
                 .i64_const(0)
                 .binop(walrus::ir::BinaryOp::I64Eq)
-                .if_else(None, |b| {
-                    // assert failure: trap
-                    b.unreachable();
-                }, |b| {
-                    b.i64_const(0);
-                    b.global_set(branch_id);
-                });
+                .if_else(
+                    None,
+                    |b| {
+                        // assert failure: trap
+                        b.unreachable();
+                    },
+                    |b| {
+                        b.i64_const(0);
+                        b.global_set(branch_id);
+                    },
+                );
             let func_id = fb.finish(vec![], &mut module.funcs);
             Some(func_id)
         } else {

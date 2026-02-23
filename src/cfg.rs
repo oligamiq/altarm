@@ -17,7 +17,7 @@ pub struct BasicBlockBuilder {
     pub instructions: Vec<Instruction>,
     #[getset(get = "pub")]
     pub terminator: Option<Instruction>, // The branch/ret instruction
-    pub targets: Option<Addrs>,              // Where this block can jump to
+    pub targets: Option<Addrs>, // Where this block can jump to
 }
 
 impl BasicBlockBuilder {
@@ -47,7 +47,9 @@ impl BasicBlockBuilder {
             addr: self.addr,
             instructions: self.instructions.into_boxed_slice(),
             terminator: self.terminator,
-            targets: self.targets.expect("BasicBlockBuilder must have targets set before building"),
+            targets: self
+                .targets
+                .expect("BasicBlockBuilder must have targets set before building"),
         }
     }
 }

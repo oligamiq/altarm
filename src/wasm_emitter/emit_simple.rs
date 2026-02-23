@@ -44,15 +44,17 @@ impl<
                 matches!(mode, BranchMode::MergedBranch) && next_labels.contains(target)
             });
             if has_merged_branch {
-                assert!(matches!(next_labels, Labels::Single(_)), "MergedBranch should only target a single label");
+                assert!(
+                    matches!(next_labels, Labels::Single(_)),
+                    "MergedBranch should only target a single label"
+                );
             }
             let has_merged_into_multi = branches.iter().any(|(target, mode)| {
                 matches!(mode, BranchMode::MergedBranchIntoMulti) && next_labels.contains(target)
             });
 
             if has_merged_branch || has_merged_into_multi {
-                let next_label = next_labels
-                    .first();
+                let next_label = next_labels.first();
 
                 self.pass(token).block(None, |builder| {
                     let block_id = builder.id();
@@ -64,7 +66,10 @@ impl<
                         }
                         NextPoint::multi(next_labels.clone())
                     } else if has_merged_branch {
-                        assert!(matches!(next_labels, Labels::Single(_)), "MergedBranch should only target a single label");
+                        assert!(
+                            matches!(next_labels, Labels::Single(_)),
+                            "MergedBranch should only target a single label"
+                        );
                         new_block_map.insert(next_label, BlockBreakTarget::BlockBreak(block_id));
                         NextPoint::block(next_label)
                     } else {
@@ -97,17 +102,19 @@ impl<
                     NextPoint::multi(next_labels.clone())
                 } else if has_merged_branch {
                     assert!(next_labels.len() == 1);
-                    NextPoint::block(
-                        next_labels.first()
-                    )
+                    NextPoint::block(next_labels.first())
                 } else {
                     assert!(next_labels.len() == 1);
-                    NextPoint::block(
-                        next_labels.first()
-                    )
+                    NextPoint::block(next_labels.first())
                 };
 
-                self.emit_simple_inner(token, root_token, block, Some(&next_labels), new_next_point);
+                self.emit_simple_inner(
+                    token,
+                    root_token,
+                    block,
+                    Some(&next_labels),
+                    new_next_point,
+                );
                 self.emit_recursive(
                     token,
                     root_token,
@@ -204,7 +211,9 @@ impl<
                             pc,
                             term,
                             &Default::default(),
-                            next_labels.map(|labels| NextPoint::Block(labels.first())).unwrap_or(NextPoint::None),
+                            next_labels
+                                .map(|labels| NextPoint::Block(labels.first()))
+                                .unwrap_or(NextPoint::None),
                         );
                     }
 

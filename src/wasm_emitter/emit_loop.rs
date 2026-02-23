@@ -1,8 +1,10 @@
 use std::borrow::Borrow;
 
 use crate::wasm_emitter::{
-    Addr, BlockBreakTarget, LoopInfo, NextPoint, collect_branches::CollectMyBranches as _,
-    cpu_utils::Root, get_label::{GetLabel, Labels},
+    Addr, BlockBreakTarget, LoopInfo, NextPoint,
+    collect_branches::CollectMyBranches as _,
+    cpu_utils::Root,
+    get_label::{GetLabel, Labels},
 };
 use fnv::FnvHashMap;
 use ghost_cell::GhostToken;
@@ -74,15 +76,19 @@ impl<
             matches!(mode, BranchMode::LoopContinueIntoMulti(_)) && inner_labels.contains(target)
         });
         // emit_simple における、has_merged_into_multi と同様の役割
-        let has_loop_break_into_multi = next_labels.map(|next_labels| branches.iter().any(|(target, mode)| {
-            matches!(mode, BranchMode::LoopBreakIntoMulti(_)) && next_labels.contains(target)
-        }));
+        let has_loop_break_into_multi = next_labels.map(|next_labels| {
+            branches.iter().any(|(target, mode)| {
+                matches!(mode, BranchMode::LoopBreakIntoMulti(_)) && next_labels.contains(target)
+            })
+        });
         let has_loop_continue = branches.iter().any(|(target, mode)| {
             matches!(mode, BranchMode::LoopContinue(_)) && inner_labels.contains(target)
         });
-        let has_loop_break = next_labels.map(|next_labels| branches.iter().any(|(target, mode)| {
-            matches!(mode, BranchMode::LoopBreak(_)) && next_labels.contains(target)
-        }));
+        let has_loop_break = next_labels.map(|next_labels| {
+            branches.iter().any(|(target, mode)| {
+                matches!(mode, BranchMode::LoopBreak(_)) && next_labels.contains(target)
+            })
+        });
 
         assert!(
             has_continue_into_multi
