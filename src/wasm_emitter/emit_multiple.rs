@@ -183,8 +183,9 @@ impl<
 
                     let next_alt = if next.is_none() {
                         Some(
-                            ids.into_iter()
-                                .filter(|id| !jump.contains(id))
+                            ids.iter()
+                                .filter(|id| !jump.contains(*id))
+                                .cloned()
                                 .collect::<Vec<_>>(),
                         )
                     } else {
