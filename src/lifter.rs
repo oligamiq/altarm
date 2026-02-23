@@ -75,7 +75,12 @@ impl Lifter {
 
                         let is_unconditional_terminator = matches!(
                             inst.opcode,
-                            Opcode::B | Opcode::BR | Opcode::RET | Opcode::BRK | Opcode::BLR | Opcode::BL
+                            Opcode::B
+                                | Opcode::BR
+                                | Opcode::RET
+                                | Opcode::BRK
+                                | Opcode::BLR
+                                | Opcode::BL
                         );
 
                         let mut add_target = |target: Addr| {
@@ -438,6 +443,71 @@ impl Lifter {
             Operand::RegPreIndex(_, _, _) => true,
             _ => false,
         }
+    }
+
+    fn analyze_computed_constant_jump(
+        br_reg: u16,
+        history: &[(Addr, Instruction)],
+    ) -> Option<Addr> {
+        let (_, mov_inst) = Self::find_last(history, |(_, inst)| match inst.opcode {
+            Opcode::ORR => match inst.operands[0] {
+                Operand::Register(_, r) if r == br_reg => true,
+                _ => false,
+            },
+            _ => false,
+        })?;
+
+        let src_reg = match mov_inst.1.opcode {
+            Opcode::ORR => match (mov_inst.1.operands[1], mov_inst.1.operands[2]) {
+                (Operand::Register(_, 31), Operand::Register(_, r)) => r,
+                (Operand::Register(_, 31), Operand::RegShift(_, _, _, r)) => r,
+                (Operand::Register(_, r), Operand::Register(_, 31)) => r,
+                _ => return None,
+            },
+            _ => return None,
+        };
+
+        let (add_idx, add_inst) = Self::find_last(history, |(_, inst)| {
+            inst.opcode == Opcode::ADD
+                && match inst.operands[0] {
+                    Operand::RegisterOrSP(_, r) | Operand::Register(_, r) => r == src_reg,
+                    _ => false,
+                }
+        })?;
+
+        let (base_reg, imm) = match (add_inst.1.operands[1], add_inst.1.operands[2]) {
+            (Operand::RegisterOrSP(_, r), Operand::Immediate(imm)) => (r, imm),
+            _ => return None,
+        };
+
+        if base_reg != src_reg {
+            return None;
+        }
+
+        let history_before_add = &history[..add_idx];
+        let adrp_val = Self::resolve_adrp(history_before_add, base_reg)?;
+
+        Some(adrp_val + imm as u64)
+    }
+
+    fn resolve_adrp(history: &[(Addr, Instruction)], reg: u16) -> Option<Addr> {
+        history.iter().rev().find_map(|(addr, inst)| {
+            if inst.opcode == Opcode::ADRP {
+                if let Operand::Register(_, r) = inst.operands[0] {
+                    if r == reg {
+                        if let Operand::PCOffset(off) = inst.operands[1] {
+                            // ADRP: Page of PC + (offset << 12)
+                            let pc_val: u64 = (*addr).into();
+                            let pc_page = pc_val & !0xFFF;
+                            let offset_shifted = (off as u64) << 12;
+                            let target_page = pc_page.wrapping_add(offset_shifted);
+                            return Some(target_page.into());
+                        }
+                    }
+                }
+            }
+            None
+        })
     }
 
     fn analyze_jump_table_adr_ldrsw_and(
