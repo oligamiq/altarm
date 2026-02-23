@@ -153,9 +153,7 @@ impl Lifter {
                                         inst.opcode, curr_addr, history
                                     );
                                 }
-                                if inst.opcode == Opcode::BLR {
-                                    try_insert_cut_point(&mut cut_points, next_addr); // allow discovery of blocks after BLR, but they won't be targets
-                                }
+                                try_insert_cut_point(&mut cut_points, next_addr); // allow discovery of blocks after BLR, but they won't be targets
                                 // No fallthrough for BR
                             }
                             Opcode::CBZ | Opcode::CBNZ => {
@@ -389,11 +387,41 @@ impl Lifter {
             return Some(targets);
         }
 
-        if br_inst.opcode == Opcode::BLR && Self::analyze_blr_indirect_call(br_reg, history) {
+        if (br_inst.opcode == Opcode::BLR || br_inst.opcode == Opcode::BR)
+            && Self::analyze_load_indirect_branch(br_reg, history)
+        {
             return Some(Vec::new());
         }
 
         None
+    }
+
+    fn analyze_load_indirect_branch(br_reg: u16, history: &[(Addr, Instruction)]) -> bool {
+        let (ldr_idx, ldr_inst) = match Self::find_last(history, |(_, inst)| {
+            inst.opcode == Opcode::LDR
+                && matches!(inst.operands[0], Operand::Register(_, r) if r == br_reg)
+        }) {
+            Some(found) => found,
+            None => return false,
+        };
+
+        // Check if br_reg is modified between LDR and BR/BLR
+        let is_modified = history[ldr_idx + 1..]
+            .iter()
+            .any(|(_, inst)| match inst.operands[0] {
+                Operand::Register(_, r) => r == br_reg,
+                _ => false,
+            });
+
+        if is_modified {
+            return false;
+        }
+
+        match ldr_inst.1.operands[1] {
+            Operand::RegPostIndex(_, _) => true,
+            Operand::RegPreIndex(_, _, _) => true,
+            _ => false,
+        }
     }
 
     fn analyze_jump_table_adr_ldrsw_and(
