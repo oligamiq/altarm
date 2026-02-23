@@ -43,7 +43,7 @@ impl<
         &self,
         token: &mut GhostToken<'brand>,
         root_token: &mut GhostToken<'root_brand>,
-        term: Option<(Addr, &Instruction, &Addrs)>,
+        term: Option<(Addr, &Instruction, &Addrs, &FnvHashMap<Addr, BranchMode>)>,
         instrs: Option<(Addr, &[Instruction])>,
         multi: &MultipleBlock<Addr>,
         next_labels: Option<&Labels>,
@@ -101,7 +101,7 @@ impl<
         println!("Emitting multiple block with {handled:?} handled blocks");
         println!("term: {term:?}");
 
-        if let Some((_, term, targets)) = term {
+        if let Some((_, term, targets, branch_modes)) = term {
             match &term.opcode {
                 Opcode::CBZ | Opcode::CBNZ | Opcode::TBZ | Opcode::Bcc(_) => {
                     let (next, jump) = if let Addrs::NextAndJump { next, jump } = targets {
@@ -158,20 +158,29 @@ impl<
                         unreachable!();
                     }
 
-                    if has_merged_into_multi {
-                        let ids = [next, jump].into_iter().flatten().flatten().collect::<Vec<_>>();
-                        if self.ctx().debug() {
-                            self.pass(token)
-                                .pass_root_token(root_token)
-                                .check_branch_ids(self, &ids);
-                        }
+                    let ids = [next, jump].into_iter().flatten().flatten().copied().chain(targets).collect::<Vec<_>>();
+                    println!("Branch targets for condition: {ids:?}, branch modes: {branch_modes:?}");
+                    if self.ctx().debug() {
+                        self.pass(token)
+                            .pass_root_token(root_token)
+                            .check_branch_ids(self, &ids);
+                    }
 
-                        let jump_alt = if jump.is_none() {
-                            Some(ids.into_iter().filter(|id| !next.unwrap().contains(*id)).copied().collect::<Vec<_>>())
-                        } else {
-                            None
-                        };
-                        let jump = jump.unwrap_or_else(|| jump_alt.as_ref().unwrap());
+                    let jump_alt = if jump.is_none() {
+                        Some(ids.iter().filter(|id| !next.unwrap().contains(*id)).cloned().collect::<Vec<Addr>>())
+                    } else {
+                        None
+                    };
+                    let jump = jump.unwrap_or_else(|| jump_alt.as_ref().unwrap());
+
+                    let next_alt = if next.is_none() {
+                        Some(ids.into_iter().filter(|id| !jump.contains(id)).collect::<Vec<_>>())
+                    } else {
+                        None
+                    };
+                    let next = next.unwrap_or_else(|| next_alt.as_ref().unwrap());
+
+                    if has_merged_into_multi {
                         self.pass(token)
                         .pass_root_token(root_token).check_branch_ids(self, jump);
 
@@ -230,8 +239,25 @@ impl<
                                 if let Some(true_block) = true_block {
                                     branch(seq_builder, &true_block.inner, next_point.clone());
                                 } else {
-                                    // No true block means the condition is never true, so we can just set the branch ID and break.
-                                    set_branch(seq_builder);
+                                    // jumpがpcより手前の場合はbranchesを確認し、ループとする
+                                    println!("jump: {jump:?}, term_pc: {term_pc:?}, branch_modes: {branch_modes:?}");
+                                    assert!(jump.len() == 1);
+                                    let jump = jump[0];
+                                    let term_pc = term_pc.unwrap();
+                                    if jump < term_pc {
+                                        self.with_builder_with_fn(seq_builder, |emitter, token| {
+                                            let root_token = unsafe { &mut *root_token.get() };
+                                            emitter.emit_branch_mode(
+                                                token,
+                                                root_token,
+                                                jump,
+                                                &branch_modes.get(&jump).copied().expect("Branch mode should be present for jump target"),
+                                                next_point.clone(),
+                                            );
+                                        });
+                                    } else {
+                                        set_branch(seq_builder);
+                                    }
                                 }
                             },
                             |else_builder| {

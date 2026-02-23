@@ -609,7 +609,7 @@ impl<
         token: &mut GhostToken<'brand>,
         root_token: &mut GhostToken<'root_brand>,
         shape: &ShapedBlock<Addr>,
-        term: Option<(Addr, &Instruction, &Addrs)>,
+        term: Option<(Addr, &Instruction, &Addrs, &FnvHashMap<Addr, BranchMode>)>,
         instrs: Option<(Addr, &[Instruction])>,
         next_labels: Option<&Labels>,
         is_merged_into_multi: bool,

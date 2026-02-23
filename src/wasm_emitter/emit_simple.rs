@@ -177,7 +177,7 @@ impl<
                         root_token,
                         bb.terminator
                             .as_ref()
-                            .map(|t| (block.label, t, &bb.targets)),
+                            .map(|t| (block.label, t, &bb.targets, &block.branches)),
                         Some((block.label, &bb.instructions)),
                         multi_block,
                         next_labels,
