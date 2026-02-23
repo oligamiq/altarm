@@ -9,3 +9,4 @@ pub mod memory;
 pub mod relooper_adapter_tests;
 pub mod simd;
 pub mod util;
+pub mod clang;

@@ -5,42 +5,57 @@
 /// The second argument should contain the expected output upon successful execution.
 /// The third argument should contain the Opcode array that should be present when using objdump.
 macro_rules! IntTest {
-    ($zig_name:literal, $contains:expr $(,)?) => {
+    (@gcc $(,)? $zig_name:literal, $contains:expr $(,)?) => {
         {
             const _: &'static str = include_str!($zig_name);
-            $crate::util::IntTest!(@non_literal $zig_name, $contains, [])
+            $crate::util::IntTest!(@non_literal @"gcc", $zig_name, $contains, [])
         }
     };
 
-    ($zig_name:literal, $contains:expr, [$($instruction_pattern:expr),*] $(,)?) => {{
-        const _: &'static str = include_str!($zig_name);
-        $crate::util::IntTest!(@non_literal $zig_name, $contains, [$($instruction_pattern),*])
-    }};
-
-    ($zig_name:literal, $contains:expr, $instruction_pattern:expr $(,)?) => {{
-        const _: &'static str = include_str!($zig_name);
-        $crate::util::IntTest!(@non_literal $zig_name, $contains, [$instruction_pattern])
-    }};
-
-    ($(@non_literal)? $zig_name:expr, $contains:expr $(,)?) => {
-        $crate::util::IntTest!($zig_name, $contains, [])
+    ($(@$compiler:literal)? $(,)? $zig_name:literal, $contains:expr $(,)?) => {
+        {
+            const _: &'static str = include_str!($zig_name);
+            $crate::util::IntTest!(@non_literal $(@$compiler,)? $zig_name, $contains, [])
+        }
     };
 
-    ($(@non_literal)? $zig_name:expr, $contains:expr, [$($instruction_pattern:expr),*] $(,)?) => {{
+    ($(@$compiler:literal)? $(,)? $zig_name:literal, $contains:expr, [$($instruction_pattern:expr),*] $(,)?) => {{
+        const _: &'static str = include_str!($zig_name);
+        $crate::util::IntTest!(@non_literal $(@$compiler,)?, $zig_name, $contains, [$($instruction_pattern),*])
+    }};
+
+    ($(@$compiler:literal)? $(,)? $zig_name:literal, $contains:expr, $instruction_pattern:expr $(,)?) => {{
+        const _: &'static str = include_str!($zig_name);
+        $crate::util::IntTest!(@non_literal $(@$compiler,)? $zig_name, $contains, [$instruction_pattern])
+    }};
+
+    ($(@$compiler:literal)? $(,)? $(@non_literal)? $zig_name:expr, $contains:expr $(,)?) => {
+        $crate::util::IntTest!($zig_name, $(@$compiler,)? $contains, [])
+    };
+
+    ($(@non_literal)? $(@$compiler:literal)? $(,)? $zig_name:expr, $contains:expr, [$($instruction_pattern:expr),*] $(,)?) => {{
         let rs_file_path = file!();
         let test_dir = std::path::Path::new(rs_file_path)
             .parent()
             .expect("Invalid parent path.");
         let full_path = test_dir.join($zig_name);
-        $crate::util::TestConfig::new(
+        let tester = $crate::util::TestConfig::new(
             full_path.to_str().unwrap(),
             $crate::util::ExpectedResult::Contains($contains.to_string()),
             $crate::util::ExpectedResult::ContainsAll(vec![$($instruction_pattern.to_string()),*]),
-        )
+        );
+        #[allow(unused_mut, unused_variables)]
+        let mut compiler_str: Option<&'static str> = None;
+        $(let compiler_str = Some($compiler);)?
+        if let Some(compiler) = compiler_str {
+            tester.with_compiler(&compiler)
+        } else {
+            tester
+        }
     }};
 
-    ($(@non_literal)? $zig_name:expr, $contains:expr, $instruction_pattern:expr $(,)?) => {
-        $crate::util::IntTest!($zig_name, $contains, [$instruction_pattern])
+    ($(@non_literal)? $(@$compiler:literal)? $(,)? $zig_name:expr, $contains:expr, $instruction_pattern:expr $(,)?) => {
+        $crate::util::IntTest!(@non_literal $(@$compiler,)? $zig_name, $contains, [$instruction_pattern])
     };
 }
 
@@ -114,6 +129,7 @@ pub struct TestConfig {
     fno_entry: bool,
     zig_optimization_level: ZigOptimizationLevel,
     input_file: String,
+    compiler: Option<String>,
     expected: ExpectedResult,
     dump_expected: ExpectedResult,
     skip_native: bool,
@@ -147,7 +163,7 @@ fn windows_path_to_wsl(win_path: &str) -> String {
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 // --- end imports ---
 
@@ -158,7 +174,7 @@ pub struct NativeCacheEntry {
     success: bool,
 }
 
-fn get_zig_exit_code_with_cache_via_wsl(zig_file_path: &str) -> Result<String, String> {
+fn get_zig_exit_code_with_cache_via_wsl(zig_file_path: &str, compiler: &str) -> Result<String, String> {
     // キャッシュディレクトリ
     let base = std::env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "target".to_string());
     let cache_dir = PathBuf::from(base).join("native_zig_cache");
@@ -205,20 +221,74 @@ fn get_zig_exit_code_with_cache_via_wsl(zig_file_path: &str) -> Result<String, S
     // Translate path for WSL (Windows)/Linux
     let linux_path = windows_path_to_wsl(zig_file_path);
 
-    #[cfg(windows)]
-    let script_cmd = Command::new("wsl")
-        .arg("./run_zig.sh")
-        .arg(&linux_path)
-        .output();
-    #[cfg(not(windows))]
-    let script_cmd = Command::new("./run_zig.sh").arg(&linux_path).output();
+    let output = match compiler {
+        "zig" => {
+            #[cfg(windows)]
+            let script_cmd = Command::new("wsl")
+                .arg("./run_zig.sh")
+                .arg(&linux_path)
+                .output();
+            #[cfg(not(windows))]
+            let script_cmd = Command::new("./run_zig.sh").arg(&linux_path).output();
 
-    let output = match script_cmd {
-        Ok(o) => o,
-        Err(e) => {
-            return Err(format!("[WARN] Could not invoke WSL or run_zig.sh: {e}"));
+            let output = match script_cmd {
+                Ok(o) => o,
+                Err(e) => {
+                    return Err(format!("[WARN] Could not invoke WSL or run_zig.sh: {e}"));
+                }
+            };
+
+            output
+        }
+        "gcc" => {
+            // dnf install git make gcc gcc-c++ bison flex texinfo patch
+
+            // git clone https://github.com/richfelker/musl-cross-make
+            // cd musl-cross-make
+            // vi config.mak
+            // ```
+            // TARGET = aarch64-linux-musl
+            // PREFIX = /usr/local/aarch64-linux-musl
+            // ```
+            // make
+            // sudo make install
+            let out_path = match gcc_compile(zig_file_path) {
+                Ok(p) => p,
+                Err(e) => return Err(e),
+            };
+
+            // gccでのコンパイルが成功した場合、生成されたバイナリを実行して出力を取得
+            let binary_path = out_path;
+
+            #[cfg(windows)]
+            let run_cmd = Command::new("wsl")
+                .arg("./run_binary.sh")
+                .arg(&binary_path)
+                .output();
+
+            #[cfg(not(windows))]
+            let run_cmd = Command::new("./run_binary.sh").arg(&binary_path)
+                .output();
+
+            // rm
+            let _ = fs::remove_file(&binary_path);
+
+            let output = match run_cmd {
+                Ok(o) => o,
+                Err(e) => {
+                    return Err(format!("[WARN] Could not invoke WSL or run_binary.sh: {e}"));
+                }
+            };
+
+            output
+        }
+        _ => {
+            return Err(format!(
+                "[WARN] Unsupported compiler specified for native execution: {compiler}"
+            ));
         }
     };
+
     let to_crlf = if cfg!(windows) {
         to_crlf
     } else {
@@ -247,6 +317,72 @@ fn get_zig_exit_code_with_cache_via_wsl(zig_file_path: &str) -> Result<String, S
     }
 }
 
+pub fn gcc_compile(zig_file_path: &str) -> Result<String, String> {
+    // let linux_path = windows_path_to_wsl(zig_file_path);
+    // let linux_path = PathBuf::from(&linux_path);
+    // let linux_name = linux_path
+    //     .file_stem()
+    //     .and_then(|n| n.to_str())
+    //     .ok_or_else(|| format!("Invalid file name in path: {linux_path:?}"))?;
+    // let out_path = format!("__gen_{linux_name}");
+    // let linux_path_without_current_dir = if let Some(current_dir) = current_dir {
+    //     linux_path
+    //         .strip_prefix(current_dir)
+    //         .map_err(|e| format!("Failed to strip current dir from path: {e}"))?
+    //         .to_str()
+    //         .ok_or_else(|| "Invalid path after stripping current dir".to_string())?
+    //         .to_string()
+    // } else {
+    //     linux_path.to_str().ok_or_else(|| "Invalid linux path".to_string())?.to_string()
+    // };
+
+    let path_win = std::path::Path::new(&zig_file_path)
+        .canonicalize()
+        .map_err(|e| format!("Failed to canonicalize path: {e}"))?;
+    let path = if cfg!(windows) {
+        path_win
+    } else {
+        PathBuf::from(windows_path_to_wsl(path_win.to_str().unwrap()))
+    };
+    let current_dir = path.parent().unwrap();
+    let file_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| "Invalid file name in path".to_string())?;
+    let out_name = format!("__gen_{}", path.file_stem().and_then(|n| n.to_str()).ok_or_else(|| "Invalid file name in path".to_string())?);
+
+    #[cfg(windows)]
+    let mut gcc_cmd = Command::new("wsl");
+
+    #[cfg(windows)]
+    gcc_cmd
+        .arg("/usr/local/aarch64-linux-musl/bin/aarch64-linux-musl-gcc");
+
+    #[cfg(not(windows))]
+    let mut gcc_cmd = Command::new("/usr/local/aarch64-linux-musl/bin/aarch64-linux-musl-gcc");
+
+    gcc_cmd
+        .arg(&file_name)
+        .arg("-o")
+        .arg(&out_name)
+        .arg("-O3")
+        .arg("-static")
+        .current_dir(current_dir);
+
+    let gcc_out = gcc_cmd
+        .output()
+        .map_err(|e| format!("[WARN] Could not invoke WSL or gcc: {e}"))?;
+
+    if gcc_out.status.success() {
+        Ok(out_name)
+    } else {
+        Err(format!(
+            "[WARN] gcc compilation failed. stderr: {}",
+            String::from_utf8_lossy(&gcc_out.stderr)
+        ))
+    }
+}
+
 impl TestConfig {
     pub fn zig_opt(&mut self, lev: impl Into<ZigOptimizationLevel>) -> &mut Self {
         self.zig_optimization_level = lev.into();
@@ -271,12 +407,21 @@ impl TestConfig {
             expected,
             dump_expected,
             skip_native: false,
+            compiler: None,
         }
     }
 
+    pub fn with_compiler(mut self, compiler: &str) -> Self {
+        self.compiler = Some(compiler.to_string());
+        self
+    }
+
     pub fn run_test(&self) {
+        let compiler = self.compiler.as_deref().unwrap_or("zig");
+        printwinln!("[INFO] Using compiler: {compiler}");
+
         if !self.skip_native {
-            match get_zig_exit_code_with_cache_via_wsl(&self.input_file) {
+            match get_zig_exit_code_with_cache_via_wsl(&self.input_file, compiler) {
                 Ok(native_output) => {
                     // print!("\x1b[?7h");
                     // print!("\x1b[c");
@@ -315,36 +460,52 @@ impl TestConfig {
 
         let current_dir = path.parent().unwrap();
 
-        let file_name_with_zig = path.file_name().unwrap().to_str().unwrap();
-        let file_name = format!("__gen_{}", path.file_stem().unwrap().to_str().unwrap());
+        let file_name = {
+            match compiler {
+                "zig" => {
+                    let file_name_with_zig = path.file_name().unwrap().to_str().unwrap();
+                    let file_name = format!("__gen_{}", path.file_stem().unwrap().to_str().unwrap());
+                    let release = format!("-O{}", self.zig_optimization_level.to_str());
+                    let mut args = vec![
+                        "build-exe",
+                        &file_name_with_zig,
+                        "-target",
+                        "aarch64-linux-musl",
+                        &release,
+                        "--name",
+                        &file_name,
+                    ];
+                    if self.fno_entry {
+                        args.push("-fno-entry");
+                    }
+                    let args = args.into_iter().map(|s| s.to_string()).collect::<Vec<_>>();
 
-        let release = format!("-O{}", self.zig_optimization_level.to_str());
-        let mut args = vec![
-            "build-exe",
-            &file_name_with_zig,
-            "-target",
-            "aarch64-linux-musl",
-            &release,
-            "--name",
-            &file_name,
-        ];
+                    let output = std::process::Command::new(compiler)
+                        .current_dir(current_dir)
+                        .args(&args)
+                        .output()
+                        .expect(&format!("Failed to compile {file_name_with_zig} with compiler {compiler}"));
 
-        if self.fno_entry {
-            args.push("-fno-entry");
-        }
+                    if !output.status.success() {
+                        panic!(
+                            "Zig compilation failed: {}",
+                            String::from_utf8_lossy(&output.stderr)
+                        );
+                    }
 
-        let output = std::process::Command::new("zig")
-            .current_dir(current_dir)
-            .args(&args)
-            .output()
-            .expect("Failed to compile Zig file.");
-
-        if !output.status.success() {
-            panic!(
-                "Zig compilation failed: {}",
-                String::from_utf8_lossy(&output.stderr)
-            );
-        }
+                    file_name
+                }
+                "gcc" => {
+                    match gcc_compile(&self.input_file) {
+                        Ok(out_path) => out_path,
+                        Err(e) => panic!("{e}"),
+                    }
+                }
+                _ => {
+                    panic!("Unsupported compiler specified: {compiler}");
+                }
+            }
+        };
 
         // Step 2: Run objdump on the generated binary and verify the instructions.
         let objdump_output = std::process::Command::new("llvm-objdump")
@@ -437,7 +598,7 @@ impl TestConfig {
 
         printwinln!("Wasm Runner Stdout:");
         printwinln!("{stdout}");
-        if !output.status.success() {
+        if !output.status.success() || !stderr.is_empty() {
             printwinln!("Wasm Runner Stderr:");
             printwinln!("{stderr}");
         }
