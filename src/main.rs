@@ -14,6 +14,7 @@ use goblin::elf::Elf;
 use lifter::Lifter;
 use relooper::BranchMode;
 use std::fs;
+use walrus::ir::{BinaryOp, MemArg, StoreKind, UnaryOp};
 use walrus::{FunctionBuilder, Module, ModuleConfig};
 use wasm_emitter::WasmEmitter;
 use wasm_emitter::cpu_utils::NormalRoot;
@@ -38,6 +39,201 @@ struct Args {
     /// Heap size in bytes (default: 256 MB)
     #[arg(long, default_value_t = 256 * 1024 * 1024)]
     heap_size: u32,
+}
+
+fn align_up(value: u32, align: u32) -> u32 {
+    (value + align - 1) & !(align - 1)
+}
+
+fn add_start_function(
+    module: &mut Module,
+    sim_around: &SimulationAround,
+    entry_id: walrus::FunctionId,
+) -> walrus::FunctionId {
+    let argv_bytes: &[u8] = b"altarm\0";
+    let env_bytes: &[u8] = b"LANG=C\0";
+
+    let header_size = 88u32;
+    let argv_offset = header_size;
+    let env_offset = align_up(argv_offset + argv_bytes.len() as u32, 8);
+    let stack_size = align_up(env_offset + env_bytes.len() as u32, 16);
+
+    let argv_data = module
+        .data
+        .add(walrus::DataKind::Passive, argv_bytes.to_vec());
+    let env_data = module
+        .data
+        .add(walrus::DataKind::Passive, env_bytes.to_vec());
+
+    let mut builder = FunctionBuilder::new(&mut module.types, &[], &[]);
+    builder.name("_start".to_string());
+    let mut body = builder.func_body();
+
+    let base_local = module.locals.add(walrus::ValType::I64);
+    let sp = sim_around.cpu().sp();
+    let mem_id = sim_around.memory_id();
+
+    body.global_get(sp);
+    body.i64_const(-(stack_size as i64));
+    body.binop(BinaryOp::I64Add);
+    body.local_tee(base_local);
+    body.global_set(sp);
+
+    body.local_get(base_local);
+    body.unop(UnaryOp::I32WrapI64);
+    body.i64_const(1);
+    body.store(
+        mem_id,
+        StoreKind::I64 { atomic: false },
+        MemArg {
+            offset: 0,
+            align: 0,
+        },
+    );
+
+    body.local_get(base_local);
+    body.unop(UnaryOp::I32WrapI64);
+    body.local_get(base_local);
+    body.i64_const(argv_offset as i64);
+    body.binop(BinaryOp::I64Add);
+    body.store(
+        mem_id,
+        StoreKind::I64 { atomic: false },
+        MemArg {
+            offset: 8,
+            align: 0,
+        },
+    );
+
+    body.local_get(base_local);
+    body.unop(UnaryOp::I32WrapI64);
+    body.i64_const(0);
+    body.store(
+        mem_id,
+        StoreKind::I64 { atomic: false },
+        MemArg {
+            offset: 16,
+            align: 0,
+        },
+    );
+
+    body.local_get(base_local);
+    body.unop(UnaryOp::I32WrapI64);
+    body.local_get(base_local);
+    body.i64_const(env_offset as i64);
+    body.binop(BinaryOp::I64Add);
+    body.store(
+        mem_id,
+        StoreKind::I64 { atomic: false },
+        MemArg {
+            offset: 24,
+            align: 0,
+        },
+    );
+
+    body.local_get(base_local);
+    body.unop(UnaryOp::I32WrapI64);
+    body.i64_const(0);
+    body.store(
+        mem_id,
+        StoreKind::I64 { atomic: false },
+        MemArg {
+            offset: 32,
+            align: 0,
+        },
+    );
+
+    body.local_get(base_local);
+    body.unop(UnaryOp::I32WrapI64);
+    body.i64_const(6);
+    body.store(
+        mem_id,
+        StoreKind::I64 { atomic: false },
+        MemArg {
+            offset: 40,
+            align: 0,
+        },
+    );
+
+    body.local_get(base_local);
+    body.unop(UnaryOp::I32WrapI64);
+    body.i64_const(4096);
+    body.store(
+        mem_id,
+        StoreKind::I64 { atomic: false },
+        MemArg {
+            offset: 48,
+            align: 0,
+        },
+    );
+
+    body.local_get(base_local);
+    body.unop(UnaryOp::I32WrapI64);
+    body.i64_const(17);
+    body.store(
+        mem_id,
+        StoreKind::I64 { atomic: false },
+        MemArg {
+            offset: 56,
+            align: 0,
+        },
+    );
+
+    body.local_get(base_local);
+    body.unop(UnaryOp::I32WrapI64);
+    body.i64_const(100);
+    body.store(
+        mem_id,
+        StoreKind::I64 { atomic: false },
+        MemArg {
+            offset: 64,
+            align: 0,
+        },
+    );
+
+    body.local_get(base_local);
+    body.unop(UnaryOp::I32WrapI64);
+    body.i64_const(0);
+    body.store(
+        mem_id,
+        StoreKind::I64 { atomic: false },
+        MemArg {
+            offset: 72,
+            align: 0,
+        },
+    );
+
+    body.local_get(base_local);
+    body.unop(UnaryOp::I32WrapI64);
+    body.i64_const(0);
+    body.store(
+        mem_id,
+        StoreKind::I64 { atomic: false },
+        MemArg {
+            offset: 80,
+            align: 0,
+        },
+    );
+
+    body.local_get(base_local);
+    body.i64_const(argv_offset as i64);
+    body.binop(BinaryOp::I64Add);
+    body.unop(UnaryOp::I32WrapI64);
+    body.i32_const(0);
+    body.i32_const(argv_bytes.len() as i32);
+    body.memory_init(mem_id, argv_data);
+
+    body.local_get(base_local);
+    body.i64_const(env_offset as i64);
+    body.binop(BinaryOp::I64Add);
+    body.unop(UnaryOp::I32WrapI64);
+    body.i32_const(0);
+    body.i32_const(env_bytes.len() as i32);
+    body.memory_init(mem_id, env_data);
+
+    body.call(entry_id);
+
+    builder.finish(vec![], &mut module.funcs)
 }
 
 fn main() -> Result<()> {
@@ -168,8 +364,8 @@ fn main() -> Result<()> {
         builder.func_body().unreachable();
         let func_id = builder.finish(vec![], &mut module.funcs);
 
-        // module.start = Some(func_id);
-        module.exports.add("_start", func_id);
+        let start_id = add_start_function(&mut module, &sim_around, func_id);
+        module.exports.add("_start", start_id);
     }
 
     // 6. Emit Wasm File
