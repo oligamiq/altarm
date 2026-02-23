@@ -158,37 +158,58 @@ impl<
                         unreachable!();
                     }
 
-                    let ids = [next, jump].into_iter().flatten().flatten().copied().chain(targets).collect::<Vec<_>>();
-                    println!("Branch targets for condition: {ids:?}, branch modes: {branch_modes:?}");
-                    if self.ctx().debug() {
-                        self.pass(token)
-                            .pass_root_token(root_token)
-                            .check_branch_ids(self, &ids);
-                    }
+                    let ids = [next, jump]
+                        .into_iter()
+                        .flatten()
+                        .flatten()
+                        .copied()
+                        .chain(targets)
+                        .collect::<Vec<_>>();
+                    println!(
+                        "Branch targets for condition: {ids:?}, branch modes: {branch_modes:?}"
+                    );
 
                     let jump_alt = if jump.is_none() {
-                        Some(ids.iter().filter(|id| !next.unwrap().contains(*id)).cloned().collect::<Vec<Addr>>())
+                        Some(
+                            ids.iter()
+                                .filter(|id| !next.unwrap().contains(*id))
+                                .cloned()
+                                .collect::<Vec<Addr>>(),
+                        )
                     } else {
                         None
                     };
                     let jump = jump.unwrap_or_else(|| jump_alt.as_ref().unwrap());
 
                     let next_alt = if next.is_none() {
-                        Some(ids.into_iter().filter(|id| !jump.contains(id)).collect::<Vec<_>>())
+                        Some(
+                            ids.into_iter()
+                                .filter(|id| !jump.contains(id))
+                                .collect::<Vec<_>>(),
+                        )
                     } else {
                         None
                     };
                     let next = next.unwrap_or_else(|| next_alt.as_ref().unwrap());
 
                     if has_merged_into_multi {
+                        if self.ctx().debug() {
+                            self.pass(token)
+                                .pass_root_token(root_token)
+                                .check_branch_ids(self, &ids);
+                        }
+
                         self.pass(token)
-                        .pass_root_token(root_token).check_branch_ids(self, jump);
+                            .pass_root_token(root_token)
+                            .check_branch_ids(self, jump);
 
                         self.pass(token).binop(walrus::ir::BinaryOp::I32Or);
                     }
 
                     let root_token = &*std::cell::UnsafeCell::from_mut(root_token);
-                    let branch = |builder: &mut InstrSeqBuilder<'_>, shape: &ShapedBlock<Addr>, next_point: NextPoint| {
+                    let branch = |builder: &mut InstrSeqBuilder<'_>,
+                                  shape: &ShapedBlock<Addr>,
+                                  next_point: NextPoint| {
                         let root_token = unsafe { &mut *root_token.get() };
                         self.with_builder_with_fn(builder, |emitter, token| {
                             emitter.emit_recursive(
@@ -216,7 +237,9 @@ impl<
                         }
                     };
 
-                    if let Some(true_block) = true_block && !true_block.break_after {
+                    if let Some(true_block) = true_block
+                        && !true_block.break_after
+                    {
                         let false_block = false_block.unwrap();
                         assert!(false_block.labels.len() == 1);
                         let new_next_point = NextPoint::block(false_block.labels[0]);
@@ -272,7 +295,9 @@ impl<
                     }
                 }
                 Opcode::B => {
-                    unreachable!("Unconditional branches should have been handled in emit_simple, not emitted as Multiple blocks");
+                    unreachable!(
+                        "Unconditional branches should have been handled in emit_simple, not emitted as Multiple blocks"
+                    );
                 }
                 Opcode::BR | Opcode::BLR => {
                     if term.opcode == Opcode::BLR {
@@ -396,9 +421,13 @@ impl<
                     next_point.clone()
                 };
 
-                self.pass(token)
-                    .pass_root_token(root_token)
-                    .is_branch_ids(self, &labels.iter().chain(not_br_afters.iter()).collect::<Vec<_>>());
+                self.pass(token).pass_root_token(root_token).is_branch_ids(
+                    self,
+                    &labels
+                        .iter()
+                        .chain(not_br_afters.iter())
+                        .collect::<Vec<_>>(),
+                );
                 self.pass(token).if_else(
                     None,
                     |seq_builder| {
