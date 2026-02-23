@@ -75,7 +75,7 @@ impl Lifter {
 
                         let is_unconditional_terminator = matches!(
                             inst.opcode,
-                            Opcode::B | Opcode::BR | Opcode::RET | Opcode::BRK | Opcode::BLR
+                            Opcode::B | Opcode::BR | Opcode::RET | Opcode::BRK | Opcode::BLR | Opcode::BL
                         );
 
                         let mut add_target = |target: Addr| {
@@ -392,6 +392,10 @@ impl Lifter {
             Operand::Register(_, reg) => reg,
             _ => return None,
         };
+
+        if let Some(target) = Self::analyze_computed_constant_jump(br_reg, history) {
+            return Some(vec![target]);
+        }
 
         if let Some(targets) =
             Self::analyze_jump_table_adr_ldrsw_and(br_reg, history, code, base_addr)
