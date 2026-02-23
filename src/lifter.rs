@@ -360,6 +360,18 @@ impl Lifter {
             }
         }
 
+        for block in cfg.blocks.values() {
+            // println!("BLOCK 0x{:x} TARGETS: {:?}", block.addr, block.targets);
+            for target in block.targets.iter() {
+                if !cfg.blocks.contains_key(&target) {
+                    panic!(
+                        "Block at 0x{:x} has target 0x{:x} which is not in the CFG! (Terminator: {:?})",
+                        block.addr, target, block.terminator
+                    );
+                }
+            }
+        }
+
         cfg
     }
 
