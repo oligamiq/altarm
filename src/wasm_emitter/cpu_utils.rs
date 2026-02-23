@@ -1765,6 +1765,47 @@ impl SimulationAround {
             |_| {},
         );
 
+        // Check for openat (56)
+        b.global_get(cpu.reg()[8]);
+        b.i64_const(56);
+        b.binop(walrus::ir::BinaryOp::I64Eq);
+        b.if_else(
+            None,
+            |then| {
+                // Stub: return success (3)
+                then.i64_const(3);
+                then.global_set(cpu.reg()[0]);
+            },
+            |_| {},
+        );
+
+        // Check for close (57)
+        b.global_get(cpu.reg()[8]);
+        b.i64_const(57);
+        b.binop(walrus::ir::BinaryOp::I64Eq);
+        b.if_else(
+            None,
+            |then| {
+                then.i64_const(0);
+                then.global_set(cpu.reg()[0]);
+            },
+            |_| {},
+        );
+
+        // Check for read (63)
+        b.global_get(cpu.reg()[8]);
+        b.i64_const(63);
+        b.binop(walrus::ir::BinaryOp::I64Eq);
+        b.if_else(
+            None,
+            |then| {
+                // Stub: return EOF (0)
+                then.i64_const(0);
+                then.global_set(cpu.reg()[0]);
+            },
+            |_| {},
+        );
+
         // Check for write (64)
         b.global_get(cpu.reg()[8]);
         b.i64_const(64);

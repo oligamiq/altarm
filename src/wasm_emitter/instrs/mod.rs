@@ -99,7 +99,8 @@ impl OpcodeContext {
             // Actually, `yaxpeax-arm` 0.0.4 usually has NOP.
             // But if the compiler says no, it says no.
             // Let's try removing it.
-            // Opcode::MRS => Self::emit_mrs(builder, inst, reg_globals, tpidr_el0_global),
+            Opcode::MRS => self.emit_mrs(ctx, token, inst),
+            Opcode::SYS(_) => self.emit_sys(ctx, token, inst),
             // Opcode::MSR => Self::emit_msr(builder, inst, reg_globals, tpidr_el0_global),
             Opcode::SVC => {
                 passed.syscall();
@@ -134,12 +135,15 @@ impl OpcodeContext {
             Opcode::MOVK => self.emit_movk(ctx, token, inst),
             Opcode::ADRP => self.emit_adrp(ctx, token, inst, pc),
             Opcode::STR => self.emit_str(ctx, token, inst),
+            Opcode::STUR => self.emit_str(ctx, token, inst),
             Opcode::LDR => self.emit_ldr(ctx, token, inst),
             Opcode::LDRSW => self.emit_ldrsw(ctx, token, inst),
             Opcode::STRB => self.emit_strb(ctx, token, inst),
             Opcode::LDRB => self.emit_ldrb(ctx, token, inst),
             Opcode::STRH => self.emit_strh(ctx, token, inst),
+            Opcode::STURH => self.emit_strh(ctx, token, inst),
             Opcode::LDRH => self.emit_ldrh(ctx, token, inst),
+            Opcode::LDURH => self.emit_ldrh(ctx, token, inst),
             Opcode::STP => self.emit_stp(ctx, token, inst),
             Opcode::LDP => self.emit_ldp(ctx, token, inst),
             Opcode::MOVN => self.emit_movn(ctx, token, inst),

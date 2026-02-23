@@ -103,7 +103,7 @@ impl<
 
         if let Some((_, term, targets, branch_modes)) = term {
             match &term.opcode {
-                Opcode::CBZ | Opcode::CBNZ | Opcode::TBZ | Opcode::Bcc(_) => {
+                Opcode::CBZ | Opcode::CBNZ | Opcode::TBZ | Opcode::TBNZ | Opcode::Bcc(_) => {
                     let (next, jump) = if let Addrs::NextAndJump { next, jump } = targets {
                         (*next, *jump)
                     } else {
@@ -149,6 +149,23 @@ impl<
                                 ),
                             };
                             emitter.pass(token).test_bit_is_zero_i64(bit_idx);
+                        });
+                    } else if &term.opcode == &Opcode::TBNZ {
+                        wrap_debug!(self, "TBNZ", |emitter, token, root_token| -> I32 => {
+                            // TBNZ: if bit in reg is NON-ZERO, branch to target.
+                            emitter.pass(token).reg_operand(&term.operands[0]);
+                            let bit_idx = match &term.operands[1] {
+                                yaxpeax_arm::armv8::a64::Operand::Imm16(v) => *v as u8,
+                                yaxpeax_arm::armv8::a64::Operand::Immediate(v) => *v as u8,
+                                _ => panic!(
+                                    "TBNZ second operand is not Immediate/Imm16: {:?}",
+                                    term.operands[1]
+                                ),
+                            };
+                            // test_bit_is_zero returns 1 if bit is 0.
+                            // We want 1 if bit is 1.
+                            emitter.pass(token).test_bit_is_zero_i64(bit_idx);
+                            emitter.pass(token).unop(walrus::ir::UnaryOp::I32Eqz);
                         });
                     } else if let Opcode::Bcc(cond) = &term.opcode {
                         wrap_debug!(self, format!("Bcc.{:02x?}", cond), |emitter, token, root_token| -> I32 => {
