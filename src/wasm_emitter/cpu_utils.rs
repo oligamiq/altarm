@@ -1765,6 +1765,43 @@ impl SimulationAround {
             |_| {},
         );
 
+        // Check for brk (214)
+        b.global_get(cpu.reg()[8]);
+        b.i64_const(214);
+        b.binop(walrus::ir::BinaryOp::I64Eq);
+        b.if_else(
+            None,
+            |then| {
+                // Stub: If addr != 0, return addr (assume success).
+                // If addr == 0, return 0x08000000 (heap base approx).
+                then.global_get(cpu.reg()[0]); // addr
+                then.i64_const(0);
+                then.binop(walrus::ir::BinaryOp::I64Eq);
+                then.if_else(
+                    None,
+                    |b2| {
+                        b2.i64_const(0x08000000);
+                        b2.global_set(cpu.reg()[0]);
+                    },
+                    |_| {},
+                );
+            },
+            |_| {},
+        );
+
+        // Check for ioctl (29)
+        b.global_get(cpu.reg()[8]);
+        b.i64_const(29);
+        b.binop(walrus::ir::BinaryOp::I64Eq);
+        b.if_else(
+            None,
+            |then| {
+                then.i64_const(0);
+                then.global_set(cpu.reg()[0]);
+            },
+            |_| {},
+        );
+
         // Check for openat (56)
         b.global_get(cpu.reg()[8]);
         b.i64_const(56);
@@ -1800,6 +1837,19 @@ impl SimulationAround {
             None,
             |then| {
                 // Stub: return EOF (0)
+                then.i64_const(0);
+                then.global_set(cpu.reg()[0]);
+            },
+            |_| {},
+        );
+
+        // Check for sigaltstack (73)
+        b.global_get(cpu.reg()[8]);
+        b.i64_const(73);
+        b.binop(walrus::ir::BinaryOp::I64Eq);
+        b.if_else(
+            None,
+            |then| {
                 then.i64_const(0);
                 then.global_set(cpu.reg()[0]);
             },
