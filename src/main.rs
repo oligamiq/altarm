@@ -49,21 +49,24 @@ fn add_start_function(
     module: &mut Module,
     sim_around: &SimulationAround,
     entry_id: walrus::FunctionId,
+    at_phdr: u64,
+    at_phnum: u64,
+    at_phent: u64,
+    at_base: u64,
+    at_entry: u64,
+    at_random: u64,
+    at_secure: u64,
+    at_hwcap: u64,
+    at_hwcap2: u64,
 ) -> walrus::FunctionId {
     let argv_bytes: &[u8] = b"altarm\0";
     let env_bytes: &[u8] = b"LANG=C\0";
 
-    let header_size = 88u32;
+    let header_size = 232u32;
     let argv_offset = header_size;
     let env_offset = align_up(argv_offset + argv_bytes.len() as u32, 8);
     let stack_size = align_up(env_offset + env_bytes.len() as u32, 16);
 
-    let argv_data = module
-        .data
-        .add(walrus::DataKind::Passive, argv_bytes.to_vec());
-    let env_data = module
-        .data
-        .add(walrus::DataKind::Passive, env_bytes.to_vec());
 
     let mut builder = FunctionBuilder::new(&mut module.types, &[], &[]);
     builder.name("_start".to_string());
@@ -145,7 +148,7 @@ fn add_start_function(
 
     body.local_get(base_local);
     body.unop(UnaryOp::I32WrapI64);
-    body.i64_const(6);
+    body.i64_const(3);
     body.store(
         mem_id,
         StoreKind::I64 { atomic: false },
@@ -157,7 +160,7 @@ fn add_start_function(
 
     body.local_get(base_local);
     body.unop(UnaryOp::I32WrapI64);
-    body.i64_const(4096);
+    body.i64_const(at_phdr as i64);
     body.store(
         mem_id,
         StoreKind::I64 { atomic: false },
@@ -169,7 +172,7 @@ fn add_start_function(
 
     body.local_get(base_local);
     body.unop(UnaryOp::I32WrapI64);
-    body.i64_const(17);
+    body.i64_const(5);
     body.store(
         mem_id,
         StoreKind::I64 { atomic: false },
@@ -181,7 +184,7 @@ fn add_start_function(
 
     body.local_get(base_local);
     body.unop(UnaryOp::I32WrapI64);
-    body.i64_const(100);
+    body.i64_const(at_phnum as i64);
     body.store(
         mem_id,
         StoreKind::I64 { atomic: false },
@@ -193,7 +196,7 @@ fn add_start_function(
 
     body.local_get(base_local);
     body.unop(UnaryOp::I32WrapI64);
-    body.i64_const(0);
+    body.i64_const(4);
     body.store(
         mem_id,
         StoreKind::I64 { atomic: false },
@@ -205,7 +208,7 @@ fn add_start_function(
 
     body.local_get(base_local);
     body.unop(UnaryOp::I32WrapI64);
-    body.i64_const(0);
+    body.i64_const(at_phent as i64);
     body.store(
         mem_id,
         StoreKind::I64 { atomic: false },
@@ -216,20 +219,252 @@ fn add_start_function(
     );
 
     body.local_get(base_local);
-    body.i64_const(argv_offset as i64);
-    body.binop(BinaryOp::I64Add);
     body.unop(UnaryOp::I32WrapI64);
-    body.i32_const(0);
-    body.i32_const(argv_bytes.len() as i32);
-    body.memory_init(mem_id, argv_data);
+    body.i64_const(7);
+    body.store(
+        mem_id,
+        StoreKind::I64 { atomic: false },
+        MemArg {
+            offset: 88,
+            align: 0,
+        },
+    );
 
     body.local_get(base_local);
-    body.i64_const(env_offset as i64);
-    body.binop(BinaryOp::I64Add);
     body.unop(UnaryOp::I32WrapI64);
-    body.i32_const(0);
-    body.i32_const(env_bytes.len() as i32);
-    body.memory_init(mem_id, env_data);
+    body.i64_const(at_base as i64);
+    body.store(
+        mem_id,
+        StoreKind::I64 { atomic: false },
+        MemArg {
+            offset: 96,
+            align: 0,
+        },
+    );
+
+    body.local_get(base_local);
+    body.unop(UnaryOp::I32WrapI64);
+    body.i64_const(9);
+    body.store(
+        mem_id,
+        StoreKind::I64 { atomic: false },
+        MemArg {
+            offset: 104,
+            align: 0,
+        },
+    );
+
+    body.local_get(base_local);
+    body.unop(UnaryOp::I32WrapI64);
+    body.i64_const(at_entry as i64);
+    body.store(
+        mem_id,
+        StoreKind::I64 { atomic: false },
+        MemArg {
+            offset: 112,
+            align: 0,
+        },
+    );
+
+    body.local_get(base_local);
+    body.unop(UnaryOp::I32WrapI64);
+    body.i64_const(6);
+    body.store(
+        mem_id,
+        StoreKind::I64 { atomic: false },
+        MemArg {
+            offset: 120,
+            align: 0,
+        },
+    );
+
+    body.local_get(base_local);
+    body.unop(UnaryOp::I32WrapI64);
+    body.i64_const(4096);
+    body.store(
+        mem_id,
+        StoreKind::I64 { atomic: false },
+        MemArg {
+            offset: 128,
+            align: 0,
+        },
+    );
+
+    body.local_get(base_local);
+    body.unop(UnaryOp::I32WrapI64);
+    body.i64_const(25);
+    body.store(
+        mem_id,
+        StoreKind::I64 { atomic: false },
+        MemArg {
+            offset: 136,
+            align: 0,
+        },
+    );
+
+    body.local_get(base_local);
+    body.unop(UnaryOp::I32WrapI64);
+    body.i64_const(at_random as i64);
+    body.store(
+        mem_id,
+        StoreKind::I64 { atomic: false },
+        MemArg {
+            offset: 144,
+            align: 0,
+        },
+    );
+
+    body.local_get(base_local);
+    body.unop(UnaryOp::I32WrapI64);
+    body.i64_const(23);
+    body.store(
+        mem_id,
+        StoreKind::I64 { atomic: false },
+        MemArg {
+            offset: 152,
+            align: 0,
+        },
+    );
+
+    body.local_get(base_local);
+    body.unop(UnaryOp::I32WrapI64);
+    body.i64_const(at_secure as i64);
+    body.store(
+        mem_id,
+        StoreKind::I64 { atomic: false },
+        MemArg {
+            offset: 160,
+            align: 0,
+        },
+    );
+
+    body.local_get(base_local);
+    body.unop(UnaryOp::I32WrapI64);
+    body.i64_const(16);
+    body.store(
+        mem_id,
+        StoreKind::I64 { atomic: false },
+        MemArg {
+            offset: 168,
+            align: 0,
+        },
+    );
+
+    body.local_get(base_local);
+    body.unop(UnaryOp::I32WrapI64);
+    body.i64_const(at_hwcap as i64);
+    body.store(
+        mem_id,
+        StoreKind::I64 { atomic: false },
+        MemArg {
+            offset: 176,
+            align: 0,
+        },
+    );
+
+    body.local_get(base_local);
+    body.unop(UnaryOp::I32WrapI64);
+    body.i64_const(26);
+    body.store(
+        mem_id,
+        StoreKind::I64 { atomic: false },
+        MemArg {
+            offset: 184,
+            align: 0,
+        },
+    );
+
+    body.local_get(base_local);
+    body.unop(UnaryOp::I32WrapI64);
+    body.i64_const(at_hwcap2 as i64);
+    body.store(
+        mem_id,
+        StoreKind::I64 { atomic: false },
+        MemArg {
+            offset: 192,
+            align: 0,
+        },
+    );
+
+    body.local_get(base_local);
+    body.unop(UnaryOp::I32WrapI64);
+    body.i64_const(17);
+    body.store(
+        mem_id,
+        StoreKind::I64 { atomic: false },
+        MemArg {
+            offset: 200,
+            align: 0,
+        },
+    );
+
+    body.local_get(base_local);
+    body.unop(UnaryOp::I32WrapI64);
+    body.i64_const(100);
+    body.store(
+        mem_id,
+        StoreKind::I64 { atomic: false },
+        MemArg {
+            offset: 208,
+            align: 0,
+        },
+    );
+
+    body.local_get(base_local);
+    body.unop(UnaryOp::I32WrapI64);
+    body.i64_const(0);
+    body.store(
+        mem_id,
+        StoreKind::I64 { atomic: false },
+        MemArg {
+            offset: 216,
+            align: 0,
+        },
+    );
+
+    body.local_get(base_local);
+    body.unop(UnaryOp::I32WrapI64);
+    body.i64_const(0);
+    body.store(
+        mem_id,
+        StoreKind::I64 { atomic: false },
+        MemArg {
+            offset: 224,
+            align: 0,
+        },
+    );
+
+    for (index, byte) in argv_bytes.iter().copied().enumerate() {
+        body.local_get(base_local);
+        body.i64_const(argv_offset as i64 + index as i64);
+        body.binop(BinaryOp::I64Add);
+        body.unop(UnaryOp::I32WrapI64);
+        body.i32_const(byte as i32);
+        body.store(
+            mem_id,
+            StoreKind::I32_8 { atomic: false },
+            MemArg {
+                offset: 0,
+                align: 0,
+            },
+        );
+    }
+
+    for (index, byte) in env_bytes.iter().copied().enumerate() {
+        body.local_get(base_local);
+        body.i64_const(env_offset as i64 + index as i64);
+        body.binop(BinaryOp::I64Add);
+        body.unop(UnaryOp::I32WrapI64);
+        body.i32_const(byte as i32);
+        body.store(
+            mem_id,
+            StoreKind::I32_8 { atomic: false },
+            MemArg {
+                offset: 0,
+                align: 0,
+            },
+        );
+    }
 
     body.call(entry_id);
 
@@ -364,7 +599,42 @@ fn main() -> Result<()> {
         builder.func_body().unreachable();
         let func_id = builder.finish(vec![], &mut module.funcs);
 
-        let start_id = add_start_function(&mut module, &sim_around, func_id);
+        let at_phdr = elf
+            .program_headers
+            .iter()
+            .find(|ph| ph.p_type == goblin::elf::program_header::PT_PHDR)
+            .map(|ph| ph.p_vaddr as u64)
+            .or_else(|| {
+                elf.program_headers
+                    .iter()
+                    .find(|ph| ph.p_type == goblin::elf::program_header::PT_LOAD)
+                    .map(|ph| ph.p_vaddr as u64 + elf.header.e_phoff)
+            })
+            .unwrap_or(0);
+
+        let at_phnum = elf.header.e_phnum as u64;
+        let at_phent = elf.header.e_phentsize as u64;
+        let at_entry = elf.entry;
+        // AT_BASE/AT_RANDOM/AT_SECURE/AT_HWCAP/AT_HWCAP2 are 0 when not available.
+        let at_base = 0;
+        let at_random = 0;
+        let at_secure = 0;
+        let at_hwcap = 0;
+        let at_hwcap2 = 0;
+        let start_id = add_start_function(
+            &mut module,
+            &sim_around,
+            func_id,
+            at_phdr,
+            at_phnum,
+            at_phent,
+            at_base,
+            at_entry,
+            at_random,
+            at_secure,
+            at_hwcap,
+            at_hwcap2,
+        );
         module.exports.add("_start", start_id);
     }
 
