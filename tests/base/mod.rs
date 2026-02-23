@@ -2,6 +2,7 @@ pub mod control_flow {
     pub mod for_simple_test;
     pub mod if_test;
     pub mod ret_test;
+    pub mod r#loop;
 }
 
 pub mod branch;
