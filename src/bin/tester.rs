@@ -92,7 +92,7 @@ fn main() -> anyhow::Result<()> {
         .file_stem()
         .and_then(|s| s.to_str())
         .ok_or_else(|| anyhow::anyhow!("Invalid file name"))?;
-    let out_bin_name = format!("__gen_{}", file_stem);
+    let out_bin_name = format!("__gen_{file_stem}");
 
     // コンパイル
     let build_status = match compiler {
@@ -116,11 +116,8 @@ fn main() -> anyhow::Result<()> {
             true
         }
         "gcc" => {
+            let src_linux = windows_path_to_wsl(src);
             // GCCクロスビルド
-            let src_path = std::path::Path::new(src);
-            let current_dir = src_path.parent().unwrap();
-            let file_name = src_path.file_name().unwrap().to_str().unwrap();
-
             #[cfg(windows)]
             let mut gcc_cmd = Command::new("wsl");
             #[cfg(windows)]
@@ -129,12 +126,11 @@ fn main() -> anyhow::Result<()> {
             let mut gcc_cmd =
                 Command::new("/usr/local/aarch64-linux-musl/bin/aarch64-linux-musl-gcc");
             gcc_cmd
-                .arg(file_name)
+                .arg(src_linux)
                 .arg("-o")
                 .arg(&out_bin_name)
                 .arg("-O3")
-                .arg("-static")
-                .current_dir(current_dir);
+                .arg("-static");
             let output = gcc_cmd.output()?;
             println!("GCC Output:\n{}", String::from_utf8_lossy(&output.stdout));
             if !output.status.success() {

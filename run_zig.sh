@@ -14,7 +14,7 @@ OUT="${ZIG_FILE%.*}"
 OUT_FILENAME=$(basename "$OUT")
 
 # Extension unique to the output binary to avoid conflicts
-OUT_NAME="__gen_${OUT_FILENAME}"
+OUT_NAME="__gen_run_zig_${OUT_FILENAME}"
 
 # Capture both stdout and stderr
 output=$(zig build-exe "$ZIG_FILE" \
