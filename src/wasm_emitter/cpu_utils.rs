@@ -87,6 +87,9 @@ pub struct SimulationAround {
     /// Check branch ID is 0
     #[getset(get_copy = "pub")]
     assert_clear_branch_id_func: Option<FunctionId>,
+    /// 各アドレスごとの関数ID
+    #[getset(get = "pub")]
+    func_id_by_addr: FnvHashMap<Addr, FunctionId>,
     /// Debug mode flag
     #[getset(get_copy = "pub")]
     debug: bool,
@@ -1504,11 +1507,11 @@ macro_rules! wrap_debug {
 }
 
 impl SimulationAround {
-    pub fn new(
+    pub fn new<'a>(
         module: &mut Module,
-        _builder: &mut FunctionBuilder,
         buffer: &[u8],
         elf: &Elf,
+        functions: impl IntoIterator<Item = (Addr, Option<&'a str>)>,
         heap_size: u32,
         debug: bool,
         block_debug: bool,
@@ -1680,6 +1683,18 @@ impl SimulationAround {
             None
         };
 
+        let func_id_by_addr = functions
+            .into_iter()
+            .map(|(addr, name)| {
+                let mut fb = FunctionBuilder::new(&mut module.types, &[], &[]);
+                if let Some(name) = name {
+                    fb.name(name.to_string());
+                }
+                let func_id = fb.finish(vec![], &mut module.funcs);
+                (addr, func_id)
+            })
+            .collect::<FnvHashMap<_, _>>();
+
         let cpu = SimulatedCpu {
             reg,
             sp,
@@ -1711,6 +1726,7 @@ impl SimulationAround {
             assert_clear_branch_id_func,
             debug,
             block_debug,
+            func_id_by_addr,
         })
     }
 

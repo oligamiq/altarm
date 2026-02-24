@@ -7,6 +7,7 @@
         "movz",
         "objdump",
         "reloop",
+        "Relooped",
         "Relooper",
         "syscall",
         "syscalls",

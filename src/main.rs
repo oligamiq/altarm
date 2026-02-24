@@ -10,6 +10,7 @@ use crate::wasm_emitter::shaped_block_display::ShapedBlockDisplay as _;
 
 use anyhow::{Context, Result};
 use clap::Parser;
+use fnv::FnvHashMap;
 use ghost_cell::GhostToken;
 use goblin::elf::Elf;
 use lifter::Lifter;
@@ -66,69 +67,98 @@ fn main() -> Result<()> {
     // 5. Lift Instructions
     let entry_addr: Addr = elf.entry.into();
 
-    // let func_addrs: FnvHashMap<Addr, _> = elf
-    //     .syms
-    //     .iter()
-    //     .filter(|sym| sym.is_function())
-    //     .map(|sym| (sym.st_value.into(), elf.strtab.get_at(sym.st_name).unwrap()))
-    //     .collect();
-
     // 1. Build CFG
-    let cfg = Lifter::lift(&elf, &buffer);
-    println!("CFG built with {} blocks", cfg.blocks.len());
+    let relooped_functions = Lifter::lift(&elf, &buffer);
+    println!("CFG built with {} functions", relooped_functions.len());
 
-    if debug {
-        // println!("Control Flow Graph: {cfg:?}");
-        for (address, block) in &cfg.blocks {
-            println!("Block 0x{:x}:", address);
-            for instr in &block.instructions {
-                print!("{:?} ", instr);
-            }
-            println!();
-        }
-    }
-
-    // 2. Reloop
-    let shape = relooper_adapter::run_relooper(&cfg);
-    println!("Relooper finished");
+    // if debug {
+    //     // println!("Control Flow Graph: {cfg:?}");
+    //     for (address, block) in &cfg.blocks {
+    //         println!("Block 0x{:x}:", address);
+    //         for instr in &block.instructions {
+    //             print!("{:?} ", instr);
+    //         }
+    //         println!();
+    //     }
+    // }
 
     // LoopContinue: すでに loop 内にいるので br でループ
     // LoopBreak | MergedBranch: 抜けるためのbrの対象となる blockが外側に必要
     // MergedBranchIntoMulti | LoopContinueIntoMulti | LoopBreakIntoMulti: 対象の multiple block のすべてに飛ぶことが可能でなければならない。
 
     if debug {
-        println!("Relooper Shape:{}", shape.display_tree(1));
+        for (i, relooped_function) in relooped_functions.iter().enumerate() {
+            println!("Relooper Shape: {} (index {i})", relooped_function.name.unwrap_or("<unnamed>"));
+            println!("{}", relooped_function.shape.display_tree(1));
+        }
     }
-
-    let mut builder = FunctionBuilder::new(&mut module.types, &[], &[]);
 
     let sim_around = SimulationAround::new(
         &mut module,
-        &mut builder,
         &buffer,
         &elf,
+        relooped_functions.iter().map(|f| (f.cfg.entry, f.name)),
         args.heap_size,
         debug,
         block_debug,
     )?;
-    let mut seq = builder.func_body();
+
+    // moduleをmutで貸し出すため、builderをmutで借りれない。
+    // よって、新しく関数を作るが、後で置き換える。
+    let mut dummy_map = sim_around.func_id_by_addr().iter()
+        .map(|(_, func_id)| {
+            let dummy_func = FunctionBuilder::new(&mut module.types, &[], &[]);
+            (*func_id, dummy_func)
+        })
+        .collect::<FnvHashMap<walrus::FunctionId, walrus::FunctionBuilder>>();
+
     GhostToken::new(|mut root_token| {
         let root = NormalRoot::new(&mut module).wrap_ghost();
         GhostToken::new(|mut token| {
-            let ctx = SimulationCtx::new(&mut seq, &root, &sim_around);
-            let emitter = WasmEmitter::new(&cfg, &ctx);
-            emitter.emit(&mut token, &mut root_token, &shape);
+            for relooped_function in relooped_functions {
+                let func_id = sim_around.func_id_by_addr()[&relooped_function.cfg.entry];
+
+                let mut builder = dummy_map.get_mut(&func_id).unwrap().func_body();
+
+                let ctx = SimulationCtx::new(&mut builder, &root, &sim_around);
+                let emitter = WasmEmitter::new(&relooped_function.cfg, &ctx);
+                emitter.emit(&mut token, &mut root_token, &relooped_function.shape);
+                builder.func_body().unreachable();
+            }
         });
     });
 
-    // Finish function...
-    builder.func_body().unreachable();
-    let func_id = builder.finish(vec![], &mut module.funcs);
+    // visiterパターンを用いて、idへの呼び出しをすべて、builderで作った関数への呼び出しに置き換える。
+    pub struct FuncIdReplacer {
+        dummy_map: FnvHashMap<walrus::FunctionId, walrus::FunctionId>,
+    }
+
+    let mut replacer = FuncIdReplacer {
+        dummy_map: dummy_map.into_iter().map(|(k, v)| (k, {
+            let new_func = v.finish(vec![], &mut module.funcs);
+            new_func
+        })).collect(),
+    };
+
+    impl walrus::ir::VisitorMut for FuncIdReplacer {
+        fn visit_call_mut(&mut self, call: &mut walrus::ir::Call) {
+            if let Some(addr) = self.dummy_map.get(&call.func) {
+                call.func = *addr;
+            }
+        }
+    }
+
+    for func in module.funcs.iter_mut() {
+        if let walrus::FunctionKind::Local(local_func) = &mut func.kind {
+            walrus::ir::dfs_pre_order_mut(&mut replacer, local_func, local_func.entry_block());
+        }
+    }
 
     let args_vec = vec!["altarm".to_string()];
     let envs_vec = vec![("LANG".to_string(), "C".to_string())];
+    let entry_func_id = sim_around.func_id_by_addr()[&entry_addr];
     let start_id =
-        loader::add_start_function(&mut module, &sim_around, func_id, &args_vec, &envs_vec)?;
+        loader::add_start_function(&mut module, &sim_around, entry_func_id, &args_vec, &envs_vec)?;
 
     module.exports.add("_start", start_id);
 

@@ -148,7 +148,11 @@ impl<
                         .get(&block.label)
                         .expect("Block must exist for label");
                     // self.emit_bb(token, root_token, block.label, bb);
-                    if bb.terminator.is_some() {
+                    if let Some(term) = &bb.terminator {
+                        println!(
+                            "emit_simple: Emitting terminator for SimpleBlock with immediate Loop at label: {:x} terminator: {:?}",
+                            block.label, term
+                        );
                         panic!(
                             "emit_simple: SimpleBlock with immediate Loop should not have terminator"
                         );
