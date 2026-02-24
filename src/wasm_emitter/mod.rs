@@ -121,9 +121,9 @@ pub enum Addrs {
     },
     /// BR | BLR
     Table(Box<[Addr]>),
-    /// B
+    /// B | RET
     Single(Addr),
-    /// Ret
+    /// No targets (e.g., end of function)
     None,
 }
 
