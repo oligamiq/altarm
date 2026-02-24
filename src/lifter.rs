@@ -1,7 +1,7 @@
 use crate::{
     cfg::{BasicBlockBuilder, ControlFlowGraph}, relooper_adapter::ReloopedFunction, wasm_emitter::{
         Addr, Addrs,
-        opcode_utils::{AsOpcode, Calculator as _, ImmOperand},
+        opcode_utils::{AsOpcode, Calculator as _, ImmOperand, RegOperand},
     }
 };
 use core::panic;
@@ -10,7 +10,7 @@ use fnv::{FnvHashMap, FnvHashSet};
 use goblin::elf::Elf;
 use wasmi_wasi::wasi_common::table;
 use yaxpeax_arch::{Arch, Decoder};
-use yaxpeax_arm::armv8::a64::{ARMv8, Instruction, Opcode, Operand};
+use yaxpeax_arm::armv8::a64::{ARMv8, Instruction, Opcode, Operand, SizeCode};
 
 #[derive(Debug)]
 pub struct MemoryRegion<'a, 'b> {
@@ -369,6 +369,131 @@ impl Lifter {
             }
         }
 
+        // 何もせずsvcでexitする関数を特定する
+        // これにより、BLの内、行き止まりとなる場所を作れる
+        // 最適化をするならもっとしっかりすべきだが、これはコスパがよい。
+        let mut svc_exit_funcs = FnvHashSet::<Addr>::default();
+        let mut checked = Vec::with_capacity(func_with_names.len());
+        let mut queue = VecDeque::from_iter(func_with_names.iter().map(|(addr, _)| *addr));
+
+        while let Some(entry_addr) = queue.pop_front() {
+            if svc_exit_funcs.contains(&entry_addr) {
+                continue;
+            }
+
+            checked.push(entry_addr);
+
+            let decoder = <ARMv8 as Arch>::Decoder::default();
+
+            let mut curr_addr = entry_addr;
+
+            loop {
+                if executable_ranges.get_true_address(curr_addr).is_none() {
+                    break;
+                }
+
+                let offset = executable_ranges.get_true_address(curr_addr).unwrap();
+                let mut reader = yaxpeax_arch::U8Reader::new(&buffer[offset..]);
+
+                match decoder.decode(&mut reader) {
+                    Ok(inst) => {
+                        // println!("PASS1 decode at 0x{:x}: {:?}", curr_addr, inst.opcode);
+                        let len = 4;
+                        let next_addr = curr_addr + len;
+
+                        let is_unconditional_terminator = matches!(
+                            inst.opcode,
+                            Opcode::B
+                                | Opcode::BR
+                                | Opcode::RET
+                                | Opcode::CBZ
+                                | Opcode::CBNZ
+                                | Opcode::TBZ
+                                | Opcode::TBNZ
+                                | Opcode::Bcc(_)
+                        );
+
+                        if is_unconditional_terminator {
+                            break;
+                        }
+
+                        match inst.opcode {
+                            Opcode::BL => {
+                                let pc_offset = match inst.operands[0] {
+                                    Operand::PCOffset(off) => off as i64,
+                                    _ => panic!("Unexpected operand for BL instruction at 0x{:x}", curr_addr),
+                                };
+                                let target = curr_addr + pc_offset;
+
+                                if svc_exit_funcs.contains(&target) {
+                                    svc_exit_funcs.insert(entry_addr);
+                                    for checked in &checked {
+                                        if !queue.contains(checked) {
+                                            queue.push_back(*checked);
+                                        }
+                                    }
+                                    checked.clear();
+                                    break;
+                                }
+                            }
+                            Opcode::SVC => {
+                                // x8がexitを表す93と等しい場合は、RETと同じ扱いにする
+                                // ここでは、一つ前と二つ前のみ確認する
+                                let place = curr_addr + (-8);
+                                let true_place = executable_ranges.get_true_address(place);
+                                if let Some(true_place) = true_place {
+                                    let mut reader = yaxpeax_arch::U8Reader::new(&buffer[true_place..]);
+                                    let decoder = <ARMv8 as Arch>::Decoder::default();
+                                    let history = (0..16).step_by(len)
+                                        .map(|addr| {
+                                            let inst = decoder.decode(&mut reader).unwrap();
+                                            (place + addr, inst)
+                                        })
+                                        .collect::<Vec<_>>();
+                                    if let Some(true) = history.iter().rev().find_map(|(_, inst)| {
+                                        if matches!(
+                                            inst.opcode,
+                                            Opcode::MOVZ
+                                                | Opcode::MOVK
+                                        ) && matches!(inst.operands[0], Operand::Register(SizeCode::X, 8)) {
+                                            Some(
+                                                ImmOperand::is(&inst.operands[1])
+                                                && ImmOperand::from(&inst.operands[1]).calc() == 93 // exit syscall number
+                                            )
+                                        } else {
+                                            None
+                                        }
+                                    }) {
+                                        svc_exit_funcs.insert(entry_addr);
+                                        for checked in &checked {
+                                            if !queue.contains(checked) {
+                                                queue.push_back(*checked);
+                                            }
+                                        }
+                                        checked.clear();
+                                        break;
+                                    }
+                                }
+                            }
+                            _ => {}
+                        }
+
+                        if is_unconditional_terminator {
+                            break;
+                        }
+
+                        curr_addr = next_addr;
+                    }
+                    Err(_) => panic!("Failed to decode instruction at address 0x{:x}", curr_addr),
+                }
+            }
+        }
+
+        println!("\nIdentified SVC exit functions:");
+        for addr in &svc_exit_funcs {
+            println!("  0x{:x}", addr);
+        }
+
         let mut relooped_functions = Vec::new();
         for &(entry_addr, name) in &func_with_names {
             let mut cfg = ControlFlowGraph::new(entry_addr);
@@ -381,6 +506,7 @@ impl Lifter {
             let mut visited_addrs = FnvHashSet::default();
             let mut discovery_queue: VecDeque<Addr> = VecDeque::new();
             let mut br_targets: HashMap<Addr, Vec<Addr>> = HashMap::new();
+            let mut svc_exit_addresses = FnvHashSet::default();
 
             discovery_queue.push_back(entry_addr);
 
@@ -444,6 +570,18 @@ impl Lifter {
                                     }
                                     try_insert_cut_point(&mut cut_points, next_addr); // allow discovery of blocks after B, but they won't be targets
                                 }
+                                // 関数呼び出しなので、基本は何もしない
+                                Opcode::BL => {
+                                    if let Some(offset) = Self::get_pc_offset(&inst.operands[0]) {
+                                        let dest = curr_addr + offset;
+                                        if svc_exit_funcs.contains(&dest) {
+                                            try_insert_cut_point(&mut cut_points, next_addr); // allow discovery of blocks after BL to SVC exit functions, but they won't be targets
+                                            break;
+                                        }
+                                    } else {
+                                        panic!("BL instruction without valid PC offset operand");
+                                    }
+                                }
                                 Opcode::BRK => {
                                     // Support only brk #0x1 for now, which we treat as a special "exit with code 5" signal for testing purposes.
                                     if ImmOperand::is(&inst.operands[0]) {
@@ -461,7 +599,7 @@ impl Lifter {
                                         panic!("Unsupported BRK operand type");
                                     }
                                 }
-                                Opcode::BL | Opcode::BLR => {
+                                Opcode::BLR => {
                                     // if let Some(offset) = Self::get_pc_offset(&inst.operands[0]) {
                                     //     ret_address_prev.insert(next_addr, ret_address);
                                     //     add_target(curr_addr + offset, next_addr);
@@ -530,6 +668,40 @@ impl Lifter {
                                     }
                                     add_target(next_addr); // queue fallthrough
                                 }
+                                Opcode::SVC => {
+                                    // x8がexitを表す93と等しい場合は、RETと同じ扱いにする
+                                    // ここでは、一つ前と二つ前のみ確認する
+                                    let place = curr_addr + (-8);
+                                    let true_place = executable_ranges.get_true_address(place);
+                                    if let Some(true_place) = true_place {
+                                        let mut reader = yaxpeax_arch::U8Reader::new(&buffer[true_place..]);
+                                        let decoder = <ARMv8 as Arch>::Decoder::default();
+                                        let history = (0..16).step_by(len)
+                                            .map(|addr| {
+                                                let inst = decoder.decode(&mut reader).unwrap();
+                                                (place + addr, inst)
+                                            })
+                                            .collect::<Vec<_>>();
+                                        if let Some(true) = history.iter().rev().find_map(|(_, inst)| {
+                                            if matches!(
+                                                inst.opcode,
+                                                Opcode::MOVZ
+                                                    | Opcode::MOVK
+                                            ) && matches!(inst.operands[0], Operand::Register(SizeCode::X, 8)) {
+                                                Some(
+                                                    ImmOperand::is(&inst.operands[1])
+                                                    && ImmOperand::from(&inst.operands[1]).calc() == 93 // exit syscall number
+                                                )
+                                            } else {
+                                                None
+                                            }
+                                        }) {
+                                            svc_exit_addresses.insert(curr_addr);
+                                            try_insert_cut_point(&mut cut_points, next_addr); // allow discovery of blocks after SVC, but they won't be targets
+                                            break;
+                                        }
+                                    }
+                                }
                                 _ => {}
                             }
 
@@ -592,7 +764,9 @@ impl Lifter {
                                     | Opcode::TBNZ
                                     | Opcode::Bcc(_)
                                     | Opcode::RET
-                            );
+                            ) || matches!(inst.opcode, Opcode::SVC if svc_exit_addresses.contains(&curr_addr))
+                            // BL
+                            || matches!(inst.opcode, Opcode::BL if svc_exit_funcs.contains(&(curr_addr + Self::get_pc_offset(&inst.operands[0]).unwrap())));
 
                             if is_terminator {
                                 current_block.set_terminator(inst.clone());
@@ -642,7 +816,7 @@ impl Lifter {
                                             jump: curr_addr + offset,
                                         });
                                     }
-                                    Opcode::RET => {
+                                    Opcode::RET | Opcode::SVC | Opcode::BL => {
                                         set_target(Addrs::None);
                                     }
                                     _ => {}
