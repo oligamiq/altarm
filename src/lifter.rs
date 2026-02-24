@@ -256,6 +256,9 @@ impl Lifter {
         }
         func_addr.insert(entry_addr);
 
+        // Bの移動先を登録する。複数の関数から呼ばれた場合は関数とみなす
+        let mut b_target_exist = FnvHashMap::<Addr, Addr>::default();
+
         for &(start, end, offset) in executable_ranges.iter() {
             println!("Executable range: 0x{:x} - 0x{:x}, offset: 0x{:x}", start, end, offset);
 
@@ -301,6 +304,14 @@ impl Lifter {
                                 history.push((curr_addr, inst));
                             }
                             Opcode::B => {
+                                let pc_offset = match inst.operands[0] {
+                                    Operand::PCOffset(off) => off as i64,
+                                    _ => panic!("Unexpected operand for B instruction at 0x{:x}", curr_addr),
+                                };
+                                let target = curr_addr + pc_offset;
+                                if let Some(prev_start) = b_target_exist.insert(target, start) && prev_start != start {
+                                    func_addr.insert(target);
+                                }
                                 history.clear();
                             }
                             _ => {
@@ -331,6 +342,15 @@ impl Lifter {
                 (addr, name)
             })
             .collect::<Vec<_>>();
+
+        println!("\nIdentified function entry points:");
+        for (addr, name) in &func_with_names {
+            if let Some(name) = name {
+                println!("  0x{:x}: {}", addr, name);
+            } else {
+                println!("  0x{:x}", addr);
+            }
+        }
 
         let mut cfg = ControlFlowGraph::new(entry_addr);
 
