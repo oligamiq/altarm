@@ -1,5 +1,5 @@
 use walrus::*;
-use yaxpeax_arm::armv8::a64::{Opcode, Operand};
+use yaxpeax_arm::armv8::a64::{Instruction, Opcode, Operand, ShiftStyle, SizeCode};
 
 use crate::wasm_emitter::cpu_utils::SimulatedCpu;
 
@@ -173,5 +173,75 @@ impl RegOperand<'_> {
             code,
             Operand::Register(..) | Operand::RegisterOrSP(..) | Operand::RegShift(..)
         )
+    }
+}
+
+pub trait AsOpcode {
+    /// BをAにコピーする
+    fn as_mov(&self) -> Option<(u16, u16)>;
+
+    // そのregが変更されるかどうかを判定する。
+    fn as_write(&self, reg: u16) -> bool;
+}
+
+impl AsOpcode for Instruction {
+    /// BをAにコピーする
+    fn as_mov(&self) -> Option<(u16, u16)> {
+        if self.opcode == Opcode::ORR
+            && RegOperand::is(&self.operands[0])
+            && RegOperand::is(&self.operands[1])
+            && RegOperand::is(&self.operands[2])
+        {
+            let rd = match &self.operands[0] {
+                Operand::Register(SizeCode::X, rd) => *rd,
+                _ => return None,
+            };
+            match &self.operands[1] {
+                Operand::Register(SizeCode::X, 31) => {
+                    // ORR Xd, XZR, Xm  is effectively MOV Xd, Xm
+                    let rm = match &self.operands[2] {
+                        Operand::Register(SizeCode::X, rm) => *rm,
+                        Operand::RegShift(ShiftStyle::LSL, 0, SizeCode::X, rm) => *rm,
+                        _ => return None,
+                    };
+                    return Some((rd, rm));
+                }
+                _ => {}
+            }
+        }
+        None
+    }
+
+    // そのregが変更されるかどうかを判定する。
+    fn as_write(&self, reg: u16) -> bool {
+        let opcode = self.opcode;
+        let operands = &self.operands;
+
+        match opcode {
+            Opcode::ADD | Opcode::SUB | Opcode::AND | Opcode::ORR | Opcode::EOR => {
+                // これらの命令は常にRdに書き込む
+                if let Operand::Register(SizeCode::X, rd) = operands[0] {
+                    if rd == reg {
+                        return true;
+                    }
+                }
+            }
+            Opcode::LDR | Opcode::LDRB | Opcode::LDRH | Opcode::LDRSB | Opcode::LDRSH | Opcode::LDRSW => {
+                // LDR系は常にRtに書き込む
+                if let Operand::Register(SizeCode::X, rt) = operands[0] {
+                    if rt == reg {
+                        return true;
+                    }
+                }
+            }
+            // STR
+            Opcode::STR | Opcode::STRB | Opcode::STRH => {
+                // STR系は書き込まない
+                return false;
+            }
+            // 他の命令も必要に応じて追加
+            _ => {}
+        }
+        false
     }
 }

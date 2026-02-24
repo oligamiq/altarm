@@ -2,7 +2,7 @@ use crate::{
     cfg::{BasicBlockBuilder, ControlFlowGraph},
     wasm_emitter::{
         Addr, Addrs,
-        opcode_utils::{Calculator as _, ImmOperand},
+        opcode_utils::{AsOpcode, Calculator as _, ImmOperand},
     },
 };
 use core::panic;
@@ -121,50 +121,50 @@ impl<'a, 'b> MemoryRegion<'a, 'b> {
 pub struct Lifter;
 
 impl Lifter {
-    /// Find the code to lift
-    /// First try sections (if present), then fallback to program headers
-    pub fn get_slice_and_base_addr<'a>(elf: &Elf, buffer: &'a [u8]) -> Option<(&'a [u8], Addr)> {
-        let entry_addr: Addr = elf.entry.into();
+    // /// Find the code to lift
+    // /// First try sections (if present), then fallback to program headers
+    // pub fn get_slice_and_base_addr<'a>(elf: &Elf, buffer: &'a [u8]) -> Option<(&'a [u8], Addr)> {
+    //     let entry_addr: Addr = elf.entry.into();
 
-        if !elf.section_headers.is_empty() {
-            for section in &elf.section_headers {
-                if section.is_executable() {
-                    let start = section.sh_offset as usize;
-                    let end = start + section.sh_size as usize;
+    //     if !elf.section_headers.is_empty() {
+    //         for section in &elf.section_headers {
+    //             if section.is_executable() {
+    //                 let start = section.sh_offset as usize;
+    //                 let end = start + section.sh_size as usize;
 
-                    if start >= buffer.len() || end > buffer.len() {
-                        continue;
-                    }
+    //                 if start >= buffer.len() || end > buffer.len() {
+    //                     continue;
+    //                 }
 
-                    let base_addr = section.sh_addr.into();
-                    if entry_addr >= base_addr && entry_addr < base_addr + section.sh_size {
-                        return Some((&buffer[start..end], base_addr));
-                    }
-                }
-            }
-        }
+    //                 let base_addr = section.sh_addr.into();
+    //                 if entry_addr >= base_addr && entry_addr < base_addr + section.sh_size {
+    //                     return Some((&buffer[start..end], base_addr));
+    //                 }
+    //             }
+    //         }
+    //     }
 
-        // Fallback to Program Headers for stripped binaries or simple loaders
-        for ph in &elf.program_headers {
-            if ph.p_type == goblin::elf::program_header::PT_LOAD
-                && (ph.p_flags & goblin::elf::program_header::PF_X) != 0
-            {
-                let start = ph.p_offset as usize;
-                let end = start + ph.p_filesz as usize;
+    //     // Fallback to Program Headers for stripped binaries or simple loaders
+    //     for ph in &elf.program_headers {
+    //         if ph.p_type == goblin::elf::program_header::PT_LOAD
+    //             && (ph.p_flags & goblin::elf::program_header::PF_X) != 0
+    //         {
+    //             let start = ph.p_offset as usize;
+    //             let end = start + ph.p_filesz as usize;
 
-                if start >= buffer.len() || end > buffer.len() {
-                    continue;
-                }
+    //             if start >= buffer.len() || end > buffer.len() {
+    //                 continue;
+    //             }
 
-                let base_addr = ph.p_vaddr.into();
-                if entry_addr >= base_addr && entry_addr < base_addr + ph.p_memsz {
-                    return Some((&buffer[start..end], base_addr));
-                }
-            }
-        }
+    //             let base_addr = ph.p_vaddr.into();
+    //             if entry_addr >= base_addr && entry_addr < base_addr + ph.p_memsz {
+    //                 return Some((&buffer[start..end], base_addr));
+    //             }
+    //         }
+    //     }
 
-        None
-    }
+    //     None
+    // }
 
     /// Cut Point (Block Boundary) Logic Invariants:
     ///
@@ -178,47 +178,46 @@ impl Lifter {
     /// This ensures the control-flow graph cannot escape valid code, nor misalign on block boundaries. Fixes issues with phantom blocks, obsolete cut points, and decoder panics due to invalid offsets.
     pub fn lift(elf: &Elf, buffer: &[u8]) -> ControlFlowGraph {
         let entry_addr: Addr = elf.entry.into();
-        let (code, base_addr) = Self::get_slice_and_base_addr(elf, buffer).expect(
-            "Failed to find executable code section or segment in ELF. Ensure the binary is valid and contains executable sections.",
-        );
 
         let memory_region = MemoryRegion::new(elf, buffer);
 
         // 初期関数境界を用意する
         let mut func_addr = FnvHashSet::<Addr>::default();
 
-        let executable_ranges: HashSet<(Addr, Addr), std::hash::BuildHasherDefault<fnv::FnvHasher>> = elf
+        let executable_ranges = elf
             .section_headers
             .iter()
             .filter(|sh| sh.is_executable())
             .map(|sh| {
                 let start = sh.sh_addr.into();
                 let end = start + sh.sh_size;
-                (start, end)
+                let offset = sh.sh_offset as usize;
+                (start, end, offset)
             })
-            .chain(
-                elf.program_headers
-                    .iter()
-                    .filter(|ph| ph.is_executable())
-                    .map(|ph| {
-                        let start = ph.p_vaddr.into();
-                        let end = start + ph.p_memsz;
-                        (start, end)
-                    }),
-            )
-            .collect::<FnvHashSet<(Addr, Addr)>>();
+            .collect::<FnvHashSet<(Addr, Addr, usize)>>();
 
-        for &(start, end) in &executable_ranges {
-            println!("Executable range: 0x{:x} - 0x{:x}", start, end);
+        for &(addr, _, _) in &executable_ranges {
+            func_addr.insert(addr);
+        }
+        func_addr.insert(entry_addr);
+
+        for &(start, end, offset) in &executable_ranges {
+            println!("Executable range: 0x{:x} - 0x{:x}, offset: 0x{:x}", start, end, offset);
+
+            let code = &buffer[offset..(offset + (end - start) as usize)];
 
             let mut curr_addr = start;
             let mut history: Vec<(Addr, Instruction)> = Vec::new();
 
-            let mut reader = yaxpeax_arch::U8Reader::new(&code[(start - base_addr) as usize..(end - base_addr) as usize]);
+            let mut reader = yaxpeax_arch::U8Reader::new(&code);
             let decoder = <ARMv8 as Arch>::Decoder::default();
             while curr_addr < end {
                 match decoder.decode(&mut reader) {
                     Ok(inst) => {
+                        if func_addr.contains(&curr_addr) {
+                            history.clear();
+                        }
+
                         const LEN: u64 = 4;
                         let next_addr = curr_addr + LEN;
 
@@ -231,8 +230,6 @@ impl Lifter {
 
                                 let target = curr_addr + pc_offset;
                                 func_addr.insert(target);
-
-                                history.clear();
                             }
                             Opcode::BLR => {
                                 // BLR is an indirect call, so we can't determine the target here. But we can check if it's a common pattern for jump tables.
@@ -243,13 +240,15 @@ impl Lifter {
 
                                 if let Some(target) = Self::analyze_computed_constant_jump(br_reg, &history) {
                                     func_addr.insert(target);
-                                } else if let Some(targets) = Self::analyze_jump_table_adr_ldrsw_and(br_reg, &history, code, base_addr) {
+                                    println!("Identified computed constant jump target 0x{:x} from BLR at 0x{:x}", target, curr_addr);
+                                } else if let Some(targets) = Self::analyze_jump_table_adr_ldrsw_and(br_reg, &history, code, 0u64.into()) {
                                     for t in targets {
                                         func_addr.insert(t);
+                                        println!("Identified jump table target 0x{:x} from BLR at 0x{:x} using ADR+LDRSW pattern analysis", t, curr_addr);
                                     }
                                 } else {
                                     let next_instr = if next_addr != end {
-                                        let mut reader = yaxpeax_arch::U8Reader::new(&code[(next_addr - base_addr) as usize..(end - base_addr) as usize]);
+                                        let mut reader = yaxpeax_arch::U8Reader::new(&code[(next_addr - start) as usize..(end - start) as usize]);
                                         let decoder = <ARMv8 as Arch>::Decoder::default();
                                         let instr = decoder.decode(&mut reader).ok();
                                         let analyzed = instr.and_then(|i| Self::analyze_loop_call_table_pattern(br_reg, &history, &(next_addr, i), &memory_region));
@@ -261,8 +260,11 @@ impl Lifter {
                                         for t in targets {
                                             func_addr.insert(t);
                                         }
-                                    } else if Self::analyze_load_indirect_branch(br_reg, &history) {
-                                        panic!("Found BLR at 0x{:x} that looks like an indirect jump, but failed to analyze it for potential jump table targets\ninstrs: {:?}", curr_addr, history);
+                                        println!("Identified loop call table targets from BLR at 0x{:x} using pattern analysis of next instruction", curr_addr);
+                                    } else if Self::analyze_use_args(br_reg, &history) {
+                                        // 既存の関数のどれかにのみ分岐できるようにする。
+                                        // 他のアドレスは失敗する
+                                        println!("BLR at 0x{:x} seems to be an indirect call with register 0x{:x} that is only used in a way consistent with calling known functions. Treating as call to known functions.", curr_addr, br_reg);
                                     } else {
                                         panic!(
                                             "Failed to analyze BLR at 0x{:x} for potential jump table targets\ninstrs: {:?}",
@@ -270,7 +272,8 @@ impl Lifter {
                                         );
                                     }
                                 }
-
+                            }
+                            Opcode::B => {
                                 history.clear();
                             }
                             _ => {
@@ -290,7 +293,19 @@ impl Lifter {
             }
         }
 
-        // let mut cfg = ControlFlowGraph::new(entry_addr);
+        let func_with_names = func_addr
+            .into_iter()
+            .map(|addr| {
+                let name = elf
+                    .syms
+                    .iter()
+                    .find(|sym| Addr::from(sym.st_value) == addr && sym.is_function())
+                    .and_then(|sym| elf.strtab.get_at(sym.st_name));
+                (addr, name)
+            })
+            .collect::<Vec<_>>();
+
+        let mut cfg = ControlFlowGraph::new(entry_addr);
 
         // // --- Pass 1: Identify Cut Points ---
         // let mut cut_points = HashMap::new();
@@ -714,6 +729,30 @@ impl Lifter {
         }
     }
 
+    // 引数として渡されたものにblrするかどうか
+    fn analyze_use_args(blr_reg: u16, history: &[(Addr, Instruction)]) -> bool {
+        println!("Analyzing use of register 0x{:x} for BLR arguments, history length: {}", blr_reg, history.len());
+        if blr_reg < 8 {
+            // x0-x7は引数レジスタなので、これを使っているなら引数を使うパターンの可能性が高い
+            return true;
+        }
+
+        // 直前の方から見ていって、blr_regを変更している命令があるかを探す
+        for (i, (_, inst)) in history.iter().enumerate().rev() {
+            if let Some((dest_reg, src_reg)) = inst.as_mov() {
+                if dest_reg == blr_reg {
+                    // movで値を移しているなら、そっちを追いかける
+                    return Self::analyze_use_args(src_reg, &history[..i]);
+                }
+            }
+            if inst.as_write(blr_reg) {
+                return false;
+            }
+        }
+
+        false
+    }
+
     fn analyze_loop_call_table_pattern(
         blr_reg: u16,
         history: &[(Addr, Instruction)],
@@ -841,8 +880,6 @@ impl Lifter {
                 peeked
             })
             .collect::<Vec<_>>();
-
-        println!("Found loop call table pattern with targets: {:?}", targets);
 
         Some(targets)
     }
