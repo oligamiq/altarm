@@ -66,117 +66,71 @@ fn main() -> Result<()> {
     // 5. Lift Instructions
     let entry_addr: Addr = elf.entry.into();
 
-    // Find the code to lift
-    // First try sections (if present), then fallback to program headers
-    let mut code_slice: Option<(&[u8], Addr)> = None;
+    // let func_addrs: FnvHashMap<Addr, _> = elf
+    //     .syms
+    //     .iter()
+    //     .filter(|sym| sym.is_function())
+    //     .map(|sym| (sym.st_value.into(), elf.strtab.get_at(sym.st_name).unwrap()))
+    //     .collect();
 
-    if !elf.section_headers.is_empty() {
-        for section in &elf.section_headers {
-            if section.is_executable() {
-                let start = section.sh_offset as usize;
-                let end = start + section.sh_size as usize;
+    // 1. Build CFG
+    let cfg = Lifter::lift(&elf, &buffer);
+    println!("CFG built with {} blocks", cfg.blocks.len());
 
-                if start >= buffer.len() || end > buffer.len() {
-                    continue;
-                }
-
-                let base_addr = section.sh_addr.into();
-                if entry_addr >= base_addr && entry_addr < base_addr + section.sh_size {
-                    code_slice = Some((&buffer[start..end], base_addr));
-                    break;
-                }
+    if debug {
+        // println!("Control Flow Graph: {cfg:?}");
+        for (address, block) in &cfg.blocks {
+            println!("Block 0x{:x}:", address);
+            for instr in &block.instructions {
+                print!("{:?} ", instr);
             }
+            println!();
         }
     }
 
-    if code_slice.is_none() {
-        // Fallback to Program Headers for stripped binaries or simple loaders
-        for ph in &elf.program_headers {
-            if ph.p_type == goblin::elf::program_header::PT_LOAD
-                && (ph.p_flags & goblin::elf::program_header::PF_X) != 0
-            {
-                let start = ph.p_offset as usize;
-                let end = start + ph.p_filesz as usize;
+    // 2. Reloop
+    let shape = relooper_adapter::run_relooper(&cfg);
+    println!("Relooper finished");
 
-                if start >= buffer.len() || end > buffer.len() {
-                    continue;
-                }
+    // LoopContinue: すでに loop 内にいるので br でループ
+    // LoopBreak | MergedBranch: 抜けるためのbrの対象となる blockが外側に必要
+    // MergedBranchIntoMulti | LoopContinueIntoMulti | LoopBreakIntoMulti: 対象の multiple block のすべてに飛ぶことが可能でなければならない。
 
-                let base_addr = ph.p_vaddr.into();
-                if entry_addr >= base_addr && entry_addr < base_addr + ph.p_memsz {
-                    code_slice = Some((&buffer[start..end], base_addr));
-                    break;
-                }
-            }
-        }
+    if debug {
+        println!("Relooper Shape:{}", shape.display_tree(1));
     }
 
-    if let Some((code, base_addr)) = code_slice {
-        println!(
-            "Lifting code at 0x{:x} (size: {} bytes)",
-            base_addr,
-            code.len()
-        );
+    let mut builder = FunctionBuilder::new(&mut module.types, &[], &[]);
 
-        // 1. Build CFG
-        let cfg = Lifter::lift(code, base_addr, entry_addr);
-        println!("CFG built with {} blocks", cfg.blocks.len());
-
-        if debug {
-            // println!("Control Flow Graph: {cfg:?}");
-            for (address, block) in &cfg.blocks {
-                println!("Block 0x{:x}:", address);
-                for instr in &block.instructions {
-                    print!("{:?} ", instr);
-                }
-                println!();
-            }
-        }
-
-        // 2. Reloop
-        let shape = relooper_adapter::run_relooper(&cfg);
-        println!("Relooper finished");
-
-        // LoopContinue: すでに loop 内にいるので br でループ
-        // LoopBreak | MergedBranch: 抜けるためのbrの対象となる blockが外側に必要
-        // MergedBranchIntoMulti | LoopContinueIntoMulti | LoopBreakIntoMulti: 対象の multiple block のすべてに飛ぶことが可能でなければならない。
-
-        if debug {
-            println!("Relooper Shape:{}", shape.display_tree(1));
-        }
-
-        let mut builder = FunctionBuilder::new(&mut module.types, &[], &[]);
-
-        let sim_around = SimulationAround::new(
-            &mut module,
-            &mut builder,
-            &buffer,
-            &elf,
-            args.heap_size,
-            debug,
-            block_debug,
-        )?;
-        let mut seq = builder.func_body();
-        GhostToken::new(|mut root_token| {
-            let root = NormalRoot::new(&mut module).wrap_ghost();
-            GhostToken::new(|mut token| {
-                let ctx = SimulationCtx::new(&mut seq, &root, &sim_around);
-                let emitter = WasmEmitter::new(&cfg, &ctx);
-                emitter.emit(&mut token, &mut root_token, &shape);
-            });
+    let sim_around = SimulationAround::new(
+        &mut module,
+        &mut builder,
+        &buffer,
+        &elf,
+        args.heap_size,
+        debug,
+        block_debug,
+    )?;
+    let mut seq = builder.func_body();
+    GhostToken::new(|mut root_token| {
+        let root = NormalRoot::new(&mut module).wrap_ghost();
+        GhostToken::new(|mut token| {
+            let ctx = SimulationCtx::new(&mut seq, &root, &sim_around);
+            let emitter = WasmEmitter::new(&cfg, &ctx);
+            emitter.emit(&mut token, &mut root_token, &shape);
         });
+    });
 
-        // Finish function...
-        builder.func_body().unreachable();
-        let func_id = builder.finish(vec![], &mut module.funcs);
+    // Finish function...
+    builder.func_body().unreachable();
+    let func_id = builder.finish(vec![], &mut module.funcs);
 
-        let args_vec = vec!["altarm".to_string()];
-        let envs_vec = vec![("LANG".to_string(), "C".to_string())];
-        let start_id =
-            loader::add_start_function(&mut module, &sim_around, func_id, &args_vec, &envs_vec)?;
+    let args_vec = vec!["altarm".to_string()];
+    let envs_vec = vec![("LANG".to_string(), "C".to_string())];
+    let start_id =
+        loader::add_start_function(&mut module, &sim_around, func_id, &args_vec, &envs_vec)?;
 
-        module.exports.add("_start", start_id);
-    }
+    module.exports.add("_start", start_id);
 
     // 6. Emit Wasm File
     module.emit_wasm_file(&output_path)?;

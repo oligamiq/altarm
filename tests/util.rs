@@ -174,7 +174,10 @@ pub struct NativeCacheEntry {
     success: bool,
 }
 
-fn get_zig_exit_code_with_cache_via_wsl(zig_file_path: &str, compiler: &str) -> Result<String, String> {
+fn get_zig_exit_code_with_cache_via_wsl(
+    zig_file_path: &str,
+    compiler: &str,
+) -> Result<String, String> {
     // キャッシュディレクトリ
     let base = std::env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "target".to_string());
     let cache_dir = PathBuf::from(base).join("native_zig_cache");
@@ -267,8 +270,7 @@ fn get_zig_exit_code_with_cache_via_wsl(zig_file_path: &str, compiler: &str) -> 
                 .output();
 
             #[cfg(not(windows))]
-            let run_cmd = Command::new("./run_binary.sh").arg(&binary_path)
-                .output();
+            let run_cmd = Command::new("./run_binary.sh").arg(&binary_path).output();
 
             // rm
             let _ = fs::remove_file(&binary_path);
@@ -349,14 +351,18 @@ pub fn gcc_compile(zig_file_path: &str) -> Result<String, String> {
         .file_name()
         .and_then(|n| n.to_str())
         .ok_or_else(|| "Invalid file name in path".to_string())?;
-    let out_name = format!("__gen_{}", path.file_stem().and_then(|n| n.to_str()).ok_or_else(|| "Invalid file name in path".to_string())?);
+    let out_name = format!(
+        "__gen_{}",
+        path.file_stem()
+            .and_then(|n| n.to_str())
+            .ok_or_else(|| "Invalid file name in path".to_string())?
+    );
 
     #[cfg(windows)]
     let mut gcc_cmd = Command::new("wsl");
 
     #[cfg(windows)]
-    gcc_cmd
-        .arg("/usr/local/aarch64-linux-musl/bin/aarch64-linux-musl-gcc");
+    gcc_cmd.arg("/usr/local/aarch64-linux-musl/bin/aarch64-linux-musl-gcc");
 
     #[cfg(not(windows))]
     let mut gcc_cmd = Command::new("/usr/local/aarch64-linux-musl/bin/aarch64-linux-musl-gcc");
@@ -464,7 +470,8 @@ impl TestConfig {
             match compiler {
                 "zig" => {
                     let file_name_with_zig = path.file_name().unwrap().to_str().unwrap();
-                    let file_name = format!("__gen_{}", path.file_stem().unwrap().to_str().unwrap());
+                    let file_name =
+                        format!("__gen_{}", path.file_stem().unwrap().to_str().unwrap());
                     let release = format!("-O{}", self.zig_optimization_level.to_str());
                     let mut args = vec![
                         "build-exe",
@@ -484,7 +491,9 @@ impl TestConfig {
                         .current_dir(current_dir)
                         .args(&args)
                         .output()
-                        .expect(&format!("Failed to compile {file_name_with_zig} with compiler {compiler}"));
+                        .expect(&format!(
+                            "Failed to compile {file_name_with_zig} with compiler {compiler}"
+                        ));
 
                     if !output.status.success() {
                         panic!(
@@ -495,12 +504,10 @@ impl TestConfig {
 
                     file_name
                 }
-                "gcc" => {
-                    match gcc_compile(&self.input_file) {
-                        Ok(out_path) => out_path,
-                        Err(e) => panic!("{e}"),
-                    }
-                }
+                "gcc" => match gcc_compile(&self.input_file) {
+                    Ok(out_path) => out_path,
+                    Err(e) => panic!("{e}"),
+                },
                 _ => {
                     panic!("Unsupported compiler specified: {compiler}");
                 }

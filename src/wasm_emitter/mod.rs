@@ -86,11 +86,23 @@ impl<T: AsPrimitive<i64>> std::ops::Add<T> for Addr {
     }
 }
 
+impl<T: AsPrimitive<i64>> std::ops::AddAssign<T> for Addr {
+    fn add_assign(&mut self, rhs: T) {
+        *self = *self + rhs.as_();
+    }
+}
+
 impl<T: AsPrimitive<i64>> std::ops::Add<T> for &Addr {
     type Output = Addr;
 
     fn add(self, rhs: T) -> Self::Output {
         Addr((self.0 as i64 + rhs.as_()) as u64)
+    }
+}
+
+impl<T: AsPrimitive<i64>> std::ops::AddAssign<T> for &mut Addr {
+    fn add_assign(&mut self, rhs: T) {
+        **self = **self + rhs.as_();
     }
 }
 

@@ -2,66 +2,158 @@ use clap::Parser;
 use std::process::Command;
 
 #[derive(Parser, Debug)]
-#[command(author, version, about = "Verification tool: compare native AArch64 vs WASM output", long_about = None)]
+#[command(author, version, about = "Verification tool: compare native/gcc AArch64 vs WASM output", long_about = None)]
 struct Args {
-    /// Zig file (or glob pattern)
-    zig: String,
+    /// Source file (or glob pattern; .zig or .c)
+    src: String,
     /// Enable debug with block-level details
     #[arg(short, long)]
     block_debug: bool,
+    /// Compiler: zig (default) or gcc
+    #[arg(short, long, default_value = "zig")]
+    compiler: String,
 }
 
 fn windows_path_to_wsl(win_path: &str) -> String {
     win_path.replace('\\', "/")
 }
 
-fn get_zig_exit_code_via_wsl(zig_file_path: &str) -> Result<String, String> {
-    let wsl_cmd = if cfg!(windows) { "wsl" } else { "/bin/bash" };
-    let linux_path = windows_path_to_wsl(zig_file_path);
-    let script_cmd = Command::new(wsl_cmd)
-        .arg("./run_zig.sh")
-        .arg(linux_path)
-        .output();
-
-    let output = match script_cmd {
-        Ok(o) => o,
-        Err(e) => {
-            return Err(format!("[WARN] Could not invoke WSL or run_zig.sh: {e}"));
+/// Run reference (native) binary, via zig or gcc, returning stdout/exit as string
+fn get_native_exit_code_via_wsl(
+    src_file_path: &str,
+    compiler: &str,
+    out_name: &str,
+) -> Result<String, String> {
+    match compiler {
+        "zig" => {
+            let wsl_cmd = if cfg!(windows) { "wsl" } else { "/bin/bash" };
+            let linux_path = windows_path_to_wsl(src_file_path);
+            let script_cmd = Command::new(wsl_cmd)
+                .arg("./run_zig.sh")
+                .arg(linux_path)
+                .output();
+            let output = match script_cmd {
+                Ok(o) => o,
+                Err(e) => {
+                    return Err(format!("[WARN] Could not invoke WSL or run_zig.sh: {e}"));
+                }
+            };
+            if !output.status.success() {
+                return Err(format!(
+                    "[WARN] run_zig.sh failed. stderr: {}",
+                    String::from_utf8_lossy(&output.stderr)
+                ));
+            }
+            Ok(String::from_utf8_lossy(&output.stdout).to_string())
         }
-    };
-    if !output.status.success() {
-        return Err(format!(
-            "[WARN] run_zig.sh failed. stderr: {}",
-            String::from_utf8_lossy(&output.stderr)
-        ));
+        "gcc" => {
+            let wsl_cmd = if cfg!(windows) { "wsl" } else { "/bin/bash" };
+            let linux_path = windows_path_to_wsl(out_name); // use just the binary name
+            // run_binary.shはバイナリを直接WSL内で実行する
+            let script_cmd = Command::new(wsl_cmd)
+                .arg("./run_binary.sh")
+                .arg(linux_path)
+                .output();
+            let output = match script_cmd {
+                Ok(o) => o,
+                Err(e) => {
+                    return Err(format!("[WARN] Could not invoke WSL or run_binary.sh: {e}"));
+                }
+            };
+            if !output.status.success() {
+                return Err(format!(
+                    "[WARN] run_binary.sh failed. stderr: {}",
+                    String::from_utf8_lossy(&output.stderr)
+                ));
+            }
+            Ok(String::from_utf8_lossy(&output.stdout).to_string())
+        }
+        _ => Err(format!("Unknown compiler: {}", compiler)),
     }
-    Ok(String::from_utf8_lossy(&output.stdout).to_string())
 }
 
 fn main() -> anyhow::Result<()> {
     let args = Args::parse();
-    let zig = &args.zig;
+    let src = &args.src;
+    let compiler = args.compiler.as_str();
 
     // search for file with glob
-    let files: Vec<_> = glob::glob(zig)?.collect();
+    let files: Vec<_> = glob::glob(src)?.collect();
     if files.is_empty() {
-        anyhow::bail!("No files found for pattern: {}", zig);
+        anyhow::bail!("No files found for pattern: {}", src);
     }
-    let zig = files[0]
+    let src = files[0]
         .as_ref()
         .map_err(|e| anyhow::anyhow!("Glob error: {}", e))?
         .to_str()
         .ok_or_else(|| anyhow::anyhow!("Invalid file path"))?;
 
-    let file_name = std::path::Path::new(zig)
+    let file_stem = std::path::Path::new(src)
         .file_stem()
         .and_then(|s| s.to_str())
         .ok_or_else(|| anyhow::anyhow!("Invalid file name"))?;
+    let out_bin_name = format!("__gen_{}", file_stem);
 
-    // ←ここでexit code参照
-    let expected_output = match get_zig_exit_code_via_wsl(zig) {
+    // コンパイル
+    let build_status = match compiler {
+        "zig" => {
+            let output = Command::new("zig")
+                .arg("build-exe")
+                .arg(src)
+                .arg("-target")
+                .arg("aarch64-linux-musl")
+                .arg("-OReleaseSmall")
+                .arg("--name")
+                .arg(&out_bin_name)
+                .output()?;
+            println!("Zig Output:\n{}", String::from_utf8_lossy(&output.stdout));
+            if !output.status.success() {
+                anyhow::bail!(
+                    "Zig compilation failed: {}",
+                    String::from_utf8_lossy(&output.stderr)
+                );
+            }
+            true
+        }
+        "gcc" => {
+            // GCCクロスビルド
+            let src_path = std::path::Path::new(src);
+            let current_dir = src_path.parent().unwrap();
+            let file_name = src_path.file_name().unwrap().to_str().unwrap();
+
+            #[cfg(windows)]
+            let mut gcc_cmd = Command::new("wsl");
+            #[cfg(windows)]
+            gcc_cmd.arg("/usr/local/aarch64-linux-musl/bin/aarch64-linux-musl-gcc");
+            #[cfg(not(windows))]
+            let mut gcc_cmd =
+                Command::new("/usr/local/aarch64-linux-musl/bin/aarch64-linux-musl-gcc");
+            gcc_cmd
+                .arg(file_name)
+                .arg("-o")
+                .arg(&out_bin_name)
+                .arg("-O3")
+                .arg("-static")
+                .current_dir(current_dir);
+            let output = gcc_cmd.output()?;
+            println!("GCC Output:\n{}", String::from_utf8_lossy(&output.stdout));
+            if !output.status.success() {
+                anyhow::bail!(
+                    "GCC compilation failed: {}",
+                    String::from_utf8_lossy(&output.stderr)
+                );
+            }
+            true
+        }
+        _ => {
+            anyhow::bail!("Unknown compiler specified: {compiler}");
+        }
+    };
+
+    // 参照値（native実行結果取得; GCCならrun_binary.sh, Zigならrun_zig.sh）
+    let expected_output = match get_native_exit_code_via_wsl(src, compiler, &out_bin_name) {
         Ok(exit_code) => {
-            println!("[INFO] reference zig exit code (run_zig.sh+WSL): {exit_code}");
+            println!("[INFO] reference native exit code: {exit_code}");
             Some(exit_code)
         }
         Err(warn) => {
@@ -70,31 +162,10 @@ fn main() -> anyhow::Result<()> {
         }
     };
 
-    let output = Command::new("zig")
-        .arg("build-exe")
-        .arg(zig)
-        .arg("-target")
-        .arg("aarch64-linux-musl")
-        .arg("-OReleaseSmall")
-        .output()?;
-
-    println!("Zig Output:\n{}", String::from_utf8_lossy(&output.stdout));
-
-    if !output.status.success() {
-        anyhow::bail!(
-            "Zig compilation failed: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-    }
-
+    // objdump
     let objdump_output = Command::new("llvm-objdump")
-        .args(["-d", file_name])
+        .args(["-d", &out_bin_name])
         .output()?;
-
-    // println!(
-    //     "Objdump Output:\n{}",
-    //     String::from_utf8_lossy(&objdump_output.stdout)
-    // );
 
     if !objdump_output.status.success() {
         anyhow::bail!(
@@ -103,20 +174,19 @@ fn main() -> anyhow::Result<()> {
         );
     } else {
         std::fs::write(
-            format!("{file_name}.dump"),
+            format!("{out_bin_name}.dump"),
             String::from_utf8_lossy(&objdump_output.stdout).as_bytes(),
         )?;
     }
 
     // to wasm
     let mut cmd = Command::new("cargo");
-    cmd.arg("run").arg("--").arg(file_name);
+    cmd.arg("run").arg("--").arg(&out_bin_name);
     if args.block_debug {
         cmd.arg("--block-debug");
     }
     cmd.arg("-d");
     let output = cmd.output()?;
-
     println!("Wasm Output:\n{}", String::from_utf8_lossy(&output.stdout));
     if !output.status.success() {
         anyhow::bail!(
@@ -126,12 +196,11 @@ fn main() -> anyhow::Result<()> {
     }
 
     // to wat
+    let wasm_file = format!("{out_bin_name}.wasm");
     let output = Command::new("wasm-tools")
         .arg("print")
-        .arg(format!("{file_name}.wasm"))
+        .arg(&wasm_file)
         .output()?;
-
-    // println!("Wat Output:\n{}", String::from_utf8_lossy(&output.stdout));
     if !output.status.success() {
         anyhow::bail!(
             "Wat generation failed: {}",
@@ -139,7 +208,7 @@ fn main() -> anyhow::Result<()> {
         );
     } else {
         std::fs::write(
-            format!("{file_name}.wat"),
+            format!("{out_bin_name}.wat"),
             String::from_utf8_lossy(&output.stdout).as_bytes(),
         )?;
     }
@@ -149,7 +218,7 @@ fn main() -> anyhow::Result<()> {
         .arg("run")
         .arg("--bin")
         .arg("run_wasmi")
-        .arg(format!("{file_name}.wasm"))
+        .arg(&wasm_file)
         .output()?;
 
     println!("Wasmi Output:\n{}", String::from_utf8_lossy(&output.stdout));
@@ -163,7 +232,7 @@ fn main() -> anyhow::Result<()> {
     if let Some(ref expected_output) = expected_output {
         if !expected_outputs.iter().all(|e| wasmi_outputs.contains(e)) {
             anyhow::bail!(
-                "Mismatch: WASM output({}) != native zig output({})\nstdout:{}\nstderr:{}",
+                "Mismatch: WASM output({}) != native output({})\nstdout:{}\nstderr:{}",
                 wasmi_output,
                 expected_output.trim(),
                 String::from_utf8_lossy(&output.stdout),
