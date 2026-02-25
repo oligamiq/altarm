@@ -1,13 +1,18 @@
 use crate::{
-    cfg::{BasicBlockBuilder, ControlFlowGraph}, relooper_adapter::ReloopedFunction, wasm_emitter::{
+    cfg::{BasicBlockBuilder, ControlFlowGraph},
+    relooper_adapter::ReloopedFunction,
+    wasm_emitter::{
         Addr, Addrs,
         opcode_utils::{AsOpcode, Calculator as _, ImmOperand, RegOperand},
-    }
+    },
 };
 use core::panic;
-use std::{borrow::Borrow as _, collections::{HashMap, HashSet, VecDeque}};
 use fnv::{FnvHashMap, FnvHashSet};
 use goblin::elf::Elf;
+use std::{
+    borrow::Borrow as _,
+    collections::{HashMap, HashSet, VecDeque},
+};
 use wasmi_wasi::wasi_common::table;
 use yaxpeax_arch::{Arch, Decoder};
 use yaxpeax_arm::armv8::a64::{ARMv8, Instruction, Opcode, Operand, SizeCode};
@@ -107,9 +112,13 @@ impl<'a, 'b> MemoryRegion<'a, 'b> {
     pub fn peek_addr(&self, addr: Addr) -> Option<Addr> {
         self.peek(addr).and_then(|bytes| {
             if bytes.len() >= 8 {
-                Some(u64::from_le_bytes([
-                    bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
-                ]).into())
+                Some(
+                    u64::from_le_bytes([
+                        bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6],
+                        bytes[7],
+                    ])
+                    .into(),
+                )
             } else {
                 None
             }
@@ -174,7 +183,9 @@ impl ExecutableRanges {
     }
 
     pub fn is_valid_address(&self, addr: Addr) -> bool {
-        self.0.iter().any(|&(start, end, _)| addr >= start && addr < end)
+        self.0
+            .iter()
+            .any(|&(start, end, _)| addr >= start && addr < end)
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &(Addr, Addr, usize)> {
@@ -264,7 +275,10 @@ impl Lifter {
         let mut b_target_exist = FnvHashMap::<Addr, Addr>::default();
 
         for &(start, end, offset) in executable_ranges.iter() {
-            println!("Executable range: 0x{:x} - 0x{:x}, offset: 0x{:x}", start, end, offset);
+            println!(
+                "Executable range: 0x{:x} - 0x{:x}, offset: 0x{:x}",
+                start, end, offset
+            );
 
             let code = &buffer[offset..(offset + (end - start) as usize)];
 
@@ -287,7 +301,10 @@ impl Lifter {
                             Opcode::BL => {
                                 let pc_offset = match inst.operands[0] {
                                     Operand::PCOffset(off) => off as i64,
-                                    _ => panic!("Unexpected operand for BL instruction at 0x{:x}", curr_addr),
+                                    _ => panic!(
+                                        "Unexpected operand for BL instruction at 0x{:x}",
+                                        curr_addr
+                                    ),
                                 };
 
                                 let target = curr_addr + pc_offset;
@@ -295,7 +312,14 @@ impl Lifter {
                                 history.push((curr_addr, inst));
                             }
                             Opcode::BLR => {
-                                if let Some(targets) = Self::analyze_all(&inst, &history, buffer, next_addr, &executable_ranges, &memory_region) {
+                                if let Some(targets) = Self::analyze_all(
+                                    &inst,
+                                    &history,
+                                    buffer,
+                                    next_addr,
+                                    &executable_ranges,
+                                    &memory_region,
+                                ) {
                                     for t in targets {
                                         func_addr.insert(t);
                                     }
@@ -310,17 +334,31 @@ impl Lifter {
                             Opcode::B => {
                                 let pc_offset = match inst.operands[0] {
                                     Operand::PCOffset(off) => off as i64,
-                                    _ => panic!("Unexpected operand for B instruction at 0x{:x}", curr_addr),
+                                    _ => panic!(
+                                        "Unexpected operand for B instruction at 0x{:x}",
+                                        curr_addr
+                                    ),
                                 };
                                 let target = curr_addr + pc_offset;
-                                if let Some(prev_start) = b_target_exist.insert(target, start) && prev_start != start {
+                                if let Some(prev_start) = b_target_exist.insert(target, start)
+                                    && prev_start != start
+                                {
                                     func_addr.insert(target);
                                 }
                             }
                             Opcode::BR => {
-                                if let Some(targets) = Self::analyze_all(&inst, &history, buffer, next_addr, &executable_ranges, &memory_region) {
+                                if let Some(targets) = Self::analyze_all(
+                                    &inst,
+                                    &history,
+                                    buffer,
+                                    next_addr,
+                                    &executable_ranges,
+                                    &memory_region,
+                                ) {
                                     for t in targets {
-                                        if let Some(prev_start) = b_target_exist.insert(t, start) && prev_start != start {
+                                        if let Some(prev_start) = b_target_exist.insert(t, start)
+                                            && prev_start != start
+                                        {
                                             func_addr.insert(t);
                                         }
                                     }
@@ -421,7 +459,10 @@ impl Lifter {
                             Opcode::BL => {
                                 let pc_offset = match inst.operands[0] {
                                     Operand::PCOffset(off) => off as i64,
-                                    _ => panic!("Unexpected operand for BL instruction at 0x{:x}", curr_addr),
+                                    _ => panic!(
+                                        "Unexpected operand for BL instruction at 0x{:x}",
+                                        curr_addr
+                                    ),
                                 };
                                 let target = curr_addr + pc_offset;
 
@@ -442,28 +483,35 @@ impl Lifter {
                                 let place = curr_addr + (-8);
                                 let true_place = executable_ranges.get_true_address(place);
                                 if let Some(true_place) = true_place {
-                                    let mut reader = yaxpeax_arch::U8Reader::new(&buffer[true_place..]);
+                                    let mut reader =
+                                        yaxpeax_arch::U8Reader::new(&buffer[true_place..]);
                                     let decoder = <ARMv8 as Arch>::Decoder::default();
-                                    let history = (0..16).step_by(len)
+                                    let history = (0..16)
+                                        .step_by(len)
                                         .map(|addr| {
                                             let inst = decoder.decode(&mut reader).unwrap();
                                             (place + addr, inst)
                                         })
                                         .collect::<Vec<_>>();
-                                    if let Some(true) = history.iter().rev().find_map(|(_, inst)| {
-                                        if matches!(
-                                            inst.opcode,
-                                            Opcode::MOVZ
-                                                | Opcode::MOVK
-                                        ) && matches!(inst.operands[0], Operand::Register(SizeCode::X, 8)) {
-                                            Some(
-                                                ImmOperand::is(&inst.operands[1])
-                                                && ImmOperand::from(&inst.operands[1]).calc() == 93 // exit syscall number
-                                            )
-                                        } else {
-                                            None
-                                        }
-                                    }) {
+                                    if let Some(true) =
+                                        history.iter().rev().find_map(|(_, inst)| {
+                                            if matches!(inst.opcode, Opcode::MOVZ | Opcode::MOVK)
+                                                && matches!(
+                                                    inst.operands[0],
+                                                    Operand::Register(SizeCode::X, 8)
+                                                )
+                                            {
+                                                Some(
+                                                    ImmOperand::is(&inst.operands[1])
+                                                        && ImmOperand::from(&inst.operands[1])
+                                                            .calc()
+                                                            == 93, // exit syscall number
+                                                )
+                                            } else {
+                                                None
+                                            }
+                                        })
+                                    {
                                         svc_exit_funcs.insert(entry_addr);
                                         for checked in &checked {
                                             if !queue.contains(checked) {
@@ -535,12 +583,8 @@ impl Lifter {
                             let len = 4;
                             let next_addr = curr_addr + len;
 
-                            let is_unconditional_terminator = matches!(
-                                inst.opcode,
-                                Opcode::B
-                                    | Opcode::BR
-                                    | Opcode::RET
-                            );
+                            let is_unconditional_terminator =
+                                matches!(inst.opcode, Opcode::B | Opcode::BR | Opcode::RET);
 
                             let mut add_target = |target: Addr| {
                                 if !func_addr.contains(&target) {
@@ -615,20 +659,30 @@ impl Lifter {
                                     try_insert_cut_point(&mut cut_points, next_addr);
                                 }
                                 Opcode::BR => {
-                                    let (start, _) = executable_ranges.get_range(curr_addr).expect("BR/BLR target out of executable ranges");
-                                    let true_start = executable_ranges.get_true_address(start).unwrap();
-                                    let true_end = executable_ranges.get_true_address(curr_addr).unwrap();
+                                    let (start, _) = executable_ranges
+                                        .get_range(curr_addr)
+                                        .expect("BR/BLR target out of executable ranges");
+                                    let true_start =
+                                        executable_ranges.get_true_address(start).unwrap();
+                                    let true_end =
+                                        executable_ranges.get_true_address(curr_addr).unwrap();
                                     let history_base = &buffer[true_start..true_end];
                                     let mut reader = yaxpeax_arch::U8Reader::new(history_base);
                                     let decoder = <ARMv8 as Arch>::Decoder::default();
-                                    let history = (0..true_end - true_start).step_by(len)
+                                    let history = (0..true_end - true_start)
+                                        .step_by(len)
                                         .map(|addr| {
                                             (start + addr, decoder.decode(&mut reader).unwrap())
                                         })
                                         .collect::<Vec<_>>();
-                                    if let Some(targets) =
-                                        Self::analyze_all(&inst, &history, buffer, next_addr, &executable_ranges, &memory_region)
-                                    {
+                                    if let Some(targets) = Self::analyze_all(
+                                        &inst,
+                                        &history,
+                                        buffer,
+                                        next_addr,
+                                        &executable_ranges,
+                                        &memory_region,
+                                    ) {
                                         for &t in &targets {
                                             add_target(t); // BR does not return
                                         }
@@ -646,7 +700,9 @@ impl Lifter {
                                     if let Some(offset) = Self::get_pc_offset(&inst.operands[1]) {
                                         add_target(curr_addr + offset); // target of conditional branch
                                     } else {
-                                        panic!("CBZ/CBNZ instruction without valid PC offset operand");
+                                        panic!(
+                                            "CBZ/CBNZ instruction without valid PC offset operand"
+                                        );
                                     }
                                     add_target(next_addr); // queue fallthrough
                                 }
@@ -654,7 +710,9 @@ impl Lifter {
                                     if let Some(offset) = Self::get_pc_offset(&inst.operands[2]) {
                                         add_target(curr_addr + offset);
                                     } else {
-                                        panic!("TBZ/TBNZ instruction without valid PC offset operand");
+                                        panic!(
+                                            "TBZ/TBNZ instruction without valid PC offset operand"
+                                        );
                                     }
                                     // only add once for fallthrough
                                     add_target(next_addr);
@@ -674,28 +732,36 @@ impl Lifter {
                                     let place = curr_addr + (-8);
                                     let true_place = executable_ranges.get_true_address(place);
                                     if let Some(true_place) = true_place {
-                                        let mut reader = yaxpeax_arch::U8Reader::new(&buffer[true_place..]);
+                                        let mut reader =
+                                            yaxpeax_arch::U8Reader::new(&buffer[true_place..]);
                                         let decoder = <ARMv8 as Arch>::Decoder::default();
-                                        let history = (0..16).step_by(len)
+                                        let history = (0..16)
+                                            .step_by(len)
                                             .map(|addr| {
                                                 let inst = decoder.decode(&mut reader).unwrap();
                                                 (place + addr, inst)
                                             })
                                             .collect::<Vec<_>>();
-                                        if let Some(true) = history.iter().rev().find_map(|(_, inst)| {
-                                            if matches!(
-                                                inst.opcode,
-                                                Opcode::MOVZ
-                                                    | Opcode::MOVK
-                                            ) && matches!(inst.operands[0], Operand::Register(SizeCode::X, 8)) {
-                                                Some(
-                                                    ImmOperand::is(&inst.operands[1])
-                                                    && ImmOperand::from(&inst.operands[1]).calc() == 93 // exit syscall number
-                                                )
-                                            } else {
-                                                None
-                                            }
-                                        }) {
+                                        if let Some(true) =
+                                            history.iter().rev().find_map(|(_, inst)| {
+                                                if matches!(
+                                                    inst.opcode,
+                                                    Opcode::MOVZ | Opcode::MOVK
+                                                ) && matches!(
+                                                    inst.operands[0],
+                                                    Operand::Register(SizeCode::X, 8)
+                                                ) {
+                                                    Some(
+                                                        ImmOperand::is(&inst.operands[1])
+                                                            && ImmOperand::from(&inst.operands[1])
+                                                                .calc()
+                                                                == 93, // exit syscall number
+                                                    )
+                                                } else {
+                                                    None
+                                                }
+                                            })
+                                        {
                                             svc_exit_addresses.insert(curr_addr);
                                             try_insert_cut_point(&mut cut_points, next_addr); // allow discovery of blocks after SVC, but they won't be targets
                                             break;
@@ -711,7 +777,9 @@ impl Lifter {
 
                             curr_addr = next_addr;
                         }
-                        Err(_) => panic!("Failed to decode instruction at address 0x{:x}", curr_addr),
+                        Err(_) => {
+                            panic!("Failed to decode instruction at address 0x{:x}", curr_addr)
+                        }
                     }
                 }
             }
@@ -747,7 +815,9 @@ impl Lifter {
                         break;
                     }
 
-                    let mut reader = yaxpeax_arch::U8Reader::new(&buffer[executable_ranges.get_true_address(curr_addr).unwrap()..]);
+                    let mut reader = yaxpeax_arch::U8Reader::new(
+                        &buffer[executable_ranges.get_true_address(curr_addr).unwrap()..],
+                    );
 
                     match decoder.decode(&mut reader) {
                         Ok(inst) => {
@@ -773,7 +843,10 @@ impl Lifter {
 
                                 let mut set_target = |target: Addrs| {
                                     assert!(
-                                        target.iter().filter(|t| !func_addr.contains(t)).all(|t| cut_points.contains_key(&t)),
+                                        target
+                                            .iter()
+                                            .filter(|t| !func_addr.contains(t))
+                                            .all(|t| cut_points.contains_key(&t)),
                                         "Target {:?} from instruction at 0x{:x} (opcode: {:?}) is not a valid cut point",
                                         target,
                                         curr_addr,
@@ -784,7 +857,8 @@ impl Lifter {
 
                                 match inst.opcode {
                                     Opcode::B => {
-                                        let offset = Self::get_pc_offset(&inst.operands[0]).unwrap();
+                                        let offset =
+                                            Self::get_pc_offset(&inst.operands[0]).unwrap();
                                         set_target(Addrs::Single(curr_addr + offset));
                                     }
                                     Opcode::BR => {
@@ -796,21 +870,24 @@ impl Lifter {
                                         set_target(Addrs::Table(targets));
                                     }
                                     Opcode::CBZ | Opcode::CBNZ => {
-                                        let offset = Self::get_pc_offset(&inst.operands[1]).unwrap();
+                                        let offset =
+                                            Self::get_pc_offset(&inst.operands[1]).unwrap();
                                         set_target(Addrs::NextAndJump {
                                             next: next_addr,
                                             jump: curr_addr + offset,
                                         });
                                     }
                                     Opcode::TBZ | Opcode::TBNZ => {
-                                        let offset = Self::get_pc_offset(&inst.operands[2]).unwrap();
+                                        let offset =
+                                            Self::get_pc_offset(&inst.operands[2]).unwrap();
                                         set_target(Addrs::NextAndJump {
                                             next: next_addr,
                                             jump: curr_addr + offset,
                                         });
                                     }
                                     Opcode::Bcc(_) => {
-                                        let offset = Self::get_pc_offset(&inst.operands[0]).unwrap();
+                                        let offset =
+                                            Self::get_pc_offset(&inst.operands[0]).unwrap();
                                         set_target(Addrs::NextAndJump {
                                             next: next_addr,
                                             jump: curr_addr + offset,
@@ -827,7 +904,9 @@ impl Lifter {
                             }
                             curr_addr = next_addr;
                         }
-                        Err(_) => panic!("Failed to decode instruction at address 0x{:x}", curr_addr),
+                        Err(_) => {
+                            panic!("Failed to decode instruction at address 0x{:x}", curr_addr)
+                        }
                     }
                 }
                 cfg.blocks.insert(current_block.addr, current_block.build());
@@ -848,8 +927,11 @@ impl Lifter {
             }
 
             loop {
-                let all_targets: HashSet<Addr> =
-                    cfg.blocks.values().flat_map(|b| b.targets.iter().filter(|t| !func_addr.contains(t))).collect();
+                let all_targets: HashSet<Addr> = cfg
+                    .blocks
+                    .values()
+                    .flat_map(|b| b.targets.iter().filter(|t| !func_addr.contains(t)))
+                    .collect();
                 let before_len = cfg.blocks.len();
                 cfg.blocks
                     .retain(|addr, _| *addr == cfg.entry || all_targets.contains(addr));
@@ -898,22 +980,36 @@ impl Lifter {
     ) -> Option<Vec<Addr>> {
         let br_reg = match br_inst.operands[0] {
             Operand::Register(_, r) => r,
-            _ => panic!("Unexpected operand for BR/BLR instruction when analyzing jump table at 0x{:x}", history.last().unwrap().0),
+            _ => panic!(
+                "Unexpected operand for BR/BLR instruction when analyzing jump table at 0x{:x}",
+                history.last().unwrap().0
+            ),
         };
 
         if let Some(target) = Self::analyze_computed_constant_jump(br_reg, history) {
             return Some(vec![target]);
         }
 
-        if let Some(targets) = Self::analyze_jump_table_adr_ldrsw_and(br_reg, history, memory_region) {
+        if let Some(targets) =
+            Self::analyze_jump_table_adr_ldrsw_and(br_reg, history, memory_region)
+        {
             return Some(targets);
         }
 
         let next_instr = if executable_ranges.is_valid_address(next_addr) {
-            let mut reader = yaxpeax_arch::U8Reader::new(&buffer[executable_ranges.get_true_address(next_addr).unwrap()..]);
+            let mut reader = yaxpeax_arch::U8Reader::new(
+                &buffer[executable_ranges.get_true_address(next_addr).unwrap()..],
+            );
             let decoder = <ARMv8 as Arch>::Decoder::default();
             let instr = decoder.decode(&mut reader).ok();
-            let analyzed = instr.and_then(|i| Self::analyze_loop_call_table_pattern(br_reg, &history, &(next_addr, i), &memory_region));
+            let analyzed = instr.and_then(|i| {
+                Self::analyze_loop_call_table_pattern(
+                    br_reg,
+                    &history,
+                    &(next_addr, i),
+                    &memory_region,
+                )
+            });
             analyzed
         } else {
             None
@@ -926,7 +1022,11 @@ impl Lifter {
         if Self::analyze_use_args(br_reg, history) {
             // 既存の関数のどれかにのみ分岐できるようにする。
             // 他のアドレスは失敗する
-            println!("BR/BLR at 0x{:x} seems to be an indirect call with register 0x{:x} that is only used in a way consistent with calling known functions. Treating as call to known functions.", history.last().unwrap().0, br_reg);
+            println!(
+                "BR/BLR at 0x{:x} seems to be an indirect call with register 0x{:x} that is only used in a way consistent with calling known functions. Treating as call to known functions.",
+                history.last().unwrap().0,
+                br_reg
+            );
             return Some(vec![]); // treat as call to known functions, but we won't know which one statically
         }
 
@@ -963,7 +1063,11 @@ impl Lifter {
 
     // 引数として渡されたものにblrするかどうか
     fn analyze_use_args(blr_reg: u16, history: &[(Addr, Instruction)]) -> bool {
-        println!("Analyzing use of register 0x{:x} for BLR arguments, history length: {}", blr_reg, history.len());
+        println!(
+            "Analyzing use of register 0x{:x} for BLR arguments, history length: {}",
+            blr_reg,
+            history.len()
+        );
         if blr_reg < 8 {
             // x0-x7は引数レジスタなので、これを使っているなら引数を使うパターンの可能性が高い
             return true;
@@ -996,7 +1100,6 @@ impl Lifter {
             inst.opcode == Opcode::LDR
                 && matches!(inst.operands[0], Operand::Register(_, r) if r == blr_reg)
         })?;
-
 
         // そのLDRのレジスタと、ステップを確認する
         // このldrが取得とともに更新するループカウンタである
@@ -1043,9 +1146,10 @@ impl Lifter {
 
         // 戻っているところと、ldr1の間に、このループを抜ける条件分岐があるかを確認する
         // 今はb.hsだけ確認する
-        let (branch_id, branch_inst) = Self::find_last(&history[ldr2_idx + 1..ldr_idx], |(_, inst)| {
-            inst.opcode == Opcode::Bcc(0x2) // BHS
-        })?;
+        let (branch_id, branch_inst) =
+            Self::find_last(&history[ldr2_idx + 1..ldr_idx], |(_, inst)| {
+                inst.opcode == Opcode::Bcc(0x2) // BHS
+            })?;
         let branch_id = branch_id + ldr2_idx + 1;
 
         // bhsのジャンプ先が、Bより後ろであることを確認する
@@ -1060,22 +1164,21 @@ impl Lifter {
 
         // 戻っているところと、branchの間に、Subsがあるかを確認する
         let next_target_id = history.iter().position(|(addr, _)| *addr == next_target)?;
-        let (subs_id, subs_inst) = Self::find_last(&history[next_target_id..ldr_idx], |(_, inst)| {
-            inst.opcode == Opcode::SUBS
-                && matches!(inst.operands[0], Operand::Register(_, 31))
-                && matches!(inst.operands[1], Operand::Register(_, r) if r == counter_reg)
-        })?;
+        let (subs_id, subs_inst) =
+            Self::find_last(&history[next_target_id..ldr_idx], |(_, inst)| {
+                inst.opcode == Opcode::SUBS
+                    && matches!(inst.operands[0], Operand::Register(_, 31))
+                    && matches!(inst.operands[1], Operand::Register(_, r) if r == counter_reg)
+            })?;
         let subs_id = subs_id + next_target_id;
 
         // Subsのもうひとつ(ループの終了条件)を確認する
         let (end_reg, subs_offset) = match subs_inst.1.operands[2] {
             Operand::Register(_, r) => (r, 0),
-            Operand::RegShift(style, shift, _, r) => {
-                match style {
-                    yaxpeax_arm::armv8::a64::ShiftStyle::LSL if shift == 0 => (r, 0),
-                    _ => return None,
-                }
-            }
+            Operand::RegShift(style, shift, _, r) => match style {
+                yaxpeax_arm::armv8::a64::ShiftStyle::LSL if shift == 0 => (r, 0),
+                _ => return None,
+            },
             _ => return None,
         };
 
@@ -1096,8 +1199,12 @@ impl Lifter {
         let end_adr = adrp_val + subs_ldr_offset + subs_offset;
 
         // これで、ループカウンタの初期値がadrp_val + offset、ステップが8、終了条件がend_adrであることがわかった。テーブルのエントリは8バイトなので、(end_adr - (adrp_val + offset)) / 8がエントリ数になる。
-        let start_addr = memory_region.peek_addr(table_start).expect("Failed to read start address of loop call table from memory region");
-        let end_addr = memory_region.peek_addr(end_adr).expect("Failed to read end address of loop call table from memory region");
+        let start_addr = memory_region
+            .peek_addr(table_start)
+            .expect("Failed to read start address of loop call table from memory region");
+        let end_addr = memory_region
+            .peek_addr(end_adr)
+            .expect("Failed to read end address of loop call table from memory region");
 
         if end_addr < start_addr {
             return None;
@@ -1184,7 +1291,7 @@ impl Lifter {
     fn analyze_jump_table_adr_ldrsw_and(
         br_reg: u16,
         history: &[(Addr, Instruction)],
-        memory_region: &MemoryRegion
+        memory_region: &MemoryRegion,
     ) -> Option<Vec<Addr>> {
         let (add_idx, add_inst) = match Self::find_last(history, |(_, inst)| {
             inst.opcode == Opcode::ADD

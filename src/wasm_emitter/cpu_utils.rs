@@ -90,6 +90,9 @@ pub struct SimulationAround {
     /// 各アドレスごとの関数ID
     #[getset(get = "pub")]
     func_id_by_addr: FnvHashMap<Addr, FunctionId>,
+    /// 終了到達フラグ
+    #[getset(get_copy = "pub")]
+    reached_end_id: Option<GlobalId>,
     /// Debug mode flag
     #[getset(get_copy = "pub")]
     debug: bool,
@@ -238,6 +241,10 @@ impl<'a, 'b, 'brand, 'root_brand, 'root, R: Root, B: Borrow<SimulationAround> + 
 
     pub fn mem_id(&self) -> MemoryId {
         self.inner().memory_id()
+    }
+
+    pub fn func_id_by_addr(&self) -> &FnvHashMap<Addr, FunctionId> {
+        self.inner().func_id_by_addr()
     }
 }
 
@@ -1002,6 +1009,25 @@ impl<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, R: Root, B: Borrow<Simulati
             .unop(walrus::ir::UnaryOp::I64Eqz);
         self
     }
+
+    // もしreached_endに到達しているならば、連鎖的にすべての関数は即終了しなければならない
+    // ただ、reached_endに到達しているならば、すでにプログラムは終了しているはずである。
+    pub fn check_reached_end(&mut self) -> &mut Self {
+        if self.debug() {
+            let id = self.inner().reached_end_id().unwrap();
+            self.builder_mut()
+                .global_get(id)
+                .unop(walrus::ir::UnaryOp::I32Eqz)
+                .if_else(
+                    None,
+                    |_| {},
+                    |builder| {
+                        builder.unreachable();
+                    },
+                );
+        }
+        self
+    }
 }
 
 impl<'a, 'b, 'brand, 'root_brand, 'root, 'c, 'token, R: Root, B: Borrow<SimulationAround> + Clone>
@@ -1557,6 +1583,17 @@ impl SimulationAround {
                 .add_local(ValType::I64, true, InitExpr::Value(ir::Value::I64(0)));
         set_global_name(module, branch_id, "branch_id");
 
+        let reached_end_id = if debug {
+            let reached_end_id =
+                module
+                    .globals
+                    .add_local(ValType::I32, true, InitExpr::Value(ir::Value::I32(0)));
+            set_global_name(module, reached_end_id, "reached_end");
+            Some(reached_end_id)
+        } else {
+            None
+        };
+
         let abi_locals: [LocalId; 2] = std::array::from_fn(|_| {
             let local_id = module.locals.add(ValType::I64);
             set_local_name(module, local_id, &format!("abi_local{}", local_id.index()));
@@ -1724,6 +1761,7 @@ impl SimulationAround {
             get_branch_id_func,
             clear_branch_id_func,
             assert_clear_branch_id_func,
+            reached_end_id,
             debug,
             block_debug,
             func_id_by_addr,

@@ -88,7 +88,10 @@ fn main() -> Result<()> {
 
     if debug {
         for (i, relooped_function) in relooped_functions.iter().enumerate() {
-            println!("Relooper Shape: {} (index {i})", relooped_function.name.unwrap_or("<unnamed>"));
+            println!(
+                "Relooper Shape: {} (index {i})",
+                relooped_function.name.unwrap_or("<unnamed>")
+            );
             println!("{}", relooped_function.shape.display_tree(1));
         }
     }
@@ -105,7 +108,9 @@ fn main() -> Result<()> {
 
     // moduleをmutで貸し出すため、builderをmutで借りれない。
     // よって、新しく関数を作るが、後で置き換える。
-    let mut dummy_map = sim_around.func_id_by_addr().iter()
+    let mut dummy_map = sim_around
+        .func_id_by_addr()
+        .iter()
         .map(|(_, func_id)| {
             let dummy_func = FunctionBuilder::new(&mut module.types, &[], &[]);
             (*func_id, dummy_func)
@@ -134,10 +139,15 @@ fn main() -> Result<()> {
     }
 
     let mut replacer = FuncIdReplacer {
-        dummy_map: dummy_map.into_iter().map(|(k, v)| (k, {
-            let new_func = v.finish(vec![], &mut module.funcs);
-            new_func
-        })).collect(),
+        dummy_map: dummy_map
+            .into_iter()
+            .map(|(k, v)| {
+                (k, {
+                    let new_func = v.finish(vec![], &mut module.funcs);
+                    new_func
+                })
+            })
+            .collect(),
     };
 
     impl walrus::ir::VisitorMut for FuncIdReplacer {
@@ -157,8 +167,13 @@ fn main() -> Result<()> {
     let args_vec = vec!["altarm".to_string()];
     let envs_vec = vec![("LANG".to_string(), "C".to_string())];
     let entry_func_id = sim_around.func_id_by_addr()[&entry_addr];
-    let start_id =
-        loader::add_start_function(&mut module, &sim_around, entry_func_id, &args_vec, &envs_vec)?;
+    let start_id = loader::add_start_function(
+        &mut module,
+        &sim_around,
+        entry_func_id,
+        &args_vec,
+        &envs_vec,
+    )?;
 
     module.exports.add("_start", start_id);
 

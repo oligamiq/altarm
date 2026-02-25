@@ -16,6 +16,7 @@ use crate::{
 
 use super::WasmEmitter;
 
+pub mod func;
 pub mod normal;
 pub mod simd;
 
@@ -182,6 +183,7 @@ impl OpcodeContext {
             Opcode::UZP1 => self.emit_uzp1(ctx, token, inst),
             Opcode::INS => self.emit_ins(ctx, token, inst),
             Opcode::ADDV => self.emit_addv(ctx, token, inst),
+            Opcode::BL => self.emit_bl(ctx, token, inst, pc),
             _ => {
                 // NOT ERASE!!!
                 panic!("Unimplemented instruction: {:?}", inst);

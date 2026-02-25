@@ -142,7 +142,9 @@ impl Calculator for ImmOperand<'_> {
             Operand::ImmShift(imm, shift) => ((*imm as u64) << *shift) as u64,
             Operand::Imm64(imm) => *imm,
             Operand::Imm16(imm) => *imm as u64,
-            _ => panic!("Calculator can only process immediate operands"),
+            _ => {
+                panic!("Invalid operand for ImmOperand: expected an immediate, got {:?}", self.0);
+            },
         }
     }
 }
@@ -226,7 +228,12 @@ impl AsOpcode for Instruction {
                     }
                 }
             }
-            Opcode::LDR | Opcode::LDRB | Opcode::LDRH | Opcode::LDRSB | Opcode::LDRSH | Opcode::LDRSW => {
+            Opcode::LDR
+            | Opcode::LDRB
+            | Opcode::LDRH
+            | Opcode::LDRSB
+            | Opcode::LDRSH
+            | Opcode::LDRSW => {
                 // LDR系は常にRtに書き込む
                 if let Operand::Register(SizeCode::X, rt) = operands[0] {
                     if rt == reg {

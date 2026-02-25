@@ -5,7 +5,14 @@ use relooper::{ShapedBlock, reloop};
 pub fn run_relooper(cfg: &ControlFlowGraph, exclude: &FnvHashSet<Addr>) -> Box<ShapedBlock<Addr>> {
     let mut blocks = Vec::new();
     for (id, block) in &cfg.blocks {
-        blocks.push((*id, block.targets.iter().filter(|t| !exclude.contains(t)).collect()));
+        blocks.push((
+            *id,
+            block
+                .targets
+                .iter()
+                .filter(|t| !exclude.contains(t))
+                .collect(),
+        ));
     }
     // Relooper requires sorted blocks (by id) to be deterministic and possibly correct mapping
     blocks.sort_by_key(|b| b.0);

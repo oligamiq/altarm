@@ -7,8 +7,7 @@ use yaxpeax_arm::armv8::a64::{Instruction, Opcode, Operand};
 
 use crate::{
     wasm_emitter::{
-        Addr, BlockBreakTarget, FunctionInfo, LoopInfo, NextPoint,
-        cpu_utils::{Root, SimulationAround, SimulationCtx},
+        Addr, Addrs, BlockBreakTarget, FunctionInfo, LoopInfo, NextPoint, cpu_utils::{Root, SimulationAround, SimulationCtx}
     },
     wrap_debug,
 };
@@ -35,6 +34,7 @@ impl<
         root_token: &mut GhostToken<'root_brand>,
         pc: Addr,
         term: &Instruction,
+        targets: &Addrs,
         branches: &fnv::FnvHashMap<Addr, BranchMode>,
         next_point: NextPoint,
     ) {
@@ -351,9 +351,45 @@ impl<
                 // We rely on Relooper to handle the control flow transition if it's static.
                 // If it's truly dynamic and unresolved, this will fail (fall off block).
                 // For now, we assume Lifter did its job.
-                unimplemented!(
-                    "Indirect branches (BR) are not yet supported. They require dynamic handling that is not currently implemented."
-                );
+                // println!(
+                //     "Encountered BR instruction at {pc}. This is an indirect branch. Assuming Lifter and CFG/Relooper have handled this correctly."
+                // );
+                // for target in branches.keys() {
+                //     println!("Known branch target: 0x{:x}", target);
+                // }
+                // for target in targets {
+                //     println!("Known branch target from block: 0x{:x}", target);
+                // }
+                // println!("next_point: {:?}", next_point);
+                // unimplemented!(
+                //     "Indirect branches (BR) are not yet supported. They require dynamic handling that is not currently implemented."
+                // );
+                if targets.len() == 1 {
+                    assert!(branches.is_empty(), "Unexpected branches for BR instruction with a single target. Branches: {:?}", branches);
+                    // まず関数かをチェック
+                    let target_addr = targets.iter().next().unwrap();
+                    if let Some(fn_id) = self.ctx().func_id_by_addr().get(&target_addr) {
+                        // 関数呼び出し
+                        self.pass(token).call(*fn_id);
+                        self.pass(token).check_reached_end();
+                    } else {
+                        // おそらくそのまま続く
+                        if let Some(ids) = next_point.is_multi_point() {
+                            assert!(
+                                ids.contains(&target_addr),
+                                "Unexpected BR target that is not in branches or next_point: {target_addr}"
+                            );
+                            self.pass(token)
+                                .pass_root_token(root_token)
+                                .set_branch_id(target_addr);
+                        }
+                    }
+                } else {
+                    panic!(
+                        "BR instruction at {pc} has multiple or no targets. This should have been resolved by Lifter and CFG/Relooper. Targets: {:?}",
+                        targets
+                    );
+                }
             }
             Opcode::BLR => {
                 unimplemented!(

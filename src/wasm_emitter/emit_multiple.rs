@@ -11,7 +11,8 @@ use crate::{
     wasm_emitter::{
         Addr, Addrs, BlockBreakTarget, LoopInfo, NextPoint,
         cpu_utils::{Root, SimulationAround, SimulationCtx},
-        get_label::{GetLabel as _, Labels}, shaped_block_display::ShapedBlockDisplay as _,
+        get_label::{GetLabel as _, Labels},
+        shaped_block_display::ShapedBlockDisplay as _,
     },
     wrap_debug,
 };
@@ -83,7 +84,9 @@ impl<
 
         if term.is_none() && !has_merged_into_multi {
             println!("{}", multi.display_tree(1));
-            panic!("emit_multiple: No term and no merge into multi, this case is not yet handled. We might need to just emit the handled blocks sequentially, but we should verify if this case actually occurs in our CFGs.");
+            panic!(
+                "emit_multiple: No term and no merge into multi, this case is not yet handled. We might need to just emit the handled blocks sequentially, but we should verify if this case actually occurs in our CFGs."
+            );
         }
 
         let term_pc = if let Some(instrs) = instrs {
