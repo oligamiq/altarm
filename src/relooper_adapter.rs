@@ -30,3 +30,26 @@ pub struct ReloopedFunction<'a> {
     pub name: Option<&'a str>,
     pub shape: Box<ShapedBlock<Addr>>,
 }
+
+pub struct ReloopedFunctions<'a> {
+    functions: Vec<ReloopedFunction<'a>>,
+    blr_targets: FnvHashMap<Addr, Vec<Addr>>,
+}
+
+impl<'a> ReloopedFunctions<'a> {
+    pub fn new(functions: Vec<ReloopedFunction<'a>>, blr_targets: FnvHashMap<Addr, Vec<Addr>>) -> Self {
+        Self { functions, blr_targets }
+    }
+
+    pub fn functions(&self) -> &[ReloopedFunction<'a>] {
+        &self.functions
+    }
+
+    pub fn blr_targets(&self) -> &FnvHashMap<Addr, Vec<Addr>> {
+        &self.blr_targets
+    }
+
+    pub fn into_parts(self) -> (Vec<ReloopedFunction<'a>>, FnvHashMap<Addr, Vec<Addr>>) {
+        (self.functions, self.blr_targets)
+    }
+}

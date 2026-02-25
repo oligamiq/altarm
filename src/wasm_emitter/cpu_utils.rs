@@ -93,6 +93,9 @@ pub struct SimulationAround {
     /// 終了到達フラグ
     #[getset(get_copy = "pub")]
     reached_end_id: Option<GlobalId>,
+    /// blrのターゲットマップ
+    #[getset(get = "pub")]
+    blr_targets: FnvHashMap<Addr, Vec<Addr>>,
     /// Debug mode flag
     #[getset(get_copy = "pub")]
     debug: bool,
@@ -245,6 +248,10 @@ impl<'a, 'b, 'brand, 'root_brand, 'root, R: Root, B: Borrow<SimulationAround> + 
 
     pub fn func_id_by_addr(&self) -> &FnvHashMap<Addr, FunctionId> {
         self.inner().func_id_by_addr()
+    }
+
+    pub fn blr_targets(&self) -> &FnvHashMap<Addr, Vec<Addr>> {
+        self.inner().blr_targets()
     }
 }
 
@@ -1538,6 +1545,7 @@ impl SimulationAround {
         buffer: &[u8],
         elf: &Elf,
         functions: impl IntoIterator<Item = (Addr, Option<&'a str>)>,
+        blr_targets: FnvHashMap<Addr, Vec<Addr>>,
         heap_size: u32,
         debug: bool,
         block_debug: bool,
@@ -1762,6 +1770,7 @@ impl SimulationAround {
             clear_branch_id_func,
             assert_clear_branch_id_func,
             reached_end_id,
+            blr_targets,
             debug,
             block_debug,
             func_id_by_addr,

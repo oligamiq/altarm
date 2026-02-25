@@ -40,4 +40,25 @@ impl OpcodeContext {
         ctx.pass(token).call(func_id);
         ctx.pass(token).check_reached_end();
     }
+
+    pub fn emit_blr<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+        pc: Addr,
+    ) {
+        let targets = ctx.blr_targets().get(&pc).unwrap();
+
+        println!("DEBUG: BLR at {pc:#x} has targets: {targets:?}"); // ENABLE DEBUG PRINT
+        panic!("BLR instruction at {pc:#x} has dynamic targets: {targets:?}. Dynamic calls are not supported in this implementation.");
+    }
 }

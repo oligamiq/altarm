@@ -3,7 +3,7 @@ use fnv::FnvHashMap;
 use ghost_cell::GhostToken;
 use num_traits::AsPrimitive;
 use relooper::{BranchMode, ShapedBlock};
-use std::{borrow::Borrow, cell::UnsafeCell};
+use std::{borrow::Borrow, cell::UnsafeCell, num::NonZero};
 use walrus::{FunctionId, InstrSeqBuilder};
 use yaxpeax_arm::armv8::a64::Instruction;
 
@@ -30,7 +30,7 @@ pub mod shaped_block_display;
 pub mod wasi_imports;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, AsRef, From, Into, LowerHex)]
-pub struct Addr(u64);
+pub struct Addr(NonZero<u64>);
 
 impl std::fmt::Debug for Addr {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -46,19 +46,25 @@ impl std::fmt::Display for Addr {
 
 impl Into<i64> for Addr {
     fn into(self) -> i64 {
-        self.0 as i64
+        self.0.get() as i64
+    }
+}
+
+impl Into<u64> for Addr {
+    fn into(self) -> u64 {
+        self.0.get()
     }
 }
 
 impl From<i64> for Addr {
     fn from(value: i64) -> Self {
-        Addr(value as u64)
+        Addr(NonZero::new(value as u64).unwrap())
     }
 }
 
-impl Borrow<u64> for Addr {
-    fn borrow(&self) -> &u64 {
-        &self.0
+impl From<u64> for Addr {
+    fn from(value: u64) -> Self {
+        Addr(NonZero::new(value).unwrap())
     }
 }
 
@@ -66,7 +72,7 @@ impl std::ops::Sub for Addr {
     type Output = u64;
 
     fn sub(self, rhs: Self) -> Self::Output {
-        self.0 - rhs.0
+        self.0.get() - rhs.0.get()
     }
 }
 
@@ -74,7 +80,7 @@ impl std::ops::Sub for &Addr {
     type Output = u64;
 
     fn sub(self, rhs: Self) -> Self::Output {
-        self.0 - rhs.0
+        self.0.get() - rhs.0.get()
     }
 }
 
@@ -82,7 +88,7 @@ impl<T: AsPrimitive<i64>> std::ops::Add<T> for Addr {
     type Output = Addr;
 
     fn add(self, rhs: T) -> Self::Output {
-        Addr((self.0 as i64 + rhs.as_()) as u64)
+        Addr(NonZero::new((self.0.get() as i64 + rhs.as_()) as u64).unwrap())
     }
 }
 
@@ -96,7 +102,7 @@ impl<T: AsPrimitive<i64>> std::ops::Add<T> for &Addr {
     type Output = Addr;
 
     fn add(self, rhs: T) -> Self::Output {
-        Addr((self.0 as i64 + rhs.as_()) as u64)
+        Addr(NonZero::new((self.0.get() as i64 + rhs.as_()) as u64).unwrap())
     }
 }
 
@@ -108,7 +114,7 @@ impl<T: AsPrimitive<i64>> std::ops::AddAssign<T> for &mut Addr {
 
 impl Addr {
     pub fn bitand(&self, other: i64) -> Self {
-        Addr((self.0 as i64 & other) as u64)
+        Addr(NonZero::new((self.0.get() as i64 & other) as u64).unwrap())
     }
 }
 

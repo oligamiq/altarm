@@ -1,6 +1,6 @@
 use crate::{
     cfg::{BasicBlockBuilder, ControlFlowGraph},
-    relooper_adapter::ReloopedFunction,
+    relooper_adapter::{ReloopedFunction, ReloopedFunctions},
     wasm_emitter::{
         Addr, Addrs,
         opcode_utils::{AsOpcode, Calculator as _, ImmOperand, RegOperand},
@@ -112,13 +112,14 @@ impl<'a, 'b> MemoryRegion<'a, 'b> {
     pub fn peek_addr(&self, addr: Addr) -> Option<Addr> {
         self.peek(addr).and_then(|bytes| {
             if bytes.len() >= 8 {
-                Some(
-                    u64::from_le_bytes([
-                        bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6],
-                        bytes[7],
-                    ])
-                    .into(),
-                )
+                let addr = u64::from_le_bytes([
+                    bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+                ]);
+                if addr != 0 {
+                    Some(addr.into())
+                } else {
+                    None
+                }
             } else {
                 None
             }
@@ -256,7 +257,7 @@ impl Lifter {
     /// この対策にチェッカーを付けるのはtodo!();とする。
     /// そのため、returnされれば戻るし、されなければret(wasm)して、そのまま関数を終了する。
     /// これにはフラグがいる。
-    pub fn lift<'a>(elf: &Elf<'a>, buffer: &'a [u8]) -> Vec<ReloopedFunction<'a>> {
+    pub fn lift<'a>(elf: &Elf<'a>, buffer: &'a [u8]) -> ReloopedFunctions<'a> {
         let entry_addr: Addr = elf.entry.into();
 
         let memory_region = MemoryRegion::new(elf, buffer);
@@ -273,6 +274,7 @@ impl Lifter {
 
         // Bの移動先を登録する。複数の関数から呼ばれた場合は関数とみなす
         let mut b_target_exist = FnvHashMap::<Addr, Addr>::default();
+        let mut blr_targets = FnvHashMap::<Addr, Vec<Addr>>::default();
 
         for &(start, end, offset) in executable_ranges.iter() {
             println!(
@@ -294,6 +296,14 @@ impl Lifter {
                             history.clear();
                         }
 
+                        let mut insert_func_addr = |addr: Addr, history: &mut Vec<(Addr, Instruction)>| {
+                            func_addr.insert(addr);
+
+                            if let Some(pos) = history.iter().position(|(a, _)| *a == addr) {
+                                history.drain(..=pos);
+                            }
+                        };
+
                         const LEN: u64 = 4;
                         let next_addr = curr_addr + LEN;
 
@@ -308,7 +318,7 @@ impl Lifter {
                                 };
 
                                 let target = curr_addr + pc_offset;
-                                func_addr.insert(target);
+                                insert_func_addr(target, &mut history);
                                 history.push((curr_addr, inst));
                             }
                             Opcode::BLR => {
@@ -320,9 +330,14 @@ impl Lifter {
                                     &executable_ranges,
                                     &memory_region,
                                 ) {
-                                    for t in targets {
-                                        func_addr.insert(t);
+                                    for t in targets.iter().copied() {
+                                        insert_func_addr(t, &mut history);
                                     }
+                                    println!(
+                                        "Identified BLR at 0x{:x} with potential targets: {:?}",
+                                        curr_addr, targets
+                                    );
+                                    blr_targets.insert(curr_addr, targets.clone());
                                 } else {
                                     panic!(
                                         "Failed to analyze BLR at 0x{:x} for function pointer targets\ninstrs: {:?}",
@@ -359,7 +374,7 @@ impl Lifter {
                                         if let Some(prev_start) = b_target_exist.insert(t, start)
                                             && prev_start != start
                                         {
-                                            func_addr.insert(t);
+                                            insert_func_addr(t, &mut history);
                                         }
                                     }
                                 } else {
@@ -392,7 +407,7 @@ impl Lifter {
                 let name = elf
                     .syms
                     .iter()
-                    .find(|sym| Addr::from(sym.st_value) == *addr && sym.is_function())
+                    .find(|sym| sym.st_value == Into::into(*addr) && sym.is_function())
                     .and_then(|sym| elf.strtab.get_at(sym.st_name));
                 (*addr, name)
             })
@@ -960,7 +975,7 @@ impl Lifter {
             });
         }
 
-        relooped_functions
+        ReloopedFunctions::new(relooped_functions, blr_targets)
     }
 
     fn get_pc_offset(op: &Operand) -> Option<i64> {
@@ -1019,6 +1034,10 @@ impl Lifter {
             return Some(targets);
         }
 
+        if let Some(target) = Self::analyze_load_with_branch(br_reg, history, memory_region) {
+            return Some(target);
+        }
+
         if Self::analyze_use_args(br_reg, history) {
             // 既存の関数のどれかにのみ分岐できるようにする。
             // 他のアドレスは失敗する
@@ -1063,15 +1082,17 @@ impl Lifter {
 
     // 引数として渡されたものにblrするかどうか
     fn analyze_use_args(blr_reg: u16, history: &[(Addr, Instruction)]) -> bool {
+        // 途中で変更されている可能性など、考えることは多々ある
+        if blr_reg < 8 {
+            // x0-x7は引数レジスタなので、これを使っているなら引数を使うパターンの可能性が高い
+            return true;
+        }
+
         println!(
             "Analyzing use of register 0x{:x} for BLR arguments, history length: {}",
             blr_reg,
             history.len()
         );
-        if blr_reg < 8 {
-            // x0-x7は引数レジスタなので、これを使っているなら引数を使うパターンの可能性が高い
-            return true;
-        }
 
         // 直前の方から見ていって、blr_regを変更している命令があるかを探す
         for (i, (_, inst)) in history.iter().enumerate().rev() {
@@ -1087,6 +1108,55 @@ impl Lifter {
         }
 
         false
+    }
+
+    fn analyze_load_with_branch(br_reg: u16, history: &[(Addr, Instruction)], memory_region: &MemoryRegion) -> Option<Vec<Addr>> {
+        // 関数ポインタを取得するが、その関数ポインタが0なら実行しないようなコード
+        // まず cbzを探す
+        let (cbz_idx, cbz_inst) = Self::find_last(history, |(_, inst)| {
+            matches!(inst.opcode, Opcode::CBZ)
+                && matches!(inst.operands[0], Operand::Register(_, _))
+        })?;
+        // 次に、そのcbzでチェックしているレジスタがblrのレジスタと同じかを確認する
+        let cbz_reg = match cbz_inst.1.operands[0] {
+            Operand::Register(_, r) => r,
+            _ => return None,
+        };
+
+        // CBZの行先が自身より後ろであることを確認する
+        let cbz_offset = Self::get_pc_offset(&cbz_inst.1.operands[1])?;
+        let cbz_target = history[cbz_idx].0 + cbz_offset as u64;
+        if cbz_target <= history.last().unwrap().0 {
+            return None;
+        }
+
+        if cbz_reg != br_reg {
+            // まだ、この間でなぜかmovしている可能性がある
+            Self::find_last(&history[cbz_idx..], |(_, inst)| {
+                if let Some((dest_reg, src_reg)) = inst.as_mov() {
+                    dest_reg == br_reg && src_reg == cbz_reg
+                } else {
+                    false
+                }
+            })?;
+        }
+
+        // CBZより前の、cbz_regへの書き込みを確認して推定する
+        if let Some((ldr_idx, ldr_inst)) = Self::find_last(&history[..cbz_idx], |(_, inst)| {
+            inst.opcode == Opcode::LDR
+                && matches!(inst.operands[0], Operand::Register(_, r) if r == cbz_reg)
+        }) {
+            if let Operand::RegPreIndex(base, offset, false) = ldr_inst.1.operands[1] {
+                // さらにその前に、同じレジスタをベースとするADRPがあるかを探す
+                if let Some(adrp_val) = Self::resolve_adrp(&history[..ldr_idx], base) {
+                    // これで、adrp_val + offsetがテーブルの開始アドレスになる
+                    let ref_addr = adrp_val + offset as u64;
+                    return Some(memory_region.peek_addr(ref_addr).map(|a| vec![a]).unwrap_or_default());
+                }
+            }
+        }
+
+        None
     }
 
     fn analyze_loop_call_table_pattern(

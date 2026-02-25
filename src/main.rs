@@ -69,7 +69,7 @@ fn main() -> Result<()> {
 
     // 1. Build CFG
     let relooped_functions = Lifter::lift(&elf, &buffer);
-    println!("CFG built with {} functions", relooped_functions.len());
+    println!("CFG built with {} functions", relooped_functions.functions().len());
 
     // if debug {
     //     // println!("Control Flow Graph: {cfg:?}");
@@ -87,7 +87,7 @@ fn main() -> Result<()> {
     // MergedBranchIntoMulti | LoopContinueIntoMulti | LoopBreakIntoMulti: 対象の multiple block のすべてに飛ぶことが可能でなければならない。
 
     if debug {
-        for (i, relooped_function) in relooped_functions.iter().enumerate() {
+        for (i, relooped_function) in relooped_functions.functions().iter().enumerate() {
             println!(
                 "Relooper Shape: {} (index {i})",
                 relooped_function.name.unwrap_or("<unnamed>")
@@ -96,11 +96,14 @@ fn main() -> Result<()> {
         }
     }
 
+    let (relooped_functions, blr_targets) = relooped_functions.into_parts();
+
     let sim_around = SimulationAround::new(
         &mut module,
         &buffer,
         &elf,
         relooped_functions.iter().map(|f| (f.cfg.entry, f.name)),
+        blr_targets,
         args.heap_size,
         debug,
         block_debug,
