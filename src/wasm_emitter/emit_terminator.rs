@@ -34,7 +34,7 @@ impl<
         root_token: &mut GhostToken<'root_brand>,
         pc: Addr,
         term: &Instruction,
-        targets: &Addrs,
+        targets: &Addrs<Addr>,
         branches: &fnv::FnvHashMap<Addr, BranchMode>,
         next_point: NextPoint,
     ) {

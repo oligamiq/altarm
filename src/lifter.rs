@@ -1,14 +1,15 @@
 use crate::{
     cfg::{BasicBlockBuilder, ControlFlowGraph},
-    relooper_adapter::{ReloopedFunction, ReloopedFunctions},
+    relooper_adapter::{self, ReloopedFunction, ReloopedFunctions},
     wasm_emitter::{
         Addr, Addrs,
-        opcode_utils::{AsOpcode, Calculator as _, ImmOperand, RegOperand},
+        opcode_utils::{AsOpcode, Calculator as _, ImmOperand, PcOffsetOperand, RegOperand},
     },
 };
 use core::panic;
 use fnv::{FnvHashMap, FnvHashSet};
 use goblin::elf::Elf;
+use relooper::RelooperLabel;
 use std::{
     borrow::Borrow as _,
     collections::{HashMap, HashSet, VecDeque},
@@ -204,11 +205,400 @@ impl ExecutableRanges {
     pub fn iter(&self) -> impl Iterator<Item = &(Addr, Addr, usize)> {
         self.0.iter()
     }
+
+    pub fn iter_instr<'a, 'b: 'a, 'c: 'a>(&'b self, buffer: &'c [u8]) -> impl Iterator<Item = (Addr, Instruction)> + 'a {
+        self.0.iter().flat_map(move |&(start, end, offset)| {
+            let code = &buffer[offset..(offset + (end - start) as usize)];
+            let mut reader = yaxpeax_arch::U8Reader::new(code);
+            let decoder = <ARMv8 as Arch>::Decoder::default();
+            (0..end - start)
+                .step_by(4)
+                .map(move |i| start + i)
+                .filter_map(move |addr| match decoder.decode(&mut reader) {
+                    Ok(inst) => Some((addr, inst)),
+                    Err(e) => {
+                        panic!(
+                            "Failed to decode instruction at address 0x{addr:x} in executable range 0x{start:x}-0x{end:x}: {e}",
+                        );
+                    }
+                })
+        })
+    }
+
+    fn walk_code<V: CfgVisitorMut<ADDR = A>, A: AsAddr + RelooperLabel>(&self, start: Addr, buffer: &[u8], funcs: &FnvHashSet<Addr>, visitor: &mut V) -> ControlFlowGraph<A> {
+        let mut visited = FnvHashSet::default();
+        let mut to_visit = VecDeque::new();
+        let mut prev_instr: Option<Instruction>;
+        let mut prev_prev_instr: Option<Instruction>;
+        let mut cut_points = FnvHashMap::default();
+        let mut addr_target_map = FnvHashMap::default();
+
+        to_visit.push_back(start);
+        cut_points.insert(start, true); // 最初の関数エントリポイントは必ずコードの開始点としてマークする
+
+        let decoder = <ARMv8 as Arch>::Decoder::default();
+
+        while let Some(start_addr) = to_visit.pop_front() {
+            if visited.contains(&start_addr) {
+                continue;
+            }
+            visited.insert(start_addr);
+
+            let mut curr_addr = start_addr;
+
+            prev_instr = None;
+            prev_prev_instr = None;
+
+            loop {
+                let offset = self.get_true_address(curr_addr).unwrap();
+                let mut reader = yaxpeax_arch::U8Reader::new(&buffer[offset..]);
+
+                let inst = match decoder.decode(&mut reader) {
+                    Ok(inst) => inst,
+                    Err(e) => {
+                        panic!(
+                            "Failed to decode instruction at address 0x{curr_addr:x} in executable range: {e}",
+                        );
+                    }
+                };
+
+                let next_addrs = match inst.opcode {
+                    Opcode::BL => visitor.bl_visit_mut(curr_addr, &inst.operands),
+                    Opcode::BLR => visitor.blr_visit_mut(curr_addr, &inst.operands),
+                    Opcode::B => visitor.b_visit_mut(curr_addr, &inst.operands),
+                    Opcode::BR => visitor.br_visit_mut(curr_addr, &inst.operands),
+                    Opcode::RET => visitor.ret_visit_mut(curr_addr, &inst.operands),
+                    Opcode::CBZ => visitor.cbz_visit_mut(curr_addr, &inst.operands),
+                    Opcode::CBNZ => visitor.cbnz_visit_mut(curr_addr, &inst.operands),
+                    Opcode::TBZ => visitor.tbz_visit_mut(curr_addr, &inst.operands),
+                    Opcode::TBNZ => visitor.tbnz_visit_mut(curr_addr, &inst.operands),
+                    Opcode::Bcc(_) => visitor.bcc_visit_mut(curr_addr, &inst.operands),
+                    Opcode::SVC => {
+                        let check_assign = |inst: Instruction| {
+                            if matches!(
+                                inst.opcode,
+                                Opcode::MOVZ | Opcode::MOVK
+                            ) && matches!(
+                                inst.operands[0],
+                                Operand::Register(SizeCode::X, 8)
+                            )
+                                && ImmOperand::is(&inst.operands[1])
+                            {
+                                Some(ImmOperand::from(&inst.operands[1]).calc() as u32)
+                            } else {
+                                None
+                            }
+                        };
+
+                        if let Some(syscall) = prev_instr.and_then(|inst| check_assign(inst))
+                            .or_else(|| prev_prev_instr.and_then(|inst| check_assign(inst)))
+                        {
+                            visitor.svc_visit_mut(curr_addr, syscall)
+                        } else {
+                            None
+                        }
+                    }
+                    _ => None,
+                };
+
+                if let Some(addrs) = next_addrs {
+                    for addr in &addrs {
+                        if let Some(addr) = addr.as_addr() {
+                            if !visited.contains(&addr) {
+                                to_visit.push_back(addr);
+                                cut_points.insert(addr, true);
+                            }
+                            if !self.is_valid_address(addr) {
+                                panic!(
+                                    "Invalid target address 0x{addr:x} found in instruction at 0x{curr_addr:x}"
+                                );
+                            }
+                        }
+                    }
+
+                    addr_target_map.insert(curr_addr, addrs);
+
+                    if !funcs.contains(&curr_addr) {
+                        if !cut_points.contains_key(&curr_addr) {
+                            cut_points.insert(curr_addr, false);
+                        }
+                    }
+                    break;
+                }
+
+                prev_prev_instr = prev_instr;
+                prev_instr = Some(inst);
+
+                curr_addr += 4;
+            }
+        }
+
+        let mut cfg = ControlFlowGraph::new(A::from(start));
+
+        for (&start_addr, &used) in &cut_points {
+            if !used {
+                continue;
+            }
+
+            let mut current_block = BasicBlockBuilder::new(A::from(start_addr));
+
+            let mut curr_addr = start_addr;
+
+            loop {
+                if curr_addr != start_addr && cut_points.contains_key(&curr_addr) {
+                    current_block.set_target(Addrs::Single(A::from(curr_addr)));
+                    assert!(current_block.terminator().is_none());
+                    break;
+                }
+
+                if !self.is_valid_address(curr_addr) {
+                    panic!(
+                        "Invalid address 0x{curr_addr:x} encountered while building CFG for block starting at 0x{start_addr:x}"
+                    );
+                }
+
+                let code = &buffer[self.get_true_address(curr_addr).unwrap()..];
+
+                let mut reader = yaxpeax_arch::U8Reader::new(code);
+
+                let inst = match decoder.decode(&mut reader) {
+                    Ok(inst) => inst,
+                    Err(e) => {
+                        panic!(
+                            "Failed to decode instruction at address 0x{curr_addr:x} while building CFG for block starting at 0x{start_addr:x}: {e}",
+                        );
+                    }
+                };
+
+                if let Some(targets) = addr_target_map.remove(&curr_addr) {
+                    current_block.set_target(targets);
+                    current_block.set_terminator(inst);
+                    break;
+                } else {
+                    current_block.push_instruction(inst);
+                }
+
+                curr_addr += 4;
+            }
+
+            cfg.blocks.insert(A::from(start_addr), current_block.build());
+        }
+
+        // Validate CFG
+        // println!("LIFTER BLOCKS: {:?}", cfg.blocks);
+        for block in cfg.blocks.values() {
+            println!("DEBUG: Validating block at 0x{:?} with targets: {:?}", block.addr, block.targets); // ENABLE DEBUG PRINT
+        }
+        for block in cfg.blocks.values() {
+            // println!("BLOCK 0x{:x} TARGETS: {:?}", block.addr, block.targets);
+            for target in block.targets.iter().filter(|t| if let Some(addr) = t.as_addr() {
+                !funcs.contains(&addr)
+            } else {
+                true
+            }) {
+                if !cfg.blocks.contains_key(&target) {
+                    panic!(
+                        "Block at 0x{:?} has target 0x{:?} which is not in the CFG! (Terminator: {:?})",
+                        block.addr, target, block.terminator
+                    );
+                }
+            }
+        }
+
+        loop {
+            let all_targets: FnvHashSet<A> = cfg
+                .blocks
+                .values()
+                .filter(|t| if let Some(addr) = t.targets.iter().filter_map(|t| t.as_addr()).next() {
+                    !funcs.contains(&addr)
+                } else {
+                    true
+                })
+                .flat_map(|b| b.targets.iter())
+                .collect();
+
+            let before_len = cfg.blocks.len();
+            cfg.blocks
+                .retain(|addr, _| *addr == cfg.entry || all_targets.contains(addr));
+            if cfg.blocks.len() == before_len {
+                break;
+            }
+        }
+
+        for block in cfg.blocks.values() {
+            // println!("BLOCK 0x{:x} TARGETS: {:?}", block.addr, block.targets);
+            for target in block.targets.iter().filter(|t| if let Some(addr) = t.as_addr() {
+                !funcs.contains(&addr)
+            } else {
+                true
+            }) {
+                if !cfg.blocks.contains_key(&target) {
+                    panic!(
+                        "Block at 0x{:?} has target 0x{:?} which is not in the CFG! (Terminator: {:?})",
+                        block.addr, target, block.terminator
+                    );
+                }
+            }
+        }
+
+        println!("LIFTER: CFG built with {} blocks", cfg.blocks.len());
+
+        cfg
+    }
+}
+
+pub trait AsAddr: Clone + From<Addr> {
+    fn as_addr(&self) -> Option<Addr>;
+}
+
+impl AsAddr for Addr {
+    fn as_addr(&self) -> Option<Addr> {
+        Some(*self)
+    }
+}
+
+#[allow(unused_variables)]
+trait CfgVisitorMut {
+    type ADDR: AsAddr;
+
+    fn bl_visit_mut(&mut self, pc: Addr, operands: &[Operand]) -> Option<Addrs<Self::ADDR>> {
+        None
+    }
+    fn blr_visit_mut(&mut self, pc: Addr, operands: &[Operand]) -> Option<Addrs<Self::ADDR>> {
+        None
+    }
+    fn b_visit_mut(&mut self, pc: Addr, operands: &[Operand]) -> Option<Addrs<Self::ADDR>> {
+        None
+    }
+    fn br_visit_mut(&mut self, pc: Addr, operands: &[Operand]) -> Option<Addrs<Self::ADDR>> {
+        None
+    }
+    fn ret_visit_mut(&mut self, pc: Addr, operands: &[Operand]) -> Option<Addrs<Self::ADDR>> {
+        None
+    }
+    fn cbz_visit_mut(&mut self, pc: Addr, operands: &[Operand]) -> Option<Addrs<Self::ADDR>> {
+        None
+    }
+    fn cbnz_visit_mut(&mut self, pc: Addr, operands: &[Operand]) -> Option<Addrs<Self::ADDR>> {
+        None
+    }
+    fn tbz_visit_mut(&mut self, pc: Addr, operands: &[Operand]) -> Option<Addrs<Self::ADDR>> {
+        None
+    }
+    fn tbnz_visit_mut(&mut self, pc: Addr, operands: &[Operand]) -> Option<Addrs<Self::ADDR>> {
+        None
+    }
+    fn bcc_visit_mut(&mut self, pc: Addr, operands: &[Operand]) -> Option<Addrs<Self::ADDR>> {
+        None
+    }
+    fn svc_visit_mut(&mut self, pc: Addr, syscall: u32) -> Option<Addrs<Self::ADDR>> {
+        None
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy)]
+struct DefaultCfgVisitorMut;
+
+impl DefaultCfgVisitorMut {
+    pub const fn new() -> Self {
+        Self
+    }
+
+    pub fn cb_visit_mut(&mut self, pc: Addr, operands: &[Operand]) -> Option<Addrs<<DefaultCfgVisitorMut as CfgVisitorMut>::ADDR>> {
+        Some(Addrs::NextAndJump {
+            jump: pc + PcOffsetOperand::from(&operands[1]).calc(), // Target if condition is true
+            next: pc + 4, // Fallthrough to next instruction if condition is false
+        })
+    }
+
+    pub fn tb_visit_mut(&mut self, pc: Addr, operands: &[Operand]) -> Option<Addrs<<DefaultCfgVisitorMut as CfgVisitorMut>::ADDR>> {
+        Some(Addrs::NextAndJump {
+            jump: pc + PcOffsetOperand::from(&operands[2]).calc(), // Target if condition is true
+            next: pc + 4, // Fallthrough to next instruction if condition is false
+        })
+    }
+}
+
+impl CfgVisitorMut for DefaultCfgVisitorMut {
+    type ADDR = Addr;
+
+    fn b_visit_mut(&mut self, pc: Addr, operands: &[Operand]) -> Option<Addrs<Self::ADDR>> {
+        Some(Addrs::Single(pc + PcOffsetOperand::from(&operands[0]).calc()))
+    }
+
+    fn ret_visit_mut(&mut self, _: Addr, _: &[Operand]) -> Option<Addrs<Self::ADDR>> {
+        Some(Addrs::None) // Return has no targets
+    }
+
+    fn cbz_visit_mut(&mut self, pc: Addr, operands: &[Operand]) -> Option<Addrs<Self::ADDR>> {
+        self.cb_visit_mut(pc, operands)
+    }
+
+    fn cbnz_visit_mut(&mut self, pc: Addr, operands: &[Operand]) -> Option<Addrs<Self::ADDR>> {
+        self.cb_visit_mut(pc, operands)
+    }
+
+    fn tbz_visit_mut(&mut self, pc: Addr, operands: &[Operand]) -> Option<Addrs<Self::ADDR>> {
+        self.tb_visit_mut(pc, operands)
+    }
+
+    fn tbnz_visit_mut(&mut self, pc: Addr, operands: &[Operand]) -> Option<Addrs<Self::ADDR>> {
+        self.tb_visit_mut(pc, operands)
+    }
+
+    fn bcc_visit_mut(&mut self, pc: Addr, operands: &[Operand]) -> Option<Addrs<Self::ADDR>> {
+        Some(Addrs::NextAndJump {
+            jump: pc + PcOffsetOperand::from(&operands[0]).calc(), // Target if condition is true
+            next: pc + 4, // Fallthrough to next instruction if condition is false
+        })
+    }
+
+    fn svc_visit_mut(&mut self, _: Addr, syscall: u32) -> Option<Addrs<Self::ADDR>> {
+        if syscall == 93 {
+            Some(Addrs::None) // exit syscall has no targets
+        } else {
+            None // For other syscalls, we don't know the targets
+        }
+    }
 }
 
 pub struct Lifter;
 
 impl Lifter {
+    pub fn lift<'a>(elf: &Elf<'a>, buffer: &'a [u8]) -> ReloopedFunctions<'a, Addr> {
+        // まず、BLの分岐先をすべて特定し、最初の関数アドレスとする。
+        let executable_ranges = ExecutableRanges::new(elf);
+
+        let first_func_addrs = executable_ranges.iter_instr(buffer)
+            .filter(|(_, inst)| matches!(inst.opcode, Opcode::BL))
+            .map(|(addr, inst)| addr + PcOffsetOperand::from(&inst.operands[0]).calc())
+            .collect::<FnvHashSet<Addr>>();
+
+        println!("Identified function entry points from BL instructions:");
+        for addr in &first_func_addrs {
+            println!("  0x{:x}", addr);
+        }
+
+        // 関数ごとにCFGを構築し、Reloopする。
+        let mut relooped_functions = first_func_addrs.iter().copied()
+            .map(|entry_addr| {
+                println!("Lifting function at entry point 0x{:x}", entry_addr);
+                let mut visitor = DefaultCfgVisitorMut::new();
+                let cfg = executable_ranges.walk_code(entry_addr, buffer, &first_func_addrs, &mut visitor);
+                let shape = relooper_adapter::run_relooper(&cfg, &first_func_addrs);
+                ReloopedFunction {
+                    cfg,
+                    name: None,
+                    shape,
+                }
+            })
+            .collect::<Vec<_>>();
+
+        println!("Completed lifting {} functions.", relooped_functions.len());
+
+        todo!();
+    }
+
     // /// Find the code to lift
     // /// First try sections (if present), then fallback to program headers
     // pub fn get_slice_and_base_addr<'a>(elf: &Elf, buffer: &'a [u8]) -> Option<(&'a [u8], Addr)> {
@@ -254,21 +644,21 @@ impl Lifter {
     //     None
     // }
 
-    /// Cut Point (Block Boundary) Logic Invariants:
-    ///
-    /// - Only code addresses strictly within the loaded code region are cut points/targets: offset < code.len()
-    /// - No cut points after unconditional terminators (e.g. B, BR, BLR, RET, BRK): these branch targets get a block, but fallthrough never does
-    /// - Both branch target and fallthrough registered for conditional branches/compare branches
-    /// - BR (indirect branch, e.g. jump table) only adds valid jump table targets from methods lall
-    /// - At every stage of both cut point discovery and block construction, insertion checks use is_valid_addr
-    /// - Panic if any block's target is missing from the CFG (post build)
-    ///
-    /// This ensures the control-flow graph cannot escape valid code, nor misalign on block boundaries. Fixes issues with phantom blocks, obsolete cut points, and decoder panics due to invalid offsets.
-    /// 関数について、現在はBLで呼び出され、Retで戻るようなものとして扱っている。
-    /// このため、x31を退避せずに呼び出すようなコードが使われていた場合、壊れる。
-    /// この対策にチェッカーを付けるのはtodo!();とする。
-    /// そのため、returnされれば戻るし、されなければret(wasm)して、そのまま関数を終了する。
-    /// これにはフラグがいる。
+    // /// Cut Point (Block Boundary) Logic Invariants:
+    // ///
+    // /// - Only code addresses strictly within the loaded code region are cut points/targets: offset < code.len()
+    // /// - No cut points after unconditional terminators (e.g. B, BR, BLR, RET, BRK): these branch targets get a block, but fallthrough never does
+    // /// - Both branch target and fallthrough registered for conditional branches/compare branches
+    // /// - BR (indirect branch, e.g. jump table) only adds valid jump table targets from methods lall
+    // /// - At every stage of both cut point discovery and block construction, insertion checks use is_valid_addr
+    // /// - Panic if any block's target is missing from the CFG (post build)
+    // ///
+    // /// This ensures the control-flow graph cannot escape valid code, nor misalign on block boundaries. Fixes issues with phantom blocks, obsolete cut points, and decoder panics due to invalid offsets.
+    // /// 関数について、現在はBLで呼び出され、Retで戻るようなものとして扱っている。
+    // /// このため、x31を退避せずに呼び出すようなコードが使われていた場合、壊れる。
+    // /// この対策にチェッカーを付けるのはtodo!();とする。
+    // /// そのため、returnされれば戻るし、されなければret(wasm)して、そのまま関数を終了する。
+    // /// これにはフラグがいる。
     // pub fn lift<'a>(elf: &Elf<'a>, buffer: &'a [u8]) -> ReloopedFunctions<'a> {
     //     let entry_addr: Addr = elf.entry.into();
 

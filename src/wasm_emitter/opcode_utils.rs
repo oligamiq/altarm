@@ -178,6 +178,31 @@ impl RegOperand<'_> {
     }
 }
 
+pub struct PcOffsetOperand<'a>(pub &'a Operand);
+
+impl<'a> From<&'a Operand> for PcOffsetOperand<'a> {
+    fn from(op: &'a Operand) -> Self {
+        PcOffsetOperand(op)
+    }
+}
+
+impl PcOffsetOperand<'_> {
+    pub fn is(code: &Operand) -> bool {
+        matches!(code, Operand::PCOffset(..))
+    }
+}
+
+impl PcOffsetOperand<'_> {
+    pub fn calc(self) -> i64 {
+        match self.0 {
+            Operand::PCOffset(offset) => *offset,
+            _ => {
+                panic!("Invalid operand for PcOffsetOperand: expected PC-relative offset, got {:?}", self.0);
+            },
+        }
+    }
+}
+
 pub trait AsOpcode {
     /// BをAにコピーする
     fn as_mov(&self) -> Option<(u16, u16)>;

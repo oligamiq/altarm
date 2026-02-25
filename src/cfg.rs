@@ -1,27 +1,27 @@
 use fnv::FnvHashMap;
 use yaxpeax_arm::armv8::a64::Instruction;
 
-use crate::wasm_emitter::{Addr, Addrs};
+use crate::{lifter::AsAddr, wasm_emitter::{Addr, Addrs}};
 
 #[derive(Debug)]
-pub struct BasicBlock {
-    pub addr: Addr,
+pub struct BasicBlock<A: AsAddr> {
+    pub addr: A,
     pub instructions: Box<[Instruction]>,
     pub terminator: Option<Instruction>, // The branch/ret instruction
-    pub targets: Addrs,                  // Where this block can jump to
+    pub targets: Addrs<A>,                  // Where this block can jump to
 }
 
 #[derive(Debug, getset::Getters)]
-pub struct BasicBlockBuilder {
-    pub addr: Addr,
+pub struct BasicBlockBuilder<A: AsAddr> {
+    pub addr: A,
     pub instructions: Vec<Instruction>,
     #[getset(get = "pub")]
     pub terminator: Option<Instruction>, // The branch/ret instruction
-    pub targets: Option<Addrs>, // Where this block can jump to
+    pub targets: Option<Addrs<A>>, // Where this block can jump to
 }
 
-impl BasicBlockBuilder {
-    pub fn new(addr: Addr) -> Self {
+impl<A: AsAddr> BasicBlockBuilder<A> {
+    pub fn new(addr: A) -> Self {
         Self {
             addr,
             instructions: Vec::new(),
@@ -38,11 +38,11 @@ impl BasicBlockBuilder {
         self.terminator = Some(instr);
     }
 
-    pub fn set_target(&mut self, targets: Addrs) {
+    pub fn set_target(&mut self, targets: Addrs<A>) {
         self.targets = Some(targets);
     }
 
-    pub fn build(self) -> BasicBlock {
+    pub fn build(self) -> BasicBlock<A> {
         BasicBlock {
             addr: self.addr,
             instructions: self.instructions.into_boxed_slice(),
@@ -55,13 +55,13 @@ impl BasicBlockBuilder {
 }
 
 #[derive(Debug)]
-pub struct ControlFlowGraph {
-    pub blocks: FnvHashMap<Addr, BasicBlock>,
-    pub entry: Addr,
+pub struct ControlFlowGraph<A: AsAddr> {
+    pub blocks: FnvHashMap<A, BasicBlock<A>>,
+    pub entry: A,
 }
 
-impl ControlFlowGraph {
-    pub fn new(entry: Addr) -> Self {
+impl<A: AsAddr> ControlFlowGraph<A> {
+    pub fn new(entry: A) -> Self {
         Self {
             blocks: FnvHashMap::default(),
             entry,

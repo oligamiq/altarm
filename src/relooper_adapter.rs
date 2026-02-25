@@ -1,17 +1,21 @@
-use crate::{cfg::ControlFlowGraph, wasm_emitter::Addr};
+use crate::{cfg::ControlFlowGraph, lifter::AsAddr, wasm_emitter::Addr};
 use fnv::{FnvHashMap, FnvHashSet};
-use relooper::{ShapedBlock, reloop};
+use relooper::{RelooperLabel, ShapedBlock, reloop};
 
-pub fn run_relooper(cfg: &ControlFlowGraph, exclude: &FnvHashSet<Addr>) -> Box<ShapedBlock<Addr>> {
+pub fn run_relooper<L: AsAddr + RelooperLabel>(cfg: &ControlFlowGraph<L>, exclude: &FnvHashSet<Addr>) -> Box<ShapedBlock<L>> {
     let mut blocks = Vec::new();
     for (id, block) in &cfg.blocks {
         blocks.push((
-            *id,
+            id.clone(),
             block
                 .targets
                 .iter()
-                .filter(|t| !exclude.contains(t))
-                .collect(),
+                .filter(|target| if let Some(addr) = target.as_addr() {
+                    !exclude.contains(&addr)
+                } else {
+                    true
+                })
+                .collect::<Vec<_>>(),
         ));
     }
     // Relooper requires sorted blocks (by id) to be deterministic and possibly correct mapping
@@ -22,26 +26,26 @@ pub fn run_relooper(cfg: &ControlFlowGraph, exclude: &FnvHashSet<Addr>) -> Box<S
     // If empty, we can't really do anything meaningful, but let's see how reloop handles it.
     // Assuming entry is valid if blocks exist.
 
-    reloop(blocks, cfg.entry)
+    reloop(blocks, cfg.entry.clone())
 }
 
-pub struct ReloopedFunction<'a> {
-    pub cfg: ControlFlowGraph,
-    pub name: Option<&'a str>,
-    pub shape: Box<ShapedBlock<Addr>>,
+pub struct ReloopedFunction<'a, L: AsAddr + RelooperLabel> {
+     pub cfg: ControlFlowGraph<L>,
+     pub name: Option<&'a str>,
+     pub shape: Box<ShapedBlock<L>>,
 }
 
-pub struct ReloopedFunctions<'a> {
-    functions: Vec<ReloopedFunction<'a>>,
+pub struct ReloopedFunctions<'a, L: AsAddr + RelooperLabel> {
+    functions: Vec<ReloopedFunction<'a, L>>,
     blr_targets: FnvHashMap<Addr, Vec<Addr>>,
 }
 
-impl<'a> ReloopedFunctions<'a> {
-    pub fn new(functions: Vec<ReloopedFunction<'a>>, blr_targets: FnvHashMap<Addr, Vec<Addr>>) -> Self {
+impl<'a, L: AsAddr + RelooperLabel> ReloopedFunctions<'a, L> {
+    pub fn new(functions: Vec<ReloopedFunction<'a, L>>, blr_targets: FnvHashMap<Addr, Vec<Addr>>) -> Self {
         Self { functions, blr_targets }
     }
 
-    pub fn functions(&self) -> &[ReloopedFunction<'a>] {
+    pub fn functions(&self) -> &[ReloopedFunction<'a, L>] {
         &self.functions
     }
 
@@ -49,7 +53,7 @@ impl<'a> ReloopedFunctions<'a> {
         &self.blr_targets
     }
 
-    pub fn into_parts(self) -> (Vec<ReloopedFunction<'a>>, FnvHashMap<Addr, Vec<Addr>>) {
+    pub fn into_parts(self) -> (Vec<ReloopedFunction<'a, L>>, FnvHashMap<Addr, Vec<Addr>>) {
         (self.functions, self.blr_targets)
     }
 }

@@ -8,11 +8,10 @@ use walrus::{FunctionId, InstrSeqBuilder};
 use yaxpeax_arm::armv8::a64::Instruction;
 
 use crate::{
-    cfg::ControlFlowGraph,
-    wasm_emitter::{
+    cfg::ControlFlowGraph, lifter::AsAddr, wasm_emitter::{
         cpu_utils::{Root, SimulationAround, SimulationCtx, SimulationCtxWithToken},
         get_label::Labels,
-    },
+    }
 };
 use walrus::ir::InstrSeqId;
 
@@ -43,6 +42,7 @@ impl std::fmt::Display for Addr {
         write!(f, "0x{:x}", self.0)
     }
 }
+
 
 impl Into<i64> for Addr {
     fn into(self) -> i64 {
@@ -119,32 +119,32 @@ impl Addr {
 }
 
 #[derive(Debug, Clone)]
-pub enum Addrs {
+pub enum Addrs<A: AsAddr> {
     // From Lifter
     NextAndJump {
-        next: Addr,
-        jump: Addr,
+        next: A,
+        jump: A,
     },
     /// BR | BLR
-    Table(Box<[Addr]>),
+    Table(Box<[A]>),
     /// B | RET
-    Single(Addr),
+    Single(A),
     /// No targets (e.g., end of function)
     None,
 }
 
-impl IntoIterator for Addrs {
-    type Item = Addr;
-    type IntoIter = AddrsIterator<'static>;
+impl<A: AsAddr + 'static> IntoIterator for Addrs<A> {
+    type Item = A;
+    type IntoIter = AddrsIterator<'static, A>;
 
     fn into_iter(self) -> Self::IntoIter {
         AddrsIterator::Own(self, 0)
     }
 }
 
-impl<'a> IntoIterator for &'a Addrs {
-    type Item = Addr;
-    type IntoIter = AddrsIterator<'a>;
+impl<'a, A: AsAddr> IntoIterator for &'a Addrs<A> {
+    type Item = A;
+    type IntoIter = AddrsIterator<'a, A>;
 
     fn into_iter(self) -> Self::IntoIter {
         AddrsIterator::Ref(self, 0)
@@ -152,13 +152,13 @@ impl<'a> IntoIterator for &'a Addrs {
 }
 
 #[derive(Debug)]
-pub enum AddrsIterator<'a> {
-    Own(Addrs, usize),
-    Ref(&'a Addrs, usize),
+pub enum AddrsIterator<'a, A: AsAddr> {
+    Own(Addrs<A>, usize),
+    Ref(&'a Addrs<A>, usize),
 }
 
-impl<'a> Iterator for AddrsIterator<'a> {
-    type Item = Addr;
+impl<'a, A: AsAddr> Iterator for AddrsIterator<'a, A> {
+    type Item = A;
 
     fn next(&mut self) -> Option<Self::Item> {
         match self {
@@ -166,17 +166,17 @@ impl<'a> Iterator for AddrsIterator<'a> {
                 Addrs::NextAndJump { next, jump } => {
                     if *index == 0 {
                         *index += 1;
-                        Some(*next)
+                        Some(next.clone())
                     } else if *index == 1 {
                         *index += 1;
-                        Some(*jump)
+                        Some(jump.clone())
                     } else {
                         None
                     }
                 }
                 Addrs::Table(vec) => {
                     if *index < vec.len() {
-                        let addr = vec[*index];
+                        let addr = vec[*index].clone();
                         *index += 1;
                         Some(addr)
                     } else {
@@ -186,7 +186,7 @@ impl<'a> Iterator for AddrsIterator<'a> {
                 Addrs::Single(addr) => {
                     if *index == 0 {
                         *index += 1;
-                        Some(*addr)
+                        Some(addr.clone())
                     } else {
                         None
                     }
@@ -197,17 +197,17 @@ impl<'a> Iterator for AddrsIterator<'a> {
                 Addrs::NextAndJump { next, jump } => {
                     if *index == 0 {
                         *index += 1;
-                        Some(*next)
+                        Some(next.clone())
                     } else if *index == 1 {
                         *index += 1;
-                        Some(*jump)
+                        Some(jump.clone())
                     } else {
                         None
                     }
                 }
                 Addrs::Table(vec) => {
                     if *index < vec.len() {
-                        let addr = vec[*index];
+                        let addr = vec[*index].clone();
                         *index += 1;
                         Some(addr)
                     } else {
@@ -217,7 +217,7 @@ impl<'a> Iterator for AddrsIterator<'a> {
                 Addrs::Single(addr) => {
                     if *index == 0 {
                         *index += 1;
-                        Some(*addr)
+                        Some(addr.clone())
                     } else {
                         None
                     }
@@ -241,9 +241,9 @@ impl<'a> Iterator for AddrsIterator<'a> {
 //     }
 // }
 
-impl Addrs {
+impl<A: AsAddr> Addrs<A> {
     pub fn contains(&self, addr: impl Borrow<Addr>) -> bool {
-        self.into_iter().any(|a| a == *addr.borrow())
+        self.into_iter().filter_map(|a| a.as_addr()).any(|a| a == *addr.borrow())
     }
 
     pub fn len(&self) -> usize {
@@ -254,7 +254,7 @@ impl Addrs {
         self.len() == 0
     }
 
-    pub fn iter(&self) -> impl Iterator<Item = Addr> + '_ {
+    pub fn iter(&self) -> impl Iterator<Item = A> + '_ {
         self.into_iter()
     }
 
@@ -379,7 +379,7 @@ pub struct WasmEmitter<
     H: Borrow<FnvHashMap<u16, LoopInfo>> + Clone = FnvHashMap<u16, LoopInfo>,
     I: Borrow<FnvHashMap<Addr, BlockBreakTarget>> + Clone = FnvHashMap<Addr, BlockBreakTarget>,
 > {
-    cfg: &'cfg ControlFlowGraph,
+    cfg: &'cfg ControlFlowGraph<Addr>,
     // Map Relooper LoopId (u16) to Walrus InstrSeqId (for loop continues)
     loop_map: H,
     block_map: I,
@@ -415,7 +415,7 @@ impl<
     >
 {
     /// Constructs a new `WasmEmitter` instance for translating AArch64 control flow into WebAssembly.
-    pub fn new(cfg: &'cfg ControlFlowGraph, ctx: C) -> Self {
+    pub fn new(cfg: &'cfg ControlFlowGraph<Addr>, ctx: C) -> Self {
         Self {
             cfg,
             loop_map: FnvHashMap::default(),
@@ -628,7 +628,7 @@ impl<
         token: &mut GhostToken<'brand>,
         root_token: &mut GhostToken<'root_brand>,
         shape: &ShapedBlock<Addr>,
-        term: Option<(Addr, &Instruction, &Addrs, &FnvHashMap<Addr, BranchMode>)>,
+        term: Option<(Addr, &Instruction, &Addrs<Addr>, &FnvHashMap<Addr, BranchMode>)>,
         instrs: Option<(Addr, &[Instruction])>,
         next_labels: Option<&Labels>,
         is_merged_into_multi: bool,
