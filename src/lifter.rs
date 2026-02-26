@@ -356,7 +356,7 @@ impl ExecutableRanges {
                     }
                 };
 
-                let history = histories.get_history(curr_addr).unwrap();
+                let history = histories.get_history(curr_addr).unwrap_or_default();
                 let next_addrs = match inst.opcode {
                     Opcode::BL => visitor.bl_visit_mut(curr_addr, &inst.operands, history),
                     Opcode::BLR => visitor.blr_visit_mut(curr_addr, &inst.operands, history),
