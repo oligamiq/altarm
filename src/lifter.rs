@@ -11,7 +11,7 @@ use fnv::{FnvHashMap, FnvHashSet};
 use goblin::elf::Elf;
 use relooper::RelooperLabel;
 use std::{
-    borrow::Borrow as _,
+    borrow::Borrow,
     collections::{HashMap, HashSet, VecDeque},
 };
 use wasmi_wasi::wasi_common::table;
@@ -151,6 +151,90 @@ impl<'a, 'b> MemoryRegion<'a, 'b> {
 }
 
 #[derive(Debug)]
+pub struct DecodingInstr {
+    instructions: Vec<((Addr, Addr), Vec<Instruction>)>,
+}
+
+impl DecodingInstr {
+    pub const fn new() -> Self {
+        Self {
+            instructions: Vec::new(),
+        }
+    }
+
+    pub fn contains(&self, addr: Addr) -> bool {
+        self.instructions.iter().any(|&((start, end), _)| addr >= start && addr < end)
+    }
+
+    fn last_pos_and_contains(&self, addr: Addr) -> Option<Option<usize>> {
+        self.instructions.iter().enumerate().find_map(|(i, &((start, end), _))| {
+            if end == addr {
+                Some(Some(i))
+            } else if start <= addr && addr < end {
+                Some(None)
+            } else {
+                None
+            }
+        })
+    }
+
+    // 追加に成功した場合、trueを返す
+    pub fn add_instr(&mut self, index: Addr, instr: Instruction, func_addrs: &FnvHashSet<Addr>) -> bool {
+        match (self.last_pos_and_contains(index), func_addrs.contains(&index)) {
+            (Some(Some(index)), false) => {
+                let (range, instrs) = &mut self.instructions[index];
+                range.1 += 4;
+                instrs.push(instr);
+                true
+            }
+            (Some(None), true) => {
+                panic!("Attempted to add instruction at address 0x{:x} which is already contained in an existing range, but it is also a function address. This should not happen as function addresses should not be contained in existing ranges.", index);
+            }
+            (Some(None), false) => {
+                // すでに存在する範囲の中に来た場合は、何もしない
+                false
+            }
+            (_, true) | (None, _) => {
+                // 新しい範囲を追加する
+                self.instructions.push(((index, index + 4), vec![instr]));
+                true
+            }
+        }
+    }
+
+    // 追加された関数アドレスで既存の範囲を分割する
+    pub fn update_func_addrs_diff(&mut self, new_func_addrs: impl IntoIterator<Item = impl Borrow<Addr>>) {
+        let mut new_instructions = Vec::with_capacity(self.instructions.len());
+
+        for func_addr in new_func_addrs.into_iter().map(|a| *a.borrow()) {
+            for ((start, end), mut instrs) in self.instructions.drain(..) {
+                if start < func_addr && func_addr < end {
+                    let offset = (func_addr - start) as usize;
+                    let index = offset / 4;
+                    let after = instrs.drain(index..).collect();
+                    new_instructions.push(((start, func_addr), instrs));
+                    new_instructions.push(((func_addr, end), after));
+                } else {
+                    new_instructions.push(((start, end), instrs));
+                }
+            }
+        }
+
+        self.instructions = new_instructions;
+    }
+
+    pub fn get_history(&self, addr: Addr) -> Option<&[Instruction]> {
+        self.instructions.iter().find_map(|&((start, end), ref instrs)| {
+            if start <= addr && addr < end {
+                Some(&instrs[..((end - start) as usize / 4)])
+            } else {
+                None
+            }
+        })
+    }
+}
+
+#[derive(Debug)]
 pub struct ExecutableRanges(FnvHashSet<(Addr, Addr, usize)>);
 
 impl ExecutableRanges {
@@ -238,11 +322,21 @@ impl ExecutableRanges {
 
         let decoder = <ARMv8 as Arch>::Decoder::default();
 
+        let mut histories = DecodingInstr::new();
+
         while let Some(start_addr) = to_visit.pop_front() {
+            if start_addr == 0x1011ae0 {
+                println!("DEBUG: Starting to process block at 0x1011ae0"); // ENABLE DEBUG PRINT
+            }
+
             if visited.contains(&start_addr) {
                 continue;
             }
             visited.insert(start_addr);
+
+            if start_addr == 0x1011adc {
+                println!("DEBUG: Starting to process block at 0x1011adc"); // ENABLE DEBUG PRINT
+            }
 
             let mut curr_addr = start_addr;
 
@@ -262,17 +356,18 @@ impl ExecutableRanges {
                     }
                 };
 
+                let history = histories.get_history(curr_addr).unwrap();
                 let next_addrs = match inst.opcode {
-                    Opcode::BL => visitor.bl_visit_mut(curr_addr, &inst.operands),
-                    Opcode::BLR => visitor.blr_visit_mut(curr_addr, &inst.operands),
-                    Opcode::B => visitor.b_visit_mut(curr_addr, &inst.operands),
-                    Opcode::BR => visitor.br_visit_mut(curr_addr, &inst.operands),
-                    Opcode::RET => visitor.ret_visit_mut(curr_addr, &inst.operands),
-                    Opcode::CBZ => visitor.cbz_visit_mut(curr_addr, &inst.operands),
-                    Opcode::CBNZ => visitor.cbnz_visit_mut(curr_addr, &inst.operands),
-                    Opcode::TBZ => visitor.tbz_visit_mut(curr_addr, &inst.operands),
-                    Opcode::TBNZ => visitor.tbnz_visit_mut(curr_addr, &inst.operands),
-                    Opcode::Bcc(_) => visitor.bcc_visit_mut(curr_addr, &inst.operands),
+                    Opcode::BL => visitor.bl_visit_mut(curr_addr, &inst.operands, history),
+                    Opcode::BLR => visitor.blr_visit_mut(curr_addr, &inst.operands, history),
+                    Opcode::B => visitor.b_visit_mut(curr_addr, &inst.operands, history),
+                    Opcode::BR => visitor.br_visit_mut(curr_addr, &inst.operands, history),
+                    Opcode::RET => visitor.ret_visit_mut(curr_addr, &inst.operands, history),
+                    Opcode::CBZ => visitor.cbz_visit_mut(curr_addr, &inst.operands, history),
+                    Opcode::CBNZ => visitor.cbnz_visit_mut(curr_addr, &inst.operands, history),
+                    Opcode::TBZ => visitor.tbz_visit_mut(curr_addr, &inst.operands, history),
+                    Opcode::TBNZ => visitor.tbnz_visit_mut(curr_addr, &inst.operands, history),
+                    Opcode::Bcc(_) => visitor.bcc_visit_mut(curr_addr, &inst.operands, history),
                     Opcode::SVC => {
                         let check_assign = |inst: Instruction| {
                             if matches!(
@@ -293,7 +388,7 @@ impl ExecutableRanges {
                         if let Some(syscall) = prev_instr.and_then(|inst| check_assign(inst))
                             .or_else(|| prev_prev_instr.and_then(|inst| check_assign(inst)))
                         {
-                            visitor.svc_visit_mut(curr_addr, syscall)
+                            visitor.svc_visit_mut(curr_addr, syscall, history)
                         } else {
                             None
                         }
@@ -301,12 +396,18 @@ impl ExecutableRanges {
                     _ => None,
                 };
 
+                histories.add_instr(curr_addr, inst, funcs);
+
                 if let Some(addrs) = next_addrs {
                     for addr in &addrs {
                         if let Some(addr) = addr.as_addr() {
-                            if !visited.contains(&addr) {
-                                to_visit.push_back(addr);
-                                cut_points.insert(addr, true);
+                            if !funcs.contains(&addr) {
+                                if !visited.contains(&addr) {
+                                    to_visit.push_back(addr);
+                                    cut_points.insert(addr, true);
+                                } else {
+                                    assert!(matches!(cut_points.get(&addr), Some(&true)), "Expected cut point at 0x{addr:x} for already visited target address, but it was not found in cut_points");
+                                }
                             }
                             if !self.is_valid_address(addr) {
                                 panic!(
@@ -316,11 +417,25 @@ impl ExecutableRanges {
                         }
                     }
 
-                    addr_target_map.insert(curr_addr, addrs);
 
-                    if !funcs.contains(&curr_addr) {
-                        if !cut_points.contains_key(&curr_addr) {
-                            cut_points.insert(curr_addr, false);
+                    if start_addr == 0x1011adc {
+                        println!("DEBUG: Instruction at 0x{curr_addr:x} has targets: {addrs:?}"); // ENABLE DEBUG PRINT
+                    }
+
+                    if let Some(exist) = addr_target_map.get(&curr_addr) {
+                        if exist != &addrs {
+                            panic!(
+                                "Conflicting targets for instruction at 0x{curr_addr:x} in addr_target_map. This should not happen if the visitor is consistent. Existing targets: {exist:?}, new targets: {addrs:?}"
+                            );
+                        }
+                    } else {
+                        addr_target_map.insert(curr_addr, addrs);
+                    }
+
+                    let next_addr = curr_addr + 4;
+                    if !funcs.contains(&next_addr) {
+                        if !cut_points.contains_key(&next_addr) {
+                            cut_points.insert(next_addr, false);
                         }
                     }
                     break;
@@ -336,6 +451,10 @@ impl ExecutableRanges {
         let mut cfg = ControlFlowGraph::new(A::from(start));
 
         for (&start_addr, &used) in &cut_points {
+            if start_addr == 0x1011ae0 {
+                println!("DEBUG: Reached address 0x1011ae0 while building CFG for block starting at 0x{start_addr:x}"); // ENABLE DEBUG PRINT
+            }
+
             if !used {
                 continue;
             }
@@ -370,9 +489,21 @@ impl ExecutableRanges {
                     }
                 };
 
+                if curr_addr == 0x1011adc {
+                    println!("DEBUG: Reached address 0x1011adc while building CFG for block starting at 0x{start_addr:x}"); // ENABLE DEBUG PRINT
+                }
+
                 if let Some(targets) = addr_target_map.remove(&curr_addr) {
+                    // cut_pointsに含まれているはず
+                    assert!(targets.iter().all(|t| if let Some(addr) = t.as_addr() {
+                        !funcs.contains(&addr)
+                    } else {
+                        true
+                    }), "Targets of instruction at 0x{curr_addr:x} should not include function addresses, but got {targets:?}");
+
                     current_block.set_target(targets);
                     current_block.set_terminator(inst);
+
                     break;
                 } else {
                     current_block.push_instruction(inst);
@@ -387,7 +518,7 @@ impl ExecutableRanges {
         // Validate CFG
         // println!("LIFTER BLOCKS: {:?}", cfg.blocks);
         for block in cfg.blocks.values() {
-            println!("DEBUG: Validating block at 0x{:?} with targets: {:?}", block.addr, block.targets); // ENABLE DEBUG PRINT
+            println!("DEBUG: Validating block at {:?} with targets: {:?}", block.addr, block.targets); // ENABLE DEBUG PRINT
         }
         for block in cfg.blocks.values() {
             // println!("BLOCK 0x{:x} TARGETS: {:?}", block.addr, block.targets);
@@ -398,7 +529,7 @@ impl ExecutableRanges {
             }) {
                 if !cfg.blocks.contains_key(&target) {
                     panic!(
-                        "Block at 0x{:?} has target 0x{:?} which is not in the CFG! (Terminator: {:?})",
+                        "Block at {:?} has target {:?} which is not in the CFG! (Terminator: {:?})",
                         block.addr, target, block.terminator
                     );
                 }
@@ -434,7 +565,7 @@ impl ExecutableRanges {
             }) {
                 if !cfg.blocks.contains_key(&target) {
                     panic!(
-                        "Block at 0x{:?} has target 0x{:?} which is not in the CFG! (Terminator: {:?})",
+                        "Block at {:?} has target {:?} which is not in the CFG! (Terminator: {:?})",
                         block.addr, target, block.terminator
                     );
                 }
@@ -442,6 +573,7 @@ impl ExecutableRanges {
         }
 
         println!("LIFTER: CFG built with {} blocks", cfg.blocks.len());
+        println!("cfg entry: {:?}", cfg.entry);
 
         cfg
     }
@@ -461,37 +593,37 @@ impl AsAddr for Addr {
 trait CfgVisitorMut {
     type ADDR: AsAddr;
 
-    fn bl_visit_mut(&mut self, pc: Addr, operands: &[Operand]) -> Option<Addrs<Self::ADDR>> {
+    fn bl_visit_mut(&mut self, pc: Addr, operands: &[Operand], history: &[Instruction]) -> Option<Addrs<Self::ADDR>> {
         None
     }
-    fn blr_visit_mut(&mut self, pc: Addr, operands: &[Operand]) -> Option<Addrs<Self::ADDR>> {
+    fn blr_visit_mut(&mut self, pc: Addr, operands: &[Operand], history: &[Instruction]) -> Option<Addrs<Self::ADDR>> {
         None
     }
-    fn b_visit_mut(&mut self, pc: Addr, operands: &[Operand]) -> Option<Addrs<Self::ADDR>> {
+    fn b_visit_mut(&mut self, pc: Addr, operands: &[Operand], history: &[Instruction]) -> Option<Addrs<Self::ADDR>> {
         None
     }
-    fn br_visit_mut(&mut self, pc: Addr, operands: &[Operand]) -> Option<Addrs<Self::ADDR>> {
+    fn br_visit_mut(&mut self, pc: Addr, operands: &[Operand], history: &[Instruction]) -> Option<Addrs<Self::ADDR>> {
         None
     }
-    fn ret_visit_mut(&mut self, pc: Addr, operands: &[Operand]) -> Option<Addrs<Self::ADDR>> {
+    fn ret_visit_mut(&mut self, pc: Addr, operands: &[Operand], history: &[Instruction]) -> Option<Addrs<Self::ADDR>> {
         None
     }
-    fn cbz_visit_mut(&mut self, pc: Addr, operands: &[Operand]) -> Option<Addrs<Self::ADDR>> {
+    fn cbz_visit_mut(&mut self, pc: Addr, operands: &[Operand], history: &[Instruction]) -> Option<Addrs<Self::ADDR>> {
         None
     }
-    fn cbnz_visit_mut(&mut self, pc: Addr, operands: &[Operand]) -> Option<Addrs<Self::ADDR>> {
+    fn cbnz_visit_mut(&mut self, pc: Addr, operands: &[Operand], history: &[Instruction]) -> Option<Addrs<Self::ADDR>> {
         None
     }
-    fn tbz_visit_mut(&mut self, pc: Addr, operands: &[Operand]) -> Option<Addrs<Self::ADDR>> {
+    fn tbz_visit_mut(&mut self, pc: Addr, operands: &[Operand], history: &[Instruction]) -> Option<Addrs<Self::ADDR>> {
         None
     }
-    fn tbnz_visit_mut(&mut self, pc: Addr, operands: &[Operand]) -> Option<Addrs<Self::ADDR>> {
+    fn tbnz_visit_mut(&mut self, pc: Addr, operands: &[Operand], history: &[Instruction]) -> Option<Addrs<Self::ADDR>> {
         None
     }
-    fn bcc_visit_mut(&mut self, pc: Addr, operands: &[Operand]) -> Option<Addrs<Self::ADDR>> {
+    fn bcc_visit_mut(&mut self, pc: Addr, operands: &[Operand], history: &[Instruction]) -> Option<Addrs<Self::ADDR>> {
         None
     }
-    fn svc_visit_mut(&mut self, pc: Addr, syscall: u32) -> Option<Addrs<Self::ADDR>> {
+    fn svc_visit_mut(&mut self, pc: Addr, syscall: u32, history: &[Instruction]) -> Option<Addrs<Self::ADDR>> {
         None
     }
 }
@@ -522,43 +654,47 @@ impl DefaultCfgVisitorMut {
 impl CfgVisitorMut for DefaultCfgVisitorMut {
     type ADDR = Addr;
 
-    fn b_visit_mut(&mut self, pc: Addr, operands: &[Operand]) -> Option<Addrs<Self::ADDR>> {
+    fn b_visit_mut(&mut self, pc: Addr, operands: &[Operand], _: &[Instruction]) -> Option<Addrs<Self::ADDR>> {
         Some(Addrs::Single(pc + PcOffsetOperand::from(&operands[0]).calc()))
     }
 
-    fn ret_visit_mut(&mut self, _: Addr, _: &[Operand]) -> Option<Addrs<Self::ADDR>> {
+    fn ret_visit_mut(&mut self, _: Addr, _: &[Operand], _: &[Instruction]) -> Option<Addrs<Self::ADDR>> {
         Some(Addrs::None) // Return has no targets
     }
 
-    fn cbz_visit_mut(&mut self, pc: Addr, operands: &[Operand]) -> Option<Addrs<Self::ADDR>> {
+    fn cbz_visit_mut(&mut self, pc: Addr, operands: &[Operand], _: &[Instruction]) -> Option<Addrs<Self::ADDR>> {
         self.cb_visit_mut(pc, operands)
     }
 
-    fn cbnz_visit_mut(&mut self, pc: Addr, operands: &[Operand]) -> Option<Addrs<Self::ADDR>> {
+    fn cbnz_visit_mut(&mut self, pc: Addr, operands: &[Operand], _: &[Instruction]) -> Option<Addrs<Self::ADDR>> {
         self.cb_visit_mut(pc, operands)
     }
 
-    fn tbz_visit_mut(&mut self, pc: Addr, operands: &[Operand]) -> Option<Addrs<Self::ADDR>> {
+    fn tbz_visit_mut(&mut self, pc: Addr, operands: &[Operand], _: &[Instruction]) -> Option<Addrs<Self::ADDR>> {
         self.tb_visit_mut(pc, operands)
     }
 
-    fn tbnz_visit_mut(&mut self, pc: Addr, operands: &[Operand]) -> Option<Addrs<Self::ADDR>> {
+    fn tbnz_visit_mut(&mut self, pc: Addr, operands: &[Operand], _: &[Instruction]) -> Option<Addrs<Self::ADDR>> {
         self.tb_visit_mut(pc, operands)
     }
 
-    fn bcc_visit_mut(&mut self, pc: Addr, operands: &[Operand]) -> Option<Addrs<Self::ADDR>> {
+    fn bcc_visit_mut(&mut self, pc: Addr, operands: &[Operand], _: &[Instruction]) -> Option<Addrs<Self::ADDR>> {
         Some(Addrs::NextAndJump {
             jump: pc + PcOffsetOperand::from(&operands[0]).calc(), // Target if condition is true
             next: pc + 4, // Fallthrough to next instruction if condition is false
         })
     }
 
-    fn svc_visit_mut(&mut self, _: Addr, syscall: u32) -> Option<Addrs<Self::ADDR>> {
+    fn svc_visit_mut(&mut self, _: Addr, syscall: u32, _: &[Instruction]) -> Option<Addrs<Self::ADDR>> {
         if syscall == 93 {
             Some(Addrs::None) // exit syscall has no targets
         } else {
             None // For other syscalls, we don't know the targets
         }
+    }
+
+    fn bl_visit_mut(&mut self, pc: Addr, operands: &[Operand], history: &[Instruction]) -> Option<Addrs<Self::ADDR>> {
+        todo!();
     }
 }
 

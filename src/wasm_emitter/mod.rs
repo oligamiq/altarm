@@ -31,6 +31,12 @@ pub mod wasi_imports;
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, AsRef, From, Into, LowerHex)]
 pub struct Addr(NonZero<u64>);
 
+impl PartialEq<u64> for Addr {
+    fn eq(&self, other: &u64) -> bool {
+        self.0.get() == *other
+    }
+}
+
 impl std::fmt::Debug for Addr {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "0x{:x}", self.0)
@@ -118,7 +124,7 @@ impl Addr {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Addrs<A: AsAddr> {
     // From Lifter
     NextAndJump {
