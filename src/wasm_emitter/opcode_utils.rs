@@ -143,8 +143,11 @@ impl Calculator for ImmOperand<'_> {
             Operand::Imm64(imm) => *imm,
             Operand::Imm16(imm) => *imm as u64,
             _ => {
-                panic!("Invalid operand for ImmOperand: expected an immediate, got {:?}", self.0);
-            },
+                panic!(
+                    "Invalid operand for ImmOperand: expected an immediate, got {:?}",
+                    self.0
+                );
+            }
         }
     }
 }
@@ -197,8 +200,11 @@ impl PcOffsetOperand<'_> {
         match self.0 {
             Operand::PCOffset(offset) => *offset,
             _ => {
-                panic!("Invalid operand for PcOffsetOperand: expected PC-relative offset, got {:?}", self.0);
-            },
+                panic!(
+                    "Invalid operand for PcOffsetOperand: expected PC-relative offset, got {:?}",
+                    self.0
+                );
+            }
         }
     }
 }
@@ -270,6 +276,14 @@ impl AsOpcode for Instruction {
             Opcode::STR | Opcode::STRB | Opcode::STRH => {
                 // STR系は書き込まない
                 return false;
+            }
+            // ADRP, ADR
+            Opcode::ADRP | Opcode::ADR => {
+                if let Operand::Register(SizeCode::X, rd) = operands[0] {
+                    if rd == reg {
+                        return true;
+                    }
+                }
             }
             // 他の命令も必要に応じて追加
             _ => {}

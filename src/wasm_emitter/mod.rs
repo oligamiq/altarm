@@ -8,10 +8,12 @@ use walrus::{FunctionId, InstrSeqBuilder};
 use yaxpeax_arm::armv8::a64::Instruction;
 
 use crate::{
-    cfg::ControlFlowGraph, lifter::AsAddr, wasm_emitter::{
+    cfg::ControlFlowGraph,
+    lifter::{AsAddr, IsReadOnly},
+    wasm_emitter::{
         cpu_utils::{Root, SimulationAround, SimulationCtx, SimulationCtxWithToken},
         get_label::Labels,
-    }
+    },
 };
 use walrus::ir::InstrSeqId;
 
@@ -49,7 +51,6 @@ impl std::fmt::Display for Addr {
     }
 }
 
-
 impl Into<i64> for Addr {
     fn into(self) -> i64 {
         self.0.get() as i64
@@ -71,6 +72,14 @@ impl From<i64> for Addr {
 impl From<u64> for Addr {
     fn from(value: u64) -> Self {
         Addr(NonZero::new(value).unwrap())
+    }
+}
+
+impl std::ops::BitAnd<u64> for Addr {
+    type Output = Self;
+
+    fn bitand(self, rhs: u64) -> Self::Output {
+        Addr(NonZero::new(self.0.get() & rhs).unwrap())
     }
 }
 
@@ -126,10 +135,14 @@ impl Addr {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Addrs<A: AsAddr> {
-    // From Lifter
+    /// From Lifter
     NextAndJump {
         next: A,
         jump: A,
+    },
+    IndirectJump {
+        default: A,
+        jump: IsReadOnly<Option<A>>, // デフォルト値がない場合もある
     },
     /// BR | BLR
     Table(Box<[A]>),
@@ -180,6 +193,17 @@ impl<'a, A: AsAddr> Iterator for AddrsIterator<'a, A> {
                         None
                     }
                 }
+                Addrs::IndirectJump { default, jump } => {
+                    if *index == 0 {
+                        *index += 1;
+                        Some(default.clone())
+                    } else if *index == 1 {
+                        *index += 1;
+                        jump.value().clone()
+                    } else {
+                        None
+                    }
+                }
                 Addrs::Table(vec) => {
                     if *index < vec.len() {
                         let addr = vec[*index].clone();
@@ -207,6 +231,17 @@ impl<'a, A: AsAddr> Iterator for AddrsIterator<'a, A> {
                     } else if *index == 1 {
                         *index += 1;
                         Some(jump.clone())
+                    } else {
+                        None
+                    }
+                }
+                Addrs::IndirectJump { default, jump } => {
+                    if *index == 0 {
+                        *index += 1;
+                        Some(default.clone())
+                    } else if *index == 1 {
+                        *index += 1;
+                        jump.value().clone()
                     } else {
                         None
                     }
@@ -249,7 +284,9 @@ impl<'a, A: AsAddr> Iterator for AddrsIterator<'a, A> {
 
 impl<A: AsAddr> Addrs<A> {
     pub fn contains(&self, addr: impl Borrow<Addr>) -> bool {
-        self.into_iter().filter_map(|a| a.as_addr()).any(|a| a == *addr.borrow())
+        self.into_iter()
+            .filter_map(|a| a.as_addr())
+            .any(|a| a == *addr.borrow())
     }
 
     pub fn len(&self) -> usize {
@@ -634,7 +671,12 @@ impl<
         token: &mut GhostToken<'brand>,
         root_token: &mut GhostToken<'root_brand>,
         shape: &ShapedBlock<Addr>,
-        term: Option<(Addr, &Instruction, &Addrs<Addr>, &FnvHashMap<Addr, BranchMode>)>,
+        term: Option<(
+            Addr,
+            &Instruction,
+            &Addrs<Addr>,
+            &FnvHashMap<Addr, BranchMode>,
+        )>,
         instrs: Option<(Addr, &[Instruction])>,
         next_labels: Option<&Labels>,
         is_merged_into_multi: bool,

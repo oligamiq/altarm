@@ -44,7 +44,12 @@ impl<
         &self,
         token: &mut GhostToken<'brand>,
         root_token: &mut GhostToken<'root_brand>,
-        term: Option<(Addr, &Instruction, &Addrs<Addr>, &FnvHashMap<Addr, BranchMode>)>,
+        term: Option<(
+            Addr,
+            &Instruction,
+            &Addrs<Addr>,
+            &FnvHashMap<Addr, BranchMode>,
+        )>,
         instrs: Option<(Addr, &[Instruction])>,
         multi: &MultipleBlock<Addr>,
         next_labels: Option<&Labels>,

@@ -69,7 +69,10 @@ fn main() -> Result<()> {
 
     // 1. Build CFG
     let relooped_functions = Lifter::lift(&elf, &buffer);
-    println!("CFG built with {} functions", relooped_functions.functions().len());
+    println!(
+        "CFG built with {} functions",
+        relooped_functions.functions().len()
+    );
 
     // if debug {
     //     // println!("Control Flow Graph: {cfg:?}");

@@ -2,7 +2,10 @@ use crate::{cfg::ControlFlowGraph, lifter::AsAddr, wasm_emitter::Addr};
 use fnv::{FnvHashMap, FnvHashSet};
 use relooper::{RelooperLabel, ShapedBlock, reloop};
 
-pub fn run_relooper<L: AsAddr + RelooperLabel>(cfg: &ControlFlowGraph<L>, exclude: &FnvHashSet<Addr>) -> Box<ShapedBlock<L>> {
+pub fn run_relooper<L: AsAddr + RelooperLabel>(
+    cfg: &ControlFlowGraph<L>,
+    exclude: &FnvHashSet<Addr>,
+) -> Box<ShapedBlock<L>> {
     let mut blocks = Vec::new();
     for (id, block) in &cfg.blocks {
         blocks.push((
@@ -10,10 +13,12 @@ pub fn run_relooper<L: AsAddr + RelooperLabel>(cfg: &ControlFlowGraph<L>, exclud
             block
                 .targets
                 .iter()
-                .filter(|target| if let Some(addr) = target.as_addr() {
-                    !exclude.contains(&addr)
-                } else {
-                    true
+                .filter(|target| {
+                    if let Some(addr) = target.as_addr() {
+                        !exclude.contains(&addr)
+                    } else {
+                        true
+                    }
                 })
                 .collect::<Vec<_>>(),
         ));
@@ -30,9 +35,9 @@ pub fn run_relooper<L: AsAddr + RelooperLabel>(cfg: &ControlFlowGraph<L>, exclud
 }
 
 pub struct ReloopedFunction<'a, L: AsAddr + RelooperLabel> {
-     pub cfg: ControlFlowGraph<L>,
-     pub name: Option<&'a str>,
-     pub shape: Box<ShapedBlock<L>>,
+    pub cfg: ControlFlowGraph<L>,
+    pub name: Option<&'a str>,
+    pub shape: Box<ShapedBlock<L>>,
 }
 
 pub struct ReloopedFunctions<'a, L: AsAddr + RelooperLabel> {
@@ -41,8 +46,14 @@ pub struct ReloopedFunctions<'a, L: AsAddr + RelooperLabel> {
 }
 
 impl<'a, L: AsAddr + RelooperLabel> ReloopedFunctions<'a, L> {
-    pub fn new(functions: Vec<ReloopedFunction<'a, L>>, blr_targets: FnvHashMap<Addr, Vec<Addr>>) -> Self {
-        Self { functions, blr_targets }
+    pub fn new(
+        functions: Vec<ReloopedFunction<'a, L>>,
+        blr_targets: FnvHashMap<Addr, Vec<Addr>>,
+    ) -> Self {
+        Self {
+            functions,
+            blr_targets,
+        }
     }
 
     pub fn functions(&self) -> &[ReloopedFunction<'a, L>] {

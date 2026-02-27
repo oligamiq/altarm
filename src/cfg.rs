@@ -1,14 +1,17 @@
 use fnv::FnvHashMap;
 use yaxpeax_arm::armv8::a64::Instruction;
 
-use crate::{lifter::AsAddr, wasm_emitter::{Addr, Addrs}};
+use crate::{
+    lifter::AsAddr,
+    wasm_emitter::{Addr, Addrs},
+};
 
 #[derive(Debug)]
 pub struct BasicBlock<A: AsAddr> {
     pub addr: A,
     pub instructions: Box<[Instruction]>,
     pub terminator: Option<Instruction>, // The branch/ret instruction
-    pub targets: Addrs<A>,                  // Where this block can jump to
+    pub targets: Addrs<A>,               // Where this block can jump to
 }
 
 #[derive(Debug, getset::Getters)]

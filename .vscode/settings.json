@@ -29,5 +29,6 @@
                 "*.json"
             ]
         }
-    ]
+    ],
+    "editor.fontFamily": "FiraCode Nerd Font",
 }

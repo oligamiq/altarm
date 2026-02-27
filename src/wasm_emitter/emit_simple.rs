@@ -241,7 +241,15 @@ impl<
                     "emit_simple: Emitting terminator for SimpleBlock at label: {:x}",
                     block.label
                 );
-                self.emit_terminator(token, root_token, pc, term, &bb.targets, &Default::default(), next_point);
+                self.emit_terminator(
+                    token,
+                    root_token,
+                    pc,
+                    term,
+                    &bb.targets,
+                    &Default::default(),
+                    next_point,
+                );
             }
         }
     }

@@ -31,7 +31,10 @@ impl OpcodeContext {
         let offset = if let Operand::PCOffset(offset) = inst.operands[0] {
             offset
         } else {
-            panic!("Expected PC-relative operand for BL instruction, got {:?}", inst.operands[0]);
+            panic!(
+                "Expected PC-relative operand for BL instruction, got {:?}",
+                inst.operands[0]
+            );
         };
         let target_addr = pc + offset;
 
@@ -59,6 +62,8 @@ impl OpcodeContext {
         let targets = ctx.blr_targets().get(&pc).unwrap();
 
         println!("DEBUG: BLR at {pc:#x} has targets: {targets:?}"); // ENABLE DEBUG PRINT
-        panic!("BLR instruction at {pc:#x} has dynamic targets: {targets:?}. Dynamic calls are not supported in this implementation.");
+        panic!(
+            "BLR instruction at {pc:#x} has dynamic targets: {targets:?}. Dynamic calls are not supported in this implementation."
+        );
     }
 }

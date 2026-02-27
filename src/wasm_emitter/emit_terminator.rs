@@ -7,7 +7,8 @@ use yaxpeax_arm::armv8::a64::{Instruction, Opcode, Operand};
 
 use crate::{
     wasm_emitter::{
-        Addr, Addrs, BlockBreakTarget, FunctionInfo, LoopInfo, NextPoint, cpu_utils::{Root, SimulationAround, SimulationCtx}
+        Addr, Addrs, BlockBreakTarget, FunctionInfo, LoopInfo, NextPoint,
+        cpu_utils::{Root, SimulationAround, SimulationCtx},
     },
     wrap_debug,
 };
@@ -365,7 +366,11 @@ impl<
                 //     "Indirect branches (BR) are not yet supported. They require dynamic handling that is not currently implemented."
                 // );
                 if targets.len() == 1 {
-                    assert!(branches.is_empty(), "Unexpected branches for BR instruction with a single target. Branches: {:?}", branches);
+                    assert!(
+                        branches.is_empty(),
+                        "Unexpected branches for BR instruction with a single target. Branches: {:?}",
+                        branches
+                    );
                     // まず関数かをチェック
                     let target_addr = targets.iter().next().unwrap();
                     if let Some(fn_id) = self.ctx().func_id_by_addr().get(&target_addr) {
