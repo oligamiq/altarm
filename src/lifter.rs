@@ -436,10 +436,7 @@ impl ExecutableRanges {
         funcs: &FnvHashSet<Addr>,
         visitor: &mut V,
     ) -> ControlFlowGraph<A> {
-        let mut visited = FnvHashSet::default();
-        let mut to_visit = VecDeque::new();
-        let mut prev_instr: Option<Instruction>;
-        let mut prev_prev_instr: Option<Instruction>;
+        let mut to_visit = VecDeque::<Addr>::new();
         let mut cut_points = FnvHashMap::default();
         let mut addr_target_map = FnvHashMap::default();
 
@@ -451,23 +448,7 @@ impl ExecutableRanges {
         let mut histories = DecodingInstr::new();
 
         while let Some(start_addr) = to_visit.pop_front() {
-            if start_addr == 0x1011ae0 {
-                println!("DEBUG: Starting to process block at 0x1011ae0"); // ENABLE DEBUG PRINT
-            }
-
-            if visited.contains(&start_addr) {
-                continue;
-            }
-            visited.insert(start_addr);
-
-            if start_addr == 0x1011adc {
-                println!("DEBUG: Starting to process block at 0x1011adc"); // ENABLE DEBUG PRINT
-            }
-
             let mut curr_addr = start_addr;
-
-            prev_instr = None;
-            prev_prev_instr = None;
 
             loop {
                 let offset = self.get_true_address(curr_addr).unwrap();
@@ -514,7 +495,7 @@ impl ExecutableRanges {
                         visitor.bcc_visit_mut(curr_addr, &operands, history, memory_region)
                     }
                     Opcode::SVC => {
-                        let check_assign = |inst: Instruction| {
+                        let check_assign = |inst: &Instruction| {
                             if matches!(inst.opcode, Opcode::MOVZ | Opcode::MOVK)
                                 && matches!(operands[0], Operand::Register(SizeCode::X, 8))
                                 && ImmOperand::is(&operands[1])
@@ -525,9 +506,9 @@ impl ExecutableRanges {
                             }
                         };
 
-                        if let Some(syscall) = prev_instr
+                        if let Some(syscall) = history.last()
                             .and_then(|inst| check_assign(inst))
-                            .or_else(|| prev_prev_instr.and_then(|inst| check_assign(inst)))
+                            .or_else(|| history.get(history.len().saturating_sub(2)).and_then(|inst| check_assign(inst)))
                         {
                             visitor.svc_visit_mut(curr_addr, syscall, history, memory_region)
                         } else {
@@ -543,14 +524,9 @@ impl ExecutableRanges {
                     for addr in &addrs {
                         if let Some(addr) = addr.as_addr() {
                             if !funcs.contains(&addr) {
-                                if !visited.contains(&addr) {
+                                if !matches!(cut_points.get(&addr), Some(&true)) {
                                     to_visit.push_back(addr);
                                     cut_points.insert(addr, true);
-                                } else {
-                                    assert!(
-                                        matches!(cut_points.get(&addr), Some(&true)),
-                                        "Expected cut point at 0x{addr:x} for already visited target address, but it was not found in cut_points"
-                                    );
                                 }
                             }
                             if !self.is_valid_address(addr) {
@@ -559,10 +535,6 @@ impl ExecutableRanges {
                                 );
                             }
                         }
-                    }
-
-                    if start_addr == 0x1011adc {
-                        println!("DEBUG: Instruction at 0x{curr_addr:x} has targets: {addrs:?}"); // ENABLE DEBUG PRINT
                     }
 
                     if let Some(exist) = addr_target_map.get(&curr_addr) {
@@ -584,9 +556,6 @@ impl ExecutableRanges {
                     break;
                 }
 
-                prev_prev_instr = prev_instr;
-                prev_instr = Some(inst);
-
                 curr_addr += 4;
             }
         }
@@ -594,12 +563,6 @@ impl ExecutableRanges {
         let mut cfg = ControlFlowGraph::new(A::from(start));
 
         for (&start_addr, &used) in &cut_points {
-            if start_addr == 0x1011ae0 {
-                println!(
-                    "DEBUG: Reached address 0x1011ae0 while building CFG for block starting at 0x{start_addr:x}"
-                ); // ENABLE DEBUG PRINT
-            }
-
             if !used {
                 continue;
             }
@@ -634,12 +597,6 @@ impl ExecutableRanges {
                     }
                 };
 
-                if curr_addr == 0x1011adc {
-                    println!(
-                        "DEBUG: Reached address 0x1011adc while building CFG for block starting at 0x{start_addr:x}"
-                    ); // ENABLE DEBUG PRINT
-                }
-
                 if let Some(targets) = addr_target_map.remove(&curr_addr) {
                     // cut_pointsに含まれているはず
                     assert!(
@@ -667,15 +624,7 @@ impl ExecutableRanges {
         }
 
         // Validate CFG
-        // println!("LIFTER BLOCKS: {:?}", cfg.blocks);
         for block in cfg.blocks.values() {
-            println!(
-                "DEBUG: Validating block at {:?} with targets: {:?}",
-                block.addr, block.targets
-            ); // ENABLE DEBUG PRINT
-        }
-        for block in cfg.blocks.values() {
-            // println!("BLOCK 0x{:x} TARGETS: {:?}", block.addr, block.targets);
             for target in block.targets.iter().filter(|t| {
                 if let Some(addr) = t.as_addr() {
                     !funcs.contains(&addr)
@@ -715,7 +664,6 @@ impl ExecutableRanges {
         }
 
         for block in cfg.blocks.values() {
-            // println!("BLOCK 0x{:x} TARGETS: {:?}", block.addr, block.targets);
             for target in block.targets.iter().filter(|t| {
                 if let Some(addr) = t.as_addr() {
                     !funcs.contains(&addr)
