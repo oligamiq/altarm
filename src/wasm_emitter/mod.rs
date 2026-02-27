@@ -136,10 +136,7 @@ impl Addr {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Addrs<A: AsAddr> {
     /// From Lifter
-    NextAndJump {
-        next: A,
-        jump: A,
-    },
+    NextAndJump { next: A, jump: A },
     IndirectJump {
         default: A,
         jump: IsReadOnly<Option<A>>, // デフォルト値がない場合もある

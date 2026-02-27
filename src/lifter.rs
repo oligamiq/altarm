@@ -3,7 +3,8 @@ use crate::{
     relooper_adapter::{self, ReloopedFunction, ReloopedFunctions},
     wasm_emitter::{
         Addr, Addrs,
-        opcode_utils::{AsOpcode, Calculator as _, ImmOperand, PcOffsetOperand, RegOperand}, shaped_block_display::ShapedBlockDisplay as _,
+        opcode_utils::{AsOpcode, Calculator as _, ImmOperand, PcOffsetOperand, RegOperand},
+        shaped_block_display::ShapedBlockDisplay as _,
     },
 };
 use core::panic;
@@ -39,7 +40,7 @@ pub trait Transpose {
     fn transpose(self) -> Self::Output;
 }
 
-impl <T> Transpose for Option<IsReadOnly<T>> {
+impl<T> Transpose for Option<IsReadOnly<T>> {
     type Output = IsReadOnly<Option<T>>;
 
     fn transpose(self) -> Self::Output {
@@ -341,12 +342,10 @@ mod analyze {
 
         let addr_ref = history.before(cbz_id).walk_assign_addr(base_pc, reg_idx)?;
 
-        Some(
-            Addrs::IndirectJump {
-                default: target,
-                jump: data.peek_addr(addr_ref).transpose()
-            }
-        )
+        Some(Addrs::IndirectJump {
+            default: target,
+            jump: data.peek_addr(addr_ref).transpose(),
+        })
     }
 }
 
@@ -506,9 +505,14 @@ impl ExecutableRanges {
                             }
                         };
 
-                        if let Some(syscall) = history.last()
+                        if let Some(syscall) = history
+                            .last()
                             .and_then(|inst| check_assign(inst))
-                            .or_else(|| history.get(history.len().saturating_sub(2)).and_then(|inst| check_assign(inst)))
+                            .or_else(|| {
+                                history
+                                    .get(history.len().saturating_sub(2))
+                                    .and_then(|inst| check_assign(inst))
+                            })
                         {
                             visitor.svc_visit_mut(curr_addr, syscall, history, memory_region)
                         } else {
@@ -623,15 +627,17 @@ impl ExecutableRanges {
                 .insert(A::from(start_addr), current_block.build());
         }
 
+        let is_non_func_addr = |target: &A| {
+            if let Some(addr) = target.as_addr() {
+                !funcs.contains(&addr)
+            } else {
+                true
+            }
+        };
+
         // Validate CFG
         for block in cfg.blocks.values() {
-            for target in block.targets.iter().filter(|t| {
-                if let Some(addr) = t.as_addr() {
-                    !funcs.contains(&addr)
-                } else {
-                    true
-                }
-            }) {
+            for target in block.targets.iter().filter(is_non_func_addr) {
                 if !cfg.blocks.contains_key(&target) {
                     panic!(
                         "Block at {:?} has target {:?} which is not in the CFG! (Terminator: {:?})",
@@ -645,14 +651,8 @@ impl ExecutableRanges {
             let all_targets: FnvHashSet<A> = cfg
                 .blocks
                 .values()
-                .filter(|t| {
-                    if let Some(addr) = t.targets.iter().filter_map(|t| t.as_addr()).next() {
-                        !funcs.contains(&addr)
-                    } else {
-                        true
-                    }
-                })
                 .flat_map(|b| b.targets.iter())
+                .filter(is_non_func_addr)
                 .collect();
 
             let before_len = cfg.blocks.len();
@@ -664,13 +664,7 @@ impl ExecutableRanges {
         }
 
         for block in cfg.blocks.values() {
-            for target in block.targets.iter().filter(|t| {
-                if let Some(addr) = t.as_addr() {
-                    !funcs.contains(&addr)
-                } else {
-                    true
-                }
-            }) {
+            for target in block.targets.iter().filter(is_non_func_addr) {
                 if !cfg.blocks.contains_key(&target) {
                     panic!(
                         "Block at {:?} has target {:?} which is not in the CFG! (Terminator: {:?})",
