@@ -4,6 +4,7 @@ use crate::{
     util::ContainsAndIter,
     wasm_emitter::{
         Addr, Addrs,
+        instrs::func::analyze_br::Instrs,
         opcode_utils::{AsOpcode, Calculator as _, ImmOperand, PcOffsetOperand, RegOperand},
         shaped_block_display::ShapedBlockDisplay as _,
     },
@@ -419,11 +420,10 @@ impl ExecutableRanges {
         })
     }
 
-    fn simple_walk<V: CfgVisitorMut<ADDR = A>, A: AsAddr + RelooperLabel>(
+    fn simple_walk<'a, V: StepVisitor>(
         &self,
-        start: Addr,
         buffer: &[u8],
-        funcs: impl for<'a> ContainsAndIter<'a, Addr>,
+        funcs: impl ContainsAndIter<'a, Addr>,
         visitor: &mut V,
     ) {
         let mut funcs = funcs.iter().copied().collect::<Vec<_>>();
@@ -453,16 +453,16 @@ impl ExecutableRanges {
                     }
                 };
 
-                let operands = analyze::operands_reducer(&inst.operands);
+                history.push(inst);
 
-                todo!();
-
-                history.push((addr, inst, operands));
+                if visitor.visit(addr, &history) {
+                    break;
+                }
             }
         }
     }
 
-    fn walk_code<'a, V: CfgVisitorMut<ADDR = A>, A: AsAddr + RelooperLabel>(
+    fn walk_code<'a, V: CfgVisitor<ADDR = A>, A: AsAddr + RelooperLabel>(
         &self,
         start: Addr,
         buffer: &[u8],
@@ -500,33 +500,21 @@ impl ExecutableRanges {
                 let history = histories.get_history(curr_addr).unwrap_or_default();
                 let operands = analyze::operands_reducer(&inst.operands);
                 let next_addrs = match inst.opcode {
-                    Opcode::BL => {
-                        visitor.bl_visit_mut(curr_addr, &operands, history, memory_region)
-                    }
-                    Opcode::BLR => {
-                        visitor.blr_visit_mut(curr_addr, &operands, history, memory_region)
-                    }
-                    Opcode::B => visitor.b_visit_mut(curr_addr, &operands, history, memory_region),
-                    Opcode::BR => {
-                        visitor.br_visit_mut(curr_addr, &operands, history, memory_region)
-                    }
-                    Opcode::RET => {
-                        visitor.ret_visit_mut(curr_addr, &operands, history, memory_region)
-                    }
-                    Opcode::CBZ => {
-                        visitor.cbz_visit_mut(curr_addr, &operands, history, memory_region)
-                    }
+                    Opcode::BL => visitor.bl_visit(curr_addr, &operands, history, memory_region),
+                    Opcode::BLR => visitor.blr_visit(curr_addr, &operands, history, memory_region),
+                    Opcode::B => visitor.b_visit(curr_addr, &operands, history, memory_region),
+                    Opcode::BR => visitor.br_visit(curr_addr, &operands, history, memory_region),
+                    Opcode::RET => visitor.ret_visit(curr_addr, &operands, history, memory_region),
+                    Opcode::CBZ => visitor.cbz_visit(curr_addr, &operands, history, memory_region),
                     Opcode::CBNZ => {
-                        visitor.cbnz_visit_mut(curr_addr, &operands, history, memory_region)
+                        visitor.cbnz_visit(curr_addr, &operands, history, memory_region)
                     }
-                    Opcode::TBZ => {
-                        visitor.tbz_visit_mut(curr_addr, &operands, history, memory_region)
-                    }
+                    Opcode::TBZ => visitor.tbz_visit(curr_addr, &operands, history, memory_region),
                     Opcode::TBNZ => {
-                        visitor.tbnz_visit_mut(curr_addr, &operands, history, memory_region)
+                        visitor.tbnz_visit(curr_addr, &operands, history, memory_region)
                     }
                     Opcode::Bcc(_) => {
-                        visitor.bcc_visit_mut(curr_addr, &operands, history, memory_region)
+                        visitor.bcc_visit(curr_addr, &operands, history, memory_region)
                     }
                     Opcode::SVC => {
                         let check_assign = |inst: &Instruction| {
@@ -549,7 +537,7 @@ impl ExecutableRanges {
                                     .and_then(|inst| check_assign(inst))
                             })
                         {
-                            visitor.svc_visit_mut(curr_addr, syscall, history, memory_region)
+                            visitor.svc_visit(curr_addr, syscall, history, memory_region)
                         } else {
                             None
                         }
@@ -726,11 +714,18 @@ impl AsAddr for Addr {
     }
 }
 
+trait StepVisitor {
+    /// もし、trueを返すとそれ以上進まなくなる。
+    fn visit<'a, I: Instrs<'a>>(&mut self, pc: Addr, history: I) -> bool
+    where
+        <I as IntoIterator>::IntoIter: ExactSizeIterator + DoubleEndedIterator;
+}
+
 #[allow(unused_variables)]
-trait CfgVisitorMut {
+trait CfgVisitor {
     type ADDR: AsAddr;
 
-    fn bl_visit_mut(
+    fn bl_visit(
         &mut self,
         pc: Addr,
         operands: &[Operand],
@@ -739,7 +734,7 @@ trait CfgVisitorMut {
     ) -> Option<Addrs<Self::ADDR>> {
         None
     }
-    fn blr_visit_mut(
+    fn blr_visit(
         &mut self,
         pc: Addr,
         operands: &[Operand],
@@ -748,7 +743,7 @@ trait CfgVisitorMut {
     ) -> Option<Addrs<Self::ADDR>> {
         None
     }
-    fn b_visit_mut(
+    fn b_visit(
         &mut self,
         pc: Addr,
         operands: &[Operand],
@@ -757,7 +752,7 @@ trait CfgVisitorMut {
     ) -> Option<Addrs<Self::ADDR>> {
         None
     }
-    fn br_visit_mut(
+    fn br_visit(
         &mut self,
         pc: Addr,
         operands: &[Operand],
@@ -766,7 +761,7 @@ trait CfgVisitorMut {
     ) -> Option<Addrs<Self::ADDR>> {
         None
     }
-    fn ret_visit_mut(
+    fn ret_visit(
         &mut self,
         pc: Addr,
         operands: &[Operand],
@@ -775,7 +770,7 @@ trait CfgVisitorMut {
     ) -> Option<Addrs<Self::ADDR>> {
         None
     }
-    fn cbz_visit_mut(
+    fn cbz_visit(
         &mut self,
         pc: Addr,
         operands: &[Operand],
@@ -784,7 +779,7 @@ trait CfgVisitorMut {
     ) -> Option<Addrs<Self::ADDR>> {
         None
     }
-    fn cbnz_visit_mut(
+    fn cbnz_visit(
         &mut self,
         pc: Addr,
         operands: &[Operand],
@@ -793,7 +788,7 @@ trait CfgVisitorMut {
     ) -> Option<Addrs<Self::ADDR>> {
         None
     }
-    fn tbz_visit_mut(
+    fn tbz_visit(
         &mut self,
         pc: Addr,
         operands: &[Operand],
@@ -802,7 +797,7 @@ trait CfgVisitorMut {
     ) -> Option<Addrs<Self::ADDR>> {
         None
     }
-    fn tbnz_visit_mut(
+    fn tbnz_visit(
         &mut self,
         pc: Addr,
         operands: &[Operand],
@@ -811,7 +806,7 @@ trait CfgVisitorMut {
     ) -> Option<Addrs<Self::ADDR>> {
         None
     }
-    fn bcc_visit_mut(
+    fn bcc_visit(
         &mut self,
         pc: Addr,
         operands: &[Operand],
@@ -820,7 +815,7 @@ trait CfgVisitorMut {
     ) -> Option<Addrs<Self::ADDR>> {
         None
     }
-    fn svc_visit_mut(
+    fn svc_visit(
         &mut self,
         pc: Addr,
         syscall: u32,
@@ -832,29 +827,29 @@ trait CfgVisitorMut {
 }
 
 #[derive(Debug, Default, Clone, Copy)]
-struct DefaultCfgVisitorMut;
+struct DefaultCfgVisitor;
 
-impl DefaultCfgVisitorMut {
+impl DefaultCfgVisitor {
     pub const fn new() -> Self {
         Self
     }
 
-    pub fn cb_visit_mut(
+    pub fn cb_visit(
         &mut self,
         pc: Addr,
         operands: &[Operand],
-    ) -> Option<Addrs<<DefaultCfgVisitorMut as CfgVisitorMut>::ADDR>> {
+    ) -> Option<Addrs<<DefaultCfgVisitor as CfgVisitor>::ADDR>> {
         Some(Addrs::NextAndJump {
             jump: pc + PcOffsetOperand::from(&operands[1]).calc(), // Target if condition is true
             next: pc + 4, // Fallthrough to next instruction if condition is false
         })
     }
 
-    pub fn tb_visit_mut(
+    pub fn tb_visit(
         &mut self,
         pc: Addr,
         operands: &[Operand],
-    ) -> Option<Addrs<<DefaultCfgVisitorMut as CfgVisitorMut>::ADDR>> {
+    ) -> Option<Addrs<<DefaultCfgVisitor as CfgVisitor>::ADDR>> {
         Some(Addrs::NextAndJump {
             jump: pc + PcOffsetOperand::from(&operands[2]).calc(), // Target if condition is true
             next: pc + 4, // Fallthrough to next instruction if condition is false
@@ -862,10 +857,10 @@ impl DefaultCfgVisitorMut {
     }
 }
 
-impl CfgVisitorMut for DefaultCfgVisitorMut {
+impl CfgVisitor for DefaultCfgVisitor {
     type ADDR = Addr;
 
-    fn b_visit_mut(
+    fn b_visit(
         &mut self,
         pc: Addr,
         operands: &[Operand],
@@ -877,7 +872,7 @@ impl CfgVisitorMut for DefaultCfgVisitorMut {
         ))
     }
 
-    fn ret_visit_mut(
+    fn ret_visit(
         &mut self,
         _: Addr,
         _: &[Operand],
@@ -887,47 +882,47 @@ impl CfgVisitorMut for DefaultCfgVisitorMut {
         Some(Addrs::None) // Return has no targets
     }
 
-    fn cbz_visit_mut(
+    fn cbz_visit(
         &mut self,
         pc: Addr,
         operands: &[Operand],
         _: &[Instruction],
         _: &MemoryRegion,
     ) -> Option<Addrs<Self::ADDR>> {
-        self.cb_visit_mut(pc, operands)
+        self.cb_visit(pc, operands)
     }
 
-    fn cbnz_visit_mut(
+    fn cbnz_visit(
         &mut self,
         pc: Addr,
         operands: &[Operand],
         _: &[Instruction],
         _: &MemoryRegion,
     ) -> Option<Addrs<Self::ADDR>> {
-        self.cb_visit_mut(pc, operands)
+        self.cb_visit(pc, operands)
     }
 
-    fn tbz_visit_mut(
+    fn tbz_visit(
         &mut self,
         pc: Addr,
         operands: &[Operand],
         _: &[Instruction],
         _: &MemoryRegion,
     ) -> Option<Addrs<Self::ADDR>> {
-        self.tb_visit_mut(pc, operands)
+        self.tb_visit(pc, operands)
     }
 
-    fn tbnz_visit_mut(
+    fn tbnz_visit(
         &mut self,
         pc: Addr,
         operands: &[Operand],
         _: &[Instruction],
         _: &MemoryRegion,
     ) -> Option<Addrs<Self::ADDR>> {
-        self.tb_visit_mut(pc, operands)
+        self.tb_visit(pc, operands)
     }
 
-    fn bcc_visit_mut(
+    fn bcc_visit(
         &mut self,
         pc: Addr,
         operands: &[Operand],
@@ -940,7 +935,7 @@ impl CfgVisitorMut for DefaultCfgVisitorMut {
         })
     }
 
-    fn svc_visit_mut(
+    fn svc_visit(
         &mut self,
         _: Addr,
         syscall: u32,
@@ -954,7 +949,7 @@ impl CfgVisitorMut for DefaultCfgVisitorMut {
         }
     }
 
-    fn br_visit_mut(
+    fn br_visit(
         &mut self,
         pc: Addr,
         operands: &[Operand],
@@ -1021,13 +1016,41 @@ impl Lifter {
 
         let memory_region = MemoryRegion::new(elf, buffer);
 
+        pub struct SvcExitFuncCollector {
+            pub exit_funcs: FnvHashSet<Addr>,
+        }
+        impl StepVisitor for SvcExitFuncCollector {
+            fn visit<'a, I: Instrs<'a>>(&mut self, pc: Addr, history: I) -> bool
+            where
+                <I as IntoIterator>::IntoIter: ExactSizeIterator + DoubleEndedIterator,
+            {
+                let last = if let Some(last) = history.into_iter().last() {
+                    last
+                } else {
+                    return false;
+                };
+
+                if let Opcode::SVC = last.opcode {
+                    todo!();
+                }
+
+                false
+            }
+        }
+
+        let mut svc_exit_funcs = SvcExitFuncCollector {
+            exit_funcs: FnvHashSet::default(),
+        };
+
+        executable_ranges.simple_walk(buffer, &first_func_addrs, &mut svc_exit_funcs);
+
         // 関数ごとにCFGを構築し、Reloopする。
         let mut relooped_functions = first_func_addrs
             .iter()
             .copied()
             .map(|entry_addr| {
                 println!("Lifting function at entry point 0x{:x}", entry_addr);
-                let mut visitor = DefaultCfgVisitorMut::new();
+                let mut visitor = DefaultCfgVisitor::new();
                 let cfg = executable_ranges.walk_code(
                     entry_addr,
                     buffer,

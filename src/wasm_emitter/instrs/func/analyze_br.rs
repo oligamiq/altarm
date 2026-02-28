@@ -1,4 +1,3 @@
-use core::slice;
 use std::iter;
 
 use yaxpeax_arm::armv8::a64::{Instruction, Opcode, Operand, SizeCode};
@@ -8,27 +7,44 @@ use crate::wasm_emitter::{
     opcode_utils::{AsOpcode as _, PcOffsetOperand},
 };
 
+pub trait Instrs<'a>: IntoIterator<Item = &'a Instruction> + Copy
+where
+    Self::IntoIter: DoubleEndedIterator + ExactSizeIterator,
+{
+    fn last(self) -> Option<&'a Instruction> {
+        self.into_iter().rev().next()
+    }
+}
+
+impl <'a, T: IntoIterator<Item = &'a Instruction> + Copy> Instrs<'a> for T where T::IntoIter: DoubleEndedIterator + ExactSizeIterator {}
+
 #[derive(Debug, Clone, Copy)]
-pub enum Analyzer<'a> {
+pub enum Analyzer<'a, T: IntoIterator<Item = &'a Instruction> + Copy>
+where
+    T::IntoIter: DoubleEndedIterator + ExactSizeIterator,
+{
     Before {
-        refer: &'a [Instruction],
+        refer: T,
         after: usize,
     },
     Middle {
         before: usize,
-        refer: &'a [Instruction],
+        refer: T,
         after: usize,
     },
     After {
         before: usize,
-        refer: &'a [Instruction],
+        refer: T,
     },
     All {
-        refer: &'a [Instruction],
+        refer: T,
     },
 }
 
-impl<'a> Analyzer<'a> {
+impl<'a, T: IntoIterator<Item = &'a Instruction> + Copy> Analyzer<'a, T>
+where
+    T::IntoIter: DoubleEndedIterator + ExactSizeIterator,
+{
     pub fn walk_reg(self, mut reg_idx: u16) -> Option<(&'a Instruction, usize, u16)> {
         for (idx, inst) in self.walk_imm() {
             if let Some((dest, src)) = inst.as_mov() {
@@ -59,7 +75,7 @@ impl<'a> Analyzer<'a> {
             "Walking instructions to find address assigned to register x{}...",
             reg_idx
         );
-        let (ldr, ldr_id, reg_idx) = self.walk_reg(reg_idx)?;
+        let (ldr, ldr_id, reg_idx) = self.clone().walk_reg(reg_idx)?;
         match ldr.opcode {
             Opcode::LDR => {
                 if let Operand::RegPreIndex(_, ldr_offset, false) = ldr.operands[1] {
@@ -133,29 +149,29 @@ impl<'a> Analyzer<'a> {
     fn walk_imm(
         self,
     ) -> AnalyzeIter<
-        iter::Rev<iter::Take<iter::Enumerate<slice::Iter<'a, Instruction>>>>,
-        iter::Skip<iter::Rev<iter::Take<iter::Enumerate<slice::Iter<'a, Instruction>>>>>,
-        iter::Skip<iter::Rev<iter::Enumerate<slice::Iter<'a, Instruction>>>>,
-        iter::Rev<iter::Enumerate<slice::Iter<'a, Instruction>>>,
+        iter::Rev<iter::Take<iter::Enumerate<T::IntoIter>>>,
+        iter::Skip<iter::Rev<iter::Take<iter::Enumerate<T::IntoIter>>>>,
+        iter::Skip<iter::Rev<iter::Enumerate<T::IntoIter>>>,
+        iter::Rev<iter::Enumerate<T::IntoIter>>,
         (usize, &'a Instruction),
     > {
         match self {
             Analyzer::Before { refer, after } => {
-                AnalyzeIter::A(refer.iter().enumerate().take(after).rev())
+                AnalyzeIter::A(refer.into_iter().enumerate().take(after).rev())
             }
             Analyzer::Middle {
                 before,
                 refer,
                 after,
-            } => AnalyzeIter::B(refer.iter().enumerate().take(after).rev().skip(before)),
+            } => AnalyzeIter::B(refer.into_iter().enumerate().take(after).rev().skip(before)),
             Analyzer::After { before, refer } => {
-                AnalyzeIter::C(refer.iter().enumerate().rev().skip(before))
+                AnalyzeIter::C(refer.into_iter().enumerate().rev().skip(before))
             }
-            Analyzer::All { refer } => AnalyzeIter::D(refer.iter().enumerate().rev()),
+            Analyzer::All { refer } => AnalyzeIter::D(refer.into_iter().enumerate().rev()),
         }
     }
 
-    fn refer(self) -> &'a [Instruction] {
+    fn refer(self) -> T {
         match self {
             Analyzer::Before { refer, .. } => refer,
             Analyzer::Middle { refer, .. } => refer,
@@ -204,37 +220,45 @@ where
     }
 }
 
-pub trait AnalyzeInstr<'a> {
-    fn before(&'a self, last: usize) -> Analyzer<'a>;
-    fn middle(&'a self, before: usize, after: usize) -> Analyzer<'a>;
-    fn after(&'a self, before: usize) -> Analyzer<'a>;
-    fn all(&'a self) -> Analyzer<'a>;
+pub trait AnalyzeInstr<'a, T: IntoIterator<Item = &'a Instruction> + Copy>
+where
+    T::IntoIter: DoubleEndedIterator + ExactSizeIterator,
+{
+    fn before(&'a self, last: usize) -> Analyzer<'a, T>;
+    fn middle(&'a self, before: usize, after: usize) -> Analyzer<'a, T>;
+    fn after(&'a self, before: usize) -> Analyzer<'a, T>;
+    fn all(&'a self) -> Analyzer<'a, T>;
 }
 
-impl AnalyzeInstr<'_> for &[Instruction] {
-    fn before(&self, last: usize) -> Analyzer<'_> {
+impl<'a, T: IntoIterator<Item = &'a Instruction> + Copy> AnalyzeInstr<'a, T> for T
+where
+    T::IntoIter: DoubleEndedIterator + ExactSizeIterator,
+{
+    fn before(&self, last: usize) -> Analyzer<'a, T> {
         Analyzer::Before {
-            refer: self,
+            refer: self.clone(),
             after: last,
         }
     }
 
-    fn middle(&self, before: usize, after: usize) -> Analyzer<'_> {
+    fn middle(&self, before: usize, after: usize) -> Analyzer<'a, T> {
         Analyzer::Middle {
             before,
-            refer: self,
+            refer: self.clone(),
             after,
         }
     }
 
-    fn after(&self, before: usize) -> Analyzer<'_> {
+    fn after(&self, before: usize) -> Analyzer<'a, T> {
         Analyzer::After {
             before,
-            refer: self,
+            refer: self.clone(),
         }
     }
 
-    fn all(&self) -> Analyzer<'_> {
-        Analyzer::All { refer: self }
+    fn all(&self) -> Analyzer<'a, T> {
+        Analyzer::All {
+            refer: self.clone(),
+        }
     }
 }
