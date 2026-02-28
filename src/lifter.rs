@@ -1,6 +1,7 @@
 use crate::{
     cfg::{BasicBlockBuilder, ControlFlowGraph},
     relooper_adapter::{self, ReloopedFunction, ReloopedFunctions},
+    util::ContainsAndIter,
     wasm_emitter::{
         Addr, Addrs,
         opcode_utils::{AsOpcode, Calculator as _, ImmOperand, PcOffsetOperand, RegOperand},
@@ -216,11 +217,11 @@ impl DecodingInstr {
     }
 
     // 追加に成功した場合、trueを返す
-    pub fn add_instr(
+    pub fn add_instr<'a>(
         &mut self,
         index: Addr,
         instr: Instruction,
-        func_addrs: &FnvHashSet<Addr>,
+        func_addrs: impl ContainsAndIter<'a, Addr>,
     ) -> bool {
         match (
             self.last_pos_and_contains(index),
@@ -251,7 +252,7 @@ impl DecodingInstr {
     }
 
     // 追加された関数アドレスで既存の範囲を分割する
-    pub fn update_func_addrs_diff(
+    pub fn update_func_addrs_diff<'a>(
         &mut self,
         new_func_addrs: impl IntoIterator<Item = impl Borrow<Addr>>,
     ) {
@@ -386,15 +387,6 @@ impl ExecutableRanges {
         None
     }
 
-    pub fn get_true_range(&self, addr: Addr) -> Option<(usize, usize)> {
-        for &(start, end, offset) in &self.0 {
-            if addr >= start && addr < end {
-                return Some((offset, offset + (end - start) as usize));
-            }
-        }
-        None
-    }
-
     pub fn is_valid_address(&self, addr: Addr) -> bool {
         self.0
             .iter()
@@ -427,12 +419,55 @@ impl ExecutableRanges {
         })
     }
 
-    fn walk_code<V: CfgVisitorMut<ADDR = A>, A: AsAddr + RelooperLabel>(
+    fn simple_walk<V: CfgVisitorMut<ADDR = A>, A: AsAddr + RelooperLabel>(
+        &self,
+        start: Addr,
+        buffer: &[u8],
+        funcs: impl for<'a> ContainsAndIter<'a, Addr>,
+        visitor: &mut V,
+    ) {
+        let mut funcs = funcs.iter().copied().collect::<Vec<_>>();
+        funcs.sort();
+
+        let decoder = <ARMv8 as Arch>::Decoder::default();
+        for (func_addr, next_func_addr) in funcs
+            .iter()
+            .copied()
+            .zip(funcs.iter().copied().skip(1).map(Option::Some).chain(None))
+        {
+            let code = &buffer[self.get_true_address(func_addr).unwrap()..];
+
+            let mut reader = yaxpeax_arch::U8Reader::new(code);
+
+            let (_, end) = self.get_range(func_addr).unwrap();
+            let diff = next_func_addr.unwrap_or(end) - func_addr;
+
+            let mut history = Vec::with_capacity(diff as usize / 4);
+            for addr in (0..diff).step_by(4).map(|i| func_addr + i) {
+                let inst = match decoder.decode(&mut reader) {
+                    Ok(inst) => inst,
+                    Err(e) => {
+                        panic!(
+                            "Failed to decode instruction at address 0x{addr:x} in function starting at 0x{func_addr:x}: {e}",
+                        );
+                    }
+                };
+
+                let operands = analyze::operands_reducer(&inst.operands);
+
+                todo!();
+
+                history.push((addr, inst, operands));
+            }
+        }
+    }
+
+    fn walk_code<'a, V: CfgVisitorMut<ADDR = A>, A: AsAddr + RelooperLabel>(
         &self,
         start: Addr,
         buffer: &[u8],
         memory_region: &MemoryRegion,
-        funcs: &FnvHashSet<Addr>,
+        funcs: impl ContainsAndIter<'a, Addr>,
         visitor: &mut V,
     ) -> ControlFlowGraph<A> {
         let mut to_visit = VecDeque::<Addr>::new();
@@ -970,8 +1005,18 @@ impl Lifter {
             .collect::<FnvHashSet<Addr>>();
 
         println!("Identified function entry points from BL instructions:");
-        for addr in &first_func_addrs {
-            println!("  0x{:x}", addr);
+        for addr in first_func_addrs.iter().copied() {
+            let name = elf
+                .syms
+                .iter()
+                .find(|sym| addr == sym.st_value && sym.is_function())
+                .and_then(|sym| elf.strtab.get_at(sym.st_name));
+
+            if let Some(name) = name {
+                println!("  0x{:x}: {}", addr, name);
+            } else {
+                println!("  0x{:x}", addr);
+            }
         }
 
         let memory_region = MemoryRegion::new(elf, buffer);

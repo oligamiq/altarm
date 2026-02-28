@@ -3,6 +3,7 @@ pub mod lifter;
 pub mod loader;
 pub mod memory;
 pub mod relooper_adapter;
+pub mod util;
 pub mod wasm_emitter;
 
 use crate::wasm_emitter::Addr;
