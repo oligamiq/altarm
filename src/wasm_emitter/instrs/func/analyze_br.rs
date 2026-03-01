@@ -68,7 +68,10 @@ where
     type IntoIter = iter::Take<iter::Skip<T::IntoIter>>;
 
     fn into_iter(self) -> Self::IntoIter {
-        self.instrs.into_iter().skip(self.start).take(self.end - self.start)
+        self.instrs
+            .into_iter()
+            .skip(self.start)
+            .take(self.end - self.start)
     }
 }
 

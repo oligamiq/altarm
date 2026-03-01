@@ -361,7 +361,10 @@ where
             && matches!(inst.operands[0], Operand::Register(SizeCode::X, 8))
             && ImmOperand::is(&inst.operands[1])
         {
-            println!("Found potential syscall number assignment: {:?} with immediate operand {:?}", inst, inst.operands[1]);
+            println!(
+                "Found potential syscall number assignment: {:?} with immediate operand {:?}",
+                inst, inst.operands[1]
+            );
             Some(ImmOperand::from(&inst.operands[1]).calc() as u32)
         } else {
             None
@@ -991,6 +994,77 @@ impl CfgVisitor for DefaultCfgVisitor {
     }
 }
 
+macro_rules! impl_use_cfg_visitor {
+    ($($method:ident),*) => {
+        $(
+            impl_use_cfg_visitor!(@inner, $method);
+        )*
+    };
+
+    (@inner, svc_visit) => {
+        fn svc_visit(
+            &mut self,
+            pc: Addr,
+            syscall: u32,
+            history: &[Instruction],
+            memory_region: &MemoryRegion,
+        ) -> Option<Addrs<Self::ADDR>> {
+            self.default.svc_visit(pc, syscall, history, memory_region)
+        }
+    };
+
+    (@inner, $method:ident) => {
+        fn $method(
+            &mut self,
+            pc: Addr,
+            operands: &[Operand],
+            history: &[Instruction],
+            memory_region: &MemoryRegion,
+        ) -> Option<Addrs<Self::ADDR>> {
+            self.default.$method(pc, operands, history, memory_region)
+        }
+    };
+}
+
+#[derive(Debug)]
+struct WithExitCfgVisitor<'a> {
+    default: DefaultCfgVisitor,
+    exit_funcs: &'a FnvHashSet<Addr>,
+}
+
+impl<'a> WithExitCfgVisitor<'a> {
+    pub const fn new(exit_funcs: &'a FnvHashSet<Addr>) -> Self {
+        Self {
+            default: DefaultCfgVisitor::new(),
+            exit_funcs,
+        }
+    }
+}
+
+impl CfgVisitor for WithExitCfgVisitor<'_> {
+    type ADDR = Addr;
+
+    fn bl_visit(
+        &mut self,
+        pc: Addr,
+        operands: &[Operand],
+        _: &[Instruction],
+        _: &MemoryRegion,
+    ) -> Option<Addrs<Self::ADDR>> {
+        let target = pc + PcOffsetOperand::from(&operands[0]).calc();
+        if self.exit_funcs.contains(&target) {
+            Some(Addrs::None) // If it's a call to an exit function, it has no targets
+        } else {
+            None // For other calls, we don't know the targets
+        }
+    }
+
+    impl_use_cfg_visitor!(
+        blr_visit, b_visit, br_visit, ret_visit, cbz_visit, cbnz_visit, tbz_visit, tbnz_visit,
+        bcc_visit, svc_visit
+    );
+}
+
 pub struct Lifter;
 
 impl Lifter {
@@ -1021,11 +1095,13 @@ impl Lifter {
 
         let memory_region = MemoryRegion::new(elf, buffer);
 
+        #[derive(Debug, Default)]
         pub struct SvcExitFuncCollector {
+            pub changed: bool,
             pub exit_funcs: FnvHashSet<Addr>,
         }
         impl StepVisitor for SvcExitFuncCollector {
-            fn visit<'a, I: Instrs<'a>>(&mut self, func_addr: Addr, _: Addr, history: I) -> bool
+            fn visit<'a, I: Instrs<'a>>(&mut self, func_addr: Addr, pc: Addr, history: I) -> bool
             where
                 <I as IntoIterator>::IntoIter: ExactSizeIterator + DoubleEndedIterator,
             {
@@ -1035,30 +1111,45 @@ impl Lifter {
                     return false;
                 };
 
-                if !matches!(last.opcode, Opcode::SVC) {
-                    return false;
+                if last.is_unconditional_branch_target() {
+                    return true;
                 }
 
-                if let Some(syscall) = analyze_svc(&history.range(..history.into_iter().count() - 1)) {
-                    println!(
-                        "Function at 0x{:x} has SVC instruction with syscall number {}",
-                        func_addr, syscall
-                    );
-                    if syscall == 93 {
-                        self.exit_funcs.insert(func_addr);
-                        return true;
+                match last.opcode {
+                    Opcode::SVC => {
+                        if let Some(syscall) =
+                            analyze_svc(&history.range(..history.into_iter().count() - 1))
+                            && syscall == 93
+                        {
+                            self.changed = self.exit_funcs.insert(func_addr) || self.changed;
+                            return true;
+                        }
                     }
+                    Opcode::BL => {
+                        let target = pc + PcOffsetOperand::from(&last.operands[0]).calc();
+                        if self.exit_funcs.contains(&target) {
+                            self.changed = self.exit_funcs.insert(func_addr) || self.changed;
+                            return true;
+                        }
+                    }
+                    _ => return false,
                 }
 
                 false
             }
         }
 
-        let mut svc_exit_funcs = SvcExitFuncCollector {
-            exit_funcs: FnvHashSet::default(),
-        };
+        let mut svc_exit_funcs = SvcExitFuncCollector::default();
+        svc_exit_funcs.changed = true;
 
-        executable_ranges.simple_walk(buffer, &first_func_addrs, &mut svc_exit_funcs);
+        while svc_exit_funcs.changed {
+            println!(
+                "Walking code to find functions that call exit syscall, iteration with {} known exit functions",
+                svc_exit_funcs.exit_funcs.len()
+            );
+            svc_exit_funcs.changed = false;
+            executable_ranges.simple_walk(buffer, &first_func_addrs, &mut svc_exit_funcs);
+        }
 
         println!("Identified potential exit functions (functions that call exit syscall):");
         for addr in svc_exit_funcs.exit_funcs.iter().copied() {
@@ -1080,7 +1171,7 @@ impl Lifter {
             .copied()
             .map(|entry_addr| {
                 println!("Lifting function at entry point 0x{:x}", entry_addr);
-                let mut visitor = DefaultCfgVisitor::new();
+                let mut visitor = WithExitCfgVisitor::new(&svc_exit_funcs.exit_funcs);
                 let cfg = executable_ranges.walk_code(
                     entry_addr,
                     buffer,

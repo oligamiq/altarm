@@ -215,6 +215,9 @@ pub trait AsOpcode {
 
     // そのregが変更されるかどうかを判定する。
     fn as_write(&self, reg: u16) -> bool;
+
+    // BL、BLRを除く、どこかに分岐する命令であれば、trueを返す。
+    fn is_unconditional_branch_target(&self) -> bool;
 }
 
 impl AsOpcode for Instruction {
@@ -289,5 +292,19 @@ impl AsOpcode for Instruction {
             _ => {}
         }
         false
+    }
+
+    fn is_unconditional_branch_target(&self) -> bool {
+        matches!(
+            self.opcode,
+            Opcode::B
+                | Opcode::BR
+                | Opcode::RET
+                | Opcode::CBZ
+                | Opcode::CBNZ
+                | Opcode::TBZ
+                | Opcode::TBNZ
+                | Opcode::Bcc(_)
+        )
     }
 }
