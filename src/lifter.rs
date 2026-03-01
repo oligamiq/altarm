@@ -351,6 +351,30 @@ mod analyze {
     }
 }
 
+// svc命令を含んでいないhistoryから、svc命令のシステムコール番号を推測する。
+fn analyze_svc<'a, I: Instrs<'a>>(history: I) -> Option<u32>
+where
+    I::IntoIter: DoubleEndedIterator + ExactSizeIterator,
+{
+    let check_assign = |inst: &Instruction| {
+        if matches!(inst.opcode, Opcode::MOVZ | Opcode::MOVK)
+            && matches!(inst.operands[0], Operand::Register(SizeCode::X, 8))
+            && ImmOperand::is(&inst.operands[1])
+        {
+            println!("Found potential syscall number assignment: {:?} with immediate operand {:?}", inst, inst.operands[1]);
+            Some(ImmOperand::from(&inst.operands[1]).calc() as u32)
+        } else {
+            None
+        }
+    };
+
+    history
+        .into_iter()
+        .rev()
+        .take(2)
+        .find_map(|inst| check_assign(inst))
+}
+
 #[derive(Debug)]
 pub struct ExecutableRanges(FnvHashSet<(Addr, Addr, usize)>);
 
@@ -455,7 +479,7 @@ impl ExecutableRanges {
 
                 history.push(inst);
 
-                if visitor.visit(addr, &history) {
+                if visitor.visit(func_addr, addr, &history) {
                     break;
                 }
             }
@@ -517,26 +541,7 @@ impl ExecutableRanges {
                         visitor.bcc_visit(curr_addr, &operands, history, memory_region)
                     }
                     Opcode::SVC => {
-                        let check_assign = |inst: &Instruction| {
-                            if matches!(inst.opcode, Opcode::MOVZ | Opcode::MOVK)
-                                && matches!(operands[0], Operand::Register(SizeCode::X, 8))
-                                && ImmOperand::is(&operands[1])
-                            {
-                                Some(ImmOperand::from(&operands[1]).calc() as u32)
-                            } else {
-                                None
-                            }
-                        };
-
-                        if let Some(syscall) = history
-                            .last()
-                            .and_then(|inst| check_assign(inst))
-                            .or_else(|| {
-                                history
-                                    .get(history.len().saturating_sub(2))
-                                    .and_then(|inst| check_assign(inst))
-                            })
-                        {
+                        if let Some(syscall) = analyze_svc(history) {
                             visitor.svc_visit(curr_addr, syscall, history, memory_region)
                         } else {
                             None
@@ -716,7 +721,7 @@ impl AsAddr for Addr {
 
 trait StepVisitor {
     /// もし、trueを返すとそれ以上進まなくなる。
-    fn visit<'a, I: Instrs<'a>>(&mut self, pc: Addr, history: I) -> bool
+    fn visit<'a, I: Instrs<'a>>(&mut self, func_addr: Addr, pc: Addr, history: I) -> bool
     where
         <I as IntoIterator>::IntoIter: ExactSizeIterator + DoubleEndedIterator;
 }
@@ -1020,7 +1025,7 @@ impl Lifter {
             pub exit_funcs: FnvHashSet<Addr>,
         }
         impl StepVisitor for SvcExitFuncCollector {
-            fn visit<'a, I: Instrs<'a>>(&mut self, pc: Addr, history: I) -> bool
+            fn visit<'a, I: Instrs<'a>>(&mut self, func_addr: Addr, _: Addr, history: I) -> bool
             where
                 <I as IntoIterator>::IntoIter: ExactSizeIterator + DoubleEndedIterator,
             {
@@ -1030,8 +1035,19 @@ impl Lifter {
                     return false;
                 };
 
-                if let Opcode::SVC = last.opcode {
-                    todo!();
+                if !matches!(last.opcode, Opcode::SVC) {
+                    return false;
+                }
+
+                if let Some(syscall) = analyze_svc(&history.range(..history.into_iter().count() - 1)) {
+                    println!(
+                        "Function at 0x{:x} has SVC instruction with syscall number {}",
+                        func_addr, syscall
+                    );
+                    if syscall == 93 {
+                        self.exit_funcs.insert(func_addr);
+                        return true;
+                    }
                 }
 
                 false
@@ -1043,6 +1059,20 @@ impl Lifter {
         };
 
         executable_ranges.simple_walk(buffer, &first_func_addrs, &mut svc_exit_funcs);
+
+        println!("Identified potential exit functions (functions that call exit syscall):");
+        for addr in svc_exit_funcs.exit_funcs.iter().copied() {
+            let name = elf
+                .syms
+                .iter()
+                .find(|sym| addr == sym.st_value && sym.is_function())
+                .and_then(|sym| elf.strtab.get_at(sym.st_name));
+            if let Some(name) = name {
+                println!("  0x{:x}: {}", addr, name);
+            } else {
+                println!("  0x{:x}", addr);
+            }
+        }
 
         // 関数ごとにCFGを構築し、Reloopする。
         let mut relooped_functions = first_func_addrs

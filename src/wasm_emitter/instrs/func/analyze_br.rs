@@ -1,4 +1,4 @@
-use std::iter;
+use std::{iter, ops::RangeBounds};
 
 use yaxpeax_arm::armv8::a64::{Instruction, Opcode, Operand, SizeCode};
 
@@ -14,9 +14,68 @@ where
     fn last(self) -> Option<&'a Instruction> {
         self.into_iter().rev().next()
     }
+
+    fn nth_last<const N: usize>(self) -> Option<&'a Instruction> {
+        let mut iter = self.into_iter().rev();
+        for _ in 0..N {
+            iter.next()?;
+        }
+        iter.next()
+    }
+
+    fn len(self) -> usize {
+        self.into_iter().len()
+    }
+
+    fn range(self, range: impl RangeBounds<usize>) -> InstrsRange<'a, Self> {
+        let start = match range.start_bound() {
+            std::ops::Bound::Included(&s) => s,
+            std::ops::Bound::Excluded(&s) => s + 1,
+            std::ops::Bound::Unbounded => 0,
+        };
+        let end = match range.end_bound() {
+            std::ops::Bound::Included(&e) => e + 1,
+            std::ops::Bound::Excluded(&e) => e,
+            std::ops::Bound::Unbounded => self.len(),
+        };
+        InstrsRange::new(self, start, end)
+    }
 }
 
-impl <'a, T: IntoIterator<Item = &'a Instruction> + Copy> Instrs<'a> for T where T::IntoIter: DoubleEndedIterator + ExactSizeIterator {}
+pub struct InstrsRange<'a, T: IntoIterator<Item = &'a Instruction> + Copy>
+where
+    T::IntoIter: DoubleEndedIterator + ExactSizeIterator,
+{
+    instrs: T,
+    start: usize,
+    end: usize,
+}
+
+impl<'a, T: IntoIterator<Item = &'a Instruction> + Copy> InstrsRange<'a, T>
+where
+    T::IntoIter: DoubleEndedIterator + ExactSizeIterator,
+{
+    pub fn new(instrs: T, start: usize, end: usize) -> Self {
+        Self { instrs, start, end }
+    }
+}
+
+impl<'a, T: IntoIterator<Item = &'a Instruction> + Copy> IntoIterator for &InstrsRange<'a, T>
+where
+    T::IntoIter: DoubleEndedIterator + ExactSizeIterator,
+{
+    type Item = &'a Instruction;
+    type IntoIter = iter::Take<iter::Skip<T::IntoIter>>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.instrs.into_iter().skip(self.start).take(self.end - self.start)
+    }
+}
+
+impl<'a, T: IntoIterator<Item = &'a Instruction> + Copy> Instrs<'a> for T where
+    T::IntoIter: DoubleEndedIterator + ExactSizeIterator
+{
+}
 
 #[derive(Debug, Clone, Copy)]
 pub enum Analyzer<'a, T: IntoIterator<Item = &'a Instruction> + Copy>
