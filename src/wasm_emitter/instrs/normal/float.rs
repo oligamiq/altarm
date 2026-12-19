@@ -10,6 +10,42 @@ use crate::wasm_emitter::{
 };
 
 impl OpcodeContext {
+    /// Convert a signed W value to scalar S in the default FP environment.
+    pub fn emit_scvtf_s_w<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        let [
+            Operand::SIMDRegister(SIMDSizeCode::S, dest @ 0..=31),
+            src @ Operand::Register(SizeCode::W, 0..=31),
+            Operand::Nothing,
+            Operand::Nothing,
+        ] = inst.operands
+        else {
+            panic!("Unsupported scalar SCVTF arrangement (expected unscaled S, W): {inst:?}");
+        };
+
+        // Wasm converts a signed i32 with round-to-nearest, ties-to-even.
+        // Scalar S writes in the default FP model clear the upper V bits.
+        let mut pass = ctx.pass(token);
+        pass.const_(walrus::ir::Value::V128(0));
+        pass.reg_operand(&src)
+            .unop(UnaryOp::I32WrapI64)
+            .unop(UnaryOp::F32ConvertSI32)
+            .binop(BinaryOp::F32x4ReplaceLane { idx: 0 });
+        pass.vreg_set(usize::from(dest));
+    }
+
     pub fn emit_fmov<
         'a: 'b,
         'b,

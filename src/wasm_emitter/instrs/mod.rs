@@ -169,6 +169,7 @@ impl OpcodeContext {
                 self.emit_movi(ctx, token, inst);
             }
             Opcode::FMOV => self.emit_fmov(ctx, token, inst),
+            Opcode::SCVTF => self.emit_scvtf_s_w(ctx, token, inst),
             Opcode::FADD => self.emit_fadd(ctx, token, inst),
             Opcode::FCMP => self.emit_fcmp(ctx, token, inst),
             Opcode::FCCMP => self.emit_fccmp(ctx, token, inst),
