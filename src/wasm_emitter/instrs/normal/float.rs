@@ -10,6 +10,66 @@ use crate::wasm_emitter::{
 };
 
 impl OpcodeContext {
+    /// Round one scalar S or D toward zero in the default FP model.
+    ///
+    /// As with the existing scalar handlers, this does not emulate alternate
+    /// FPCR behavior or AArch64 FP status/exception side effects.
+    pub fn emit_frintz_scalar<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        use SIMDSizeCode::{D, S};
+
+        let (dest, source, extract, round, replace) = match inst.operands {
+            [
+                Operand::SIMDRegister(S, dest @ 0..=31),
+                Operand::SIMDRegister(S, source @ 0..=31),
+                Operand::Nothing,
+                Operand::Nothing,
+            ] => (
+                dest,
+                source,
+                UnaryOp::F32x4ExtractLane { idx: 0 },
+                UnaryOp::F32Trunc,
+                BinaryOp::F32x4ReplaceLane { idx: 0 },
+            ),
+            [
+                Operand::SIMDRegister(D, dest @ 0..=31),
+                Operand::SIMDRegister(D, source @ 0..=31),
+                Operand::Nothing,
+                Operand::Nothing,
+            ] => (
+                dest,
+                source,
+                UnaryOp::F64x2ExtractLane { idx: 0 },
+                UnaryOp::F64Trunc,
+                BinaryOp::F64x2ReplaceLane { idx: 0 },
+            ),
+            _ => panic!("Unsupported scalar FRINTZ arrangement: {inst:?}"),
+        };
+
+        // Scalar results replace only lane zero of a fresh zero vector. Read
+        // the source before writing the destination so an alias is harmless.
+        let mut pass = ctx.pass(token);
+        pass.const_(walrus::ir::Value::V128(0));
+        pass.vreg(usize::from(source))
+            .unop(extract)
+            .unop(round)
+            .binop(replace);
+        pass.vreg_set(usize::from(dest));
+    }
+
+
     pub fn emit_fmov<
         'a: 'b,
         'b,
