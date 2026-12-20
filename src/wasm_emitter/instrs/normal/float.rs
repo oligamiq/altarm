@@ -10,6 +10,48 @@ use crate::wasm_emitter::{
 };
 
 impl OpcodeContext {
+    /// Absolute value of a scalar S or D in the default FP model.
+    pub fn emit_fabs_scalar<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        use SIMDSizeCode::{D, S};
+
+        let (dest, src, mask) = match inst.operands {
+            [
+                Operand::SIMDRegister(S, dest @ 0..=31),
+                Operand::SIMDRegister(S, src @ 0..=31),
+                Operand::Nothing,
+                Operand::Nothing,
+            ] => (dest, src, 0x7fff_ffff_u128),
+            [
+                Operand::SIMDRegister(D, dest @ 0..=31),
+                Operand::SIMDRegister(D, src @ 0..=31),
+                Operand::Nothing,
+                Operand::Nothing,
+            ] => (dest, src, 0x7fff_ffff_ffff_ffff_u128),
+            _ => panic!("Unsupported scalar FABS arrangement: {inst:?}"),
+        };
+
+        // Clear only the scalar sign and the rest of Vd. The input is read
+        // before writing Vd, including when the two register names alias.
+        let mut pass = ctx.pass(token);
+        pass.vreg(usize::from(src))
+            .const_(walrus::ir::Value::V128(mask))
+            .binop(BinaryOp::V128And);
+        pass.vreg_set(usize::from(dest));
+    }
+
     pub fn emit_fmov<
         'a: 'b,
         'b,
