@@ -173,6 +173,7 @@ impl OpcodeContext {
             Opcode::FCMP => self.emit_fcmp(ctx, token, inst),
             Opcode::FCCMP => self.emit_fccmp(ctx, token, inst),
             Opcode::DUP => self.emit_dup(ctx, token, inst),
+            Opcode::CNT => self.emit_simd_cnt_bytes(ctx, token, inst),
             Opcode::CMEQ => self.emit_cmeq(ctx, token, inst),
             Opcode::NOT => self.emit_not(ctx, token, inst),
             Opcode::BIC => self.emit_bic(ctx, token, inst),

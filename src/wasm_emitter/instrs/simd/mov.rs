@@ -10,6 +10,48 @@ use crate::wasm_emitter::{
 };
 
 impl OpcodeContext {
+    /// Count set bits independently in each byte of a .8b or .16b vector.
+    pub fn emit_simd_cnt_bytes<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        use SIMDSizeCode::{B, D, Q};
+
+        let [
+            Operand::SIMDRegisterElements(dst_width, dest @ 0..=31, B),
+            Operand::SIMDRegisterElements(src_width, src @ 0..=31, B),
+            Operand::Nothing,
+            Operand::Nothing,
+        ] = inst.operands
+        else {
+            panic!("Unsupported SIMD CNT arrangement (expected .8b or .16b): {inst:?}");
+        };
+        assert!(
+            matches!((dst_width, src_width), (D, D) | (Q, Q)),
+            "Unsupported SIMD CNT arrangement (expected matched .8b or .16b): {inst:?}"
+        );
+
+        let mut pass = ctx.pass(token);
+        pass.vreg(usize::from(src)).unop(UnaryOp::I8x16Popcnt);
+        if dst_width == D {
+            // The Wasm operator counts the full vector; .8b writes only
+            // the low result and architecturally clears the upper 64 bits.
+            pass.const_(walrus::ir::Value::V128(u128::from(u64::MAX)))
+                .binop(BinaryOp::V128And);
+        }
+        pass.vreg_set(usize::from(dest));
+    }
+
     pub fn emit_xtn<
         'a: 'b,
         'b,
