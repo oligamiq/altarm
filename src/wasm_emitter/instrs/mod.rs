@@ -206,6 +206,9 @@ impl OpcodeContext {
             Opcode::UDIV => self.emit_udiv_w(ctx, token, inst),
             Opcode::SDIV => self.emit_sdiv_w(ctx, token, inst),
             Opcode::REV16 => self.emit_rev16_w(ctx, token, inst),
+            Opcode::REV32 if matches!(inst.operands[0], Operand::SIMDRegisterElements(..)) => {
+                self.emit_rev32_16b(ctx, token, inst)
+            }
             Opcode::REV64 => self.emit_rev64_16b(ctx, token, inst),
             Opcode::MSUB => self.emit_msub_w(ctx, token, inst),
             Opcode::UMAXV => self.emit_umaxv(ctx, token, inst),

@@ -10,6 +10,29 @@ use crate::wasm_emitter::{
 };
 
 impl OpcodeContext {
+    pub fn emit_rev32_16b<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        self.emit_rev_bytes_16b(
+            ctx,
+            token,
+            inst,
+            "REV32",
+            [3, 2, 1, 0, 7, 6, 5, 4, 11, 10, 9, 8, 15, 14, 13, 12],
+        );
+    }
+
     pub fn emit_rev64_16b<
         'a: 'b,
         'b,
@@ -24,6 +47,31 @@ impl OpcodeContext {
         token: &mut GhostToken<'brand>,
         inst: &Instruction,
     ) {
+        self.emit_rev_bytes_16b(
+            ctx,
+            token,
+            inst,
+            "REV64",
+            [7, 6, 5, 4, 3, 2, 1, 0, 15, 14, 13, 12, 11, 10, 9, 8],
+        );
+    }
+
+    fn emit_rev_bytes_16b<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+        mnemonic: &str,
+        indices: [u8; 16],
+    ) {
         let [
             Operand::SIMDRegisterElements(SIMDSizeCode::Q, dst, SIMDSizeCode::B),
             Operand::SIMDRegisterElements(SIMDSizeCode::Q, src, SIMDSizeCode::B),
@@ -31,16 +79,14 @@ impl OpcodeContext {
             Operand::Nothing,
         ] = inst.operands
         else {
-            unimplemented!("Unsupported SIMD REV64 .16B arrangement: {:?}", inst.operands);
+            unimplemented!("Unsupported SIMD {mnemonic} .16B arrangement: {:?}", inst.operands);
         };
 
-        // Shuffle takes two vectors. Only the first contributes lanes; the
-        // two 64-bit halves reverse independently and keep their positions.
+        // Only the first shuffle input supplies bytes. Read before writing
+        // so that the source and destination can be the same register.
         let mut out = ctx.pass(token);
         out.vreg(src as usize).vreg(src as usize);
-        out.instr(walrus::ir::I8x16Shuffle {
-            indices: [7, 6, 5, 4, 3, 2, 1, 0, 15, 14, 13, 12, 11, 10, 9, 8],
-        });
+        out.instr(walrus::ir::I8x16Shuffle { indices });
         out.vreg_set(dst as usize);
     }
 
