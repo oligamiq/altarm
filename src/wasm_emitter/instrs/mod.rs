@@ -175,6 +175,7 @@ impl OpcodeContext {
             Opcode::FCCMP => self.emit_fccmp(ctx, token, inst),
             Opcode::DUP => self.emit_dup(ctx, token, inst),
             Opcode::CMEQ => self.emit_cmeq(ctx, token, inst),
+            Opcode::CMTST => self.emit_cmtst_vector(ctx, token, inst),
             Opcode::NOT => self.emit_not(ctx, token, inst),
             Opcode::BSL => self.emit_bsl_16b(ctx, token, inst),
             Opcode::BIC => self.emit_bic(ctx, token, inst),

@@ -136,6 +136,57 @@ impl OpcodeContext {
         ctx.pass(token).vreg_set(dest as usize);
     }
 
+    pub fn emit_cmtst_vector<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        use SIMDSizeCode as S;
+
+        let [
+            Operand::SIMDRegisterElements(width, dst, lane),
+            Operand::SIMDRegisterElements(lhs_width, lhs, lhs_lane),
+            Operand::SIMDRegisterElements(rhs_width, rhs, rhs_lane),
+            Operand::Nothing,
+        ] = inst.operands
+        else {
+            unimplemented!("Unsupported SIMD CMTST vector arrangement: {:?}", inst.operands);
+        };
+        let cmp = match (width, lane) {
+            (S::D | S::Q, S::B) => BinaryOp::I8x16Ne,
+            (S::D | S::Q, S::H) => BinaryOp::I16x8Ne,
+            (S::D | S::Q, S::S) => BinaryOp::I32x4Ne,
+            (S::Q, S::D) => BinaryOp::I64x2Ne,
+            _ => unimplemented!("Unsupported SIMD CMTST vector arrangement: {:?}", inst.operands),
+        };
+        if (width, lane) != (lhs_width, lhs_lane) || (width, lane) != (rhs_width, rhs_lane) {
+            unimplemented!("Unsupported SIMD CMTST vector arrangement: {:?}", inst.operands);
+        }
+
+        // Test whether each lane has any shared set bits. Wasm's lane-wise NE
+        // returns an all-ones/zero mask; both source reads precede the write.
+        let mut out = ctx.pass(token);
+        out.vreg(lhs as usize).vreg(rhs as usize);
+        out.binop(BinaryOp::V128And);
+        out.const_(walrus::ir::Value::V128(0));
+        out.binop(cmp);
+        if width == S::D {
+            // A 64-bit Arm vector result clears the inactive high half of Vd.
+            out.const_(walrus::ir::Value::V128(u128::from(u64::MAX)));
+            out.binop(BinaryOp::V128And);
+        }
+        out.vreg_set(dst as usize);
+    }
+
     pub fn emit_cmhs<
         'a: 'b,
         'b,
