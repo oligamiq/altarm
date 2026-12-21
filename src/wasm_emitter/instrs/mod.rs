@@ -225,6 +225,9 @@ impl OpcodeContext {
             Opcode::SABDL => self.emit_sabdl_8b(ctx, token, inst),
             Opcode::SSUBL => self.emit_ssubl_4s(ctx, token, inst),
             Opcode::SADDLP => self.emit_saddlp_4s(ctx, token, inst),
+            Opcode::ADDP if matches!(inst.operands[0], Operand::SIMDRegisterElements(..)) => {
+                self.emit_addp_4s(ctx, token, inst)
+            }
             Opcode::SMIN if matches!(inst.operands[0], Operand::SIMDRegisterElements(..)) => {
                 self.emit_smin_4s(ctx, token, inst)
             }
