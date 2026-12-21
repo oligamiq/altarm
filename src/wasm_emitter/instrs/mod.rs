@@ -201,6 +201,7 @@ impl OpcodeContext {
             Opcode::INS => self.emit_ins(ctx, token, inst),
             Opcode::ADDV => self.emit_addv(ctx, token, inst),
             Opcode::SABDL => self.emit_sabdl_8b(ctx, token, inst),
+            Opcode::SADDLP => self.emit_saddlp_4s(ctx, token, inst),
             Opcode::SMINP => self.emit_sminp_4s(ctx, token, inst),
             Opcode::UMAXP => self.emit_umaxp_4s(ctx, token, inst),
             Opcode::NEG => self.emit_neg_4s(ctx, token, inst),
