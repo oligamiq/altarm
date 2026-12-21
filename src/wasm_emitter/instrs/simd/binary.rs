@@ -216,7 +216,26 @@ impl OpcodeContext {
             _ => unimplemented!("CMHS size {:?}", size),
         };
 
-        ctx.pass(token).vreg_set(dest as usize);
+        // The 64-bit vector forms (.8B/.4H/.2S) clear the upper half of Vd.
+        // The Wasm comparisons above always compute a full 128-bit mask.
+        let mut out = ctx.pass(token);
+        if let [
+            Operand::SIMDRegisterElements(
+                SIMDSizeCode::D,
+                _,
+                lane @ (SIMDSizeCode::B | SIMDSizeCode::H | SIMDSizeCode::S),
+            ),
+            Operand::SIMDRegisterElements(SIMDSizeCode::D, _, lhs_lane),
+            Operand::SIMDRegisterElements(SIMDSizeCode::D, _, rhs_lane),
+            Operand::Nothing,
+        ] = inst.operands
+            && lane == lhs_lane
+            && lane == rhs_lane
+        {
+            out.const_(walrus::ir::Value::V128(u128::from(u64::MAX)));
+            out.binop(BinaryOp::V128And);
+        }
+        out.vreg_set(dest as usize);
     }
 
     pub fn emit_orr_vector<
