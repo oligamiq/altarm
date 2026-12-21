@@ -24,6 +24,54 @@ impl OpcodeContext {
         token: &mut GhostToken<'brand>,
         inst: &Instruction,
     ) {
+        self.emit_trn_16b(
+            ctx,
+            token,
+            inst,
+            "TRN1",
+            [0, 16, 2, 18, 4, 20, 6, 22, 8, 24, 10, 26, 12, 28, 14, 30],
+        );
+    }
+
+    pub fn emit_trn2_16b<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        self.emit_trn_16b(
+            ctx,
+            token,
+            inst,
+            "TRN2",
+            [1, 17, 3, 19, 5, 21, 7, 23, 9, 25, 11, 27, 13, 29, 15, 31],
+        );
+    }
+
+    fn emit_trn_16b<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+        mnemonic: &str,
+        indices: [u8; 16],
+    ) {
         let [
             Operand::SIMDRegisterElements(SIMDSizeCode::Q, dst, SIMDSizeCode::B),
             Operand::SIMDRegisterElements(SIMDSizeCode::Q, lhs, SIMDSizeCode::B),
@@ -31,16 +79,14 @@ impl OpcodeContext {
             Operand::Nothing,
         ] = inst.operands
         else {
-            unimplemented!("Unsupported SIMD TRN1 .16B arrangement: {:?}", inst.operands);
+            unimplemented!("Unsupported SIMD {mnemonic} .16B arrangement: {:?}", inst.operands);
         };
 
-        // Treat the two input registers as 32 consecutive byte lanes and
-        // interleave their even-numbered lanes, including both halves.
+        // The shuffle indexes the second register from 16. Load both original
+        // vectors before selecting and interleaving the even/odd byte pairs.
         let mut out = ctx.pass(token);
         out.vreg(lhs as usize).vreg(rhs as usize);
-        out.instr(walrus::ir::I8x16Shuffle {
-            indices: [0, 16, 2, 18, 4, 20, 6, 22, 8, 24, 10, 26, 12, 28, 14, 30],
-        });
+        out.instr(walrus::ir::I8x16Shuffle { indices });
         out.vreg_set(dst as usize);
     }
 
