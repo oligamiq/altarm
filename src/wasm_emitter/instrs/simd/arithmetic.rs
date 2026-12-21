@@ -230,6 +230,44 @@ impl OpcodeContext {
         out.vreg_set(dst as usize);
     }
 
+    pub fn emit_urhadd_4s<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        let [
+            Operand::SIMDRegisterElements(SIMDSizeCode::Q, dst, SIMDSizeCode::S),
+            Operand::SIMDRegisterElements(SIMDSizeCode::Q, lhs, SIMDSizeCode::S),
+            Operand::SIMDRegisterElements(SIMDSizeCode::Q, rhs, SIMDSizeCode::S),
+            Operand::Nothing,
+        ] = inst.operands
+        else {
+            unimplemented!("Unsupported SIMD URHADD .4S arrangement: {:?}", inst.operands);
+        };
+
+        // Per lane, a+b = 2*(a|b) - (a^b). Subtract half the XOR
+        // rounded down from the OR to get the rounded-up mean without
+        // overflowing an intermediate 32-bit addition.
+        let mut out = ctx.pass(token);
+        out.vreg(lhs as usize).vreg(rhs as usize);
+        out.binop(BinaryOp::V128Or);
+        out.vreg(lhs as usize).vreg(rhs as usize);
+        out.binop(BinaryOp::V128Xor);
+        out.i32_const(1);
+        out.binop(BinaryOp::I32x4ShrU);
+        out.binop(BinaryOp::I32x4Sub);
+        out.vreg_set(dst as usize);
+    }
+
     pub fn emit_add_4s<
         'a: 'b,
         'b,
