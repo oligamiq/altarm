@@ -300,6 +300,18 @@ impl OpcodeContext {
                 out.binop(BinaryOp::F64x2Add);
                 out.vreg_set(*dest_idx as usize);
             }
+            (
+                Operand::SIMDRegisterElements(SIMDSizeCode::Q, dest_idx, SIMDSizeCode::S),
+                Operand::SIMDRegisterElements(SIMDSizeCode::Q, op1_idx, SIMDSizeCode::S),
+                Operand::SIMDRegisterElements(SIMDSizeCode::Q, op2_idx, SIMDSizeCode::S),
+            ) if matches!(inst.operands[3], Operand::Nothing) => {
+                // This is the decoded .4S form. Like the existing floating
+                // paths it follows Wasm's default rounding and FP model.
+                let mut out = ctx.pass(token);
+                out.vreg(*op1_idx as usize).vreg(*op2_idx as usize);
+                out.binop(BinaryOp::F32x4Add);
+                out.vreg_set(*dest_idx as usize);
+            }
             // Vector (Q register) f32x4 add
             (
                 Operand::SIMDRegister(SIMDSizeCode::Q, dest_idx),
