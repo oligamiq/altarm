@@ -143,7 +143,7 @@ fn fadd_4s_preserves_the_original_input_lanes_until_destination_is_written() {
 }
 
 #[test]
-fn fadd_retains_scalar_s_zeroing_and_the_2s_rejection() {
+fn fadd_retains_scalar_s_zeroing() {
     let scalar = 0x1e21_2800; // FADD S0, S0, S1.
     let inputs = [
         floats([2.5, -0.5, 250.0, 1.0]),
@@ -151,14 +151,70 @@ fn fadd_retains_scalar_s_zeroing_and_the_2s_rejection() {
         u128::MAX,
     ];
     assert_eq!(evaluate(scalar, inputs, 0), floats([1.25, 0.0, 0.0, 0.0]));
+}
 
-    let two_single = FADD_4S & !(1 << 30);
-    let inst = decode(two_single);
-    let error = std::panic::catch_unwind(|| emit(&inst, [0; 3], 0)).unwrap_err();
-    let message = error
-        .downcast_ref::<String>()
-        .map(String::as_str)
-        .or_else(|| error.downcast_ref::<&str>().copied())
-        .unwrap();
-    assert!(message.contains("FADD: unsupported operand combination"), "{message}");
+const FADD_2S: u32 = 0x0e21_d400; // FADD V0.2S, V0.2S, V1.2S.
+
+#[test]
+fn fadd_2s_rounds_both_low_lanes_and_clears_the_destination_high_half() {
+    use yaxpeax_arm::armv8::a64::{Operand, SIMDSizeCode};
+    use SIMDSizeCode::{D, S};
+    assert_eq!(
+        decode(FADD_2S).operands,
+        [
+            Operand::SIMDRegisterElements(D, 0, S),
+            Operand::SIMDRegisterElements(D, 0, S),
+            Operand::SIMDRegisterElements(D, 1, S),
+            Operand::Nothing,
+        ],
+    );
+    // Half-ULP inputs tie down for the even significand and up for the odd one.
+    let left = lane_bits([0x3f80_0000, 0x3f80_0001, 0x43fa_0000, 0xbf80_0000]);
+    let right = lane_bits([0x3380_0000, 0x3380_0000, 0x3f80_0000, 0xc000_0000]);
+    let expected = lane_bits([0x3f80_0000, 0x3f80_0002, 0, 0]);
+    assert_eq!(evaluate(FADD_2S | 2, [left, right, u128::MAX], 2), expected);
+
+    let left = floats([-0.0, 0.0, -5.0, -1.0]);
+    let right = floats([-0.0, -0.0, -5.0, -1.0]);
+    assert_eq!(
+        evaluate(FADD_2S | 2, [left, right, u128::MAX], 2),
+        floats([-0.0, 0.0, 0.0, 0.0]),
+    );
+}
+
+#[test]
+fn fadd_2s_preserves_both_input_registers_until_the_result_is_written() {
+    let inputs = [
+        floats([2.5, -0.5, 250.0, 1.0]),
+        floats([-1.25, 1.0, -50.0, 2.0]),
+        u128::MAX,
+    ];
+    let expected = floats([1.25, 0.5, 0.0, 0.0]);
+    for destination in 0..3 {
+        for (observed, old) in inputs.into_iter().enumerate() {
+            let wanted = if observed == destination { expected } else { old };
+            assert_eq!(
+                evaluate(FADD_2S | destination as u32, inputs, observed),
+                wanted,
+                "V{destination}/V{observed}",
+            );
+        }
+    }
+    let both_sources_v0 = FADD_2S & !(31 << 16);
+    assert_eq!(evaluate(both_sources_v0, inputs, 0), floats([5.0, -1.0, 0.0, 0.0]));
+}
+
+#[test]
+fn fadd_keeps_both_fp16_vector_arrangements_unsupported() {
+    // FADD V0.4H, V0.4H, V1.4H; setting Q chooses .8H.
+    for word in [0x0e41_1400, 0x4e41_1400] {
+        let inst = decode(word);
+        let error = std::panic::catch_unwind(|| emit(&inst, [0; 3], 0)).unwrap_err();
+        let message = error
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| error.downcast_ref::<&str>().copied())
+            .unwrap();
+        assert!(message.contains("FADD: unsupported operand combination"), "{word:08x}: {message}");
+    }
 }

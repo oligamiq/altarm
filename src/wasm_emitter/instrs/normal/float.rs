@@ -301,6 +301,25 @@ impl OpcodeContext {
                 out.vreg_set(*dest_idx as usize);
             }
             (
+                Operand::SIMDRegisterElements(SIMDSizeCode::D, dest_idx, SIMDSizeCode::S),
+                Operand::SIMDRegisterElements(SIMDSizeCode::D, op1_idx, SIMDSizeCode::S),
+                Operand::SIMDRegisterElements(SIMDSizeCode::D, op2_idx, SIMDSizeCode::S),
+            ) if matches!(inst.operands[3], Operand::Nothing) => {
+                // Mask inactive lanes before adding, so only the low two
+                // source lanes contribute and the upper half is positive zero.
+                // The active lanes follow the existing Wasm FP model.
+                let low_mask = u128::from(u64::MAX);
+                let mut out = ctx.pass(token);
+                out.vreg(*op1_idx as usize)
+                    .const_(walrus::ir::Value::V128(low_mask))
+                    .binop(BinaryOp::V128And);
+                out.vreg(*op2_idx as usize)
+                    .const_(walrus::ir::Value::V128(low_mask))
+                    .binop(BinaryOp::V128And);
+                out.binop(BinaryOp::F32x4Add);
+                out.vreg_set(*dest_idx as usize);
+            }
+            (
                 Operand::SIMDRegisterElements(SIMDSizeCode::Q, dest_idx, SIMDSizeCode::S),
                 Operand::SIMDRegisterElements(SIMDSizeCode::Q, op1_idx, SIMDSizeCode::S),
                 Operand::SIMDRegisterElements(SIMDSizeCode::Q, op2_idx, SIMDSizeCode::S),
