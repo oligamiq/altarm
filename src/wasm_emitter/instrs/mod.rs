@@ -3,7 +3,7 @@ use std::{borrow::Borrow, collections::HashMap};
 use fnv::FnvHashMap;
 use ghost_cell::GhostToken;
 use walrus::FunctionBuilder;
-use yaxpeax_arm::armv8::a64::Opcode;
+use yaxpeax_arm::armv8::a64::{Opcode, Operand};
 
 use crate::{
     wasm_emitter::{
@@ -129,6 +129,11 @@ impl OpcodeContext {
             Opcode::ADDS => self.emit_adds(ctx, token, inst),
             Opcode::ANDS => self.emit_ands(ctx, token, inst),
             Opcode::ADD => self.emit_add(ctx, token, inst),
+            Opcode::SUB
+                if matches!(inst.operands[0], Operand::SIMDRegisterElements(..)) =>
+            {
+                self.emit_sub_4s(ctx, token, inst)
+            }
             Opcode::SUB => self.emit_sub(ctx, token, inst),
             Opcode::AND => self.emit_and(ctx, token, inst),
             Opcode::ORR => self.emit_orr(ctx, token, inst),
