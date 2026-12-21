@@ -10,6 +10,45 @@ use crate::wasm_emitter::{
 };
 
 impl OpcodeContext {
+    pub fn emit_sminp_4s<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        let [
+            Operand::SIMDRegisterElements(SIMDSizeCode::Q, dst, SIMDSizeCode::S),
+            Operand::SIMDRegisterElements(SIMDSizeCode::Q, lhs, SIMDSizeCode::S),
+            Operand::SIMDRegisterElements(SIMDSizeCode::Q, rhs, SIMDSizeCode::S),
+            Operand::Nothing,
+        ] = inst.operands
+        else {
+            unimplemented!("Unsupported SIMD SMINP .4S arrangement: {:?}", inst.operands);
+        };
+
+        // The even/odd selectors form two vectors in [lhs0, lhs1, rhs0,
+        // rhs1] pair order. Read both input registers before any write.
+        let mut out = ctx.pass(token);
+        out.vreg(lhs as usize).vreg(rhs as usize);
+        out.instr(walrus::ir::I8x16Shuffle {
+            indices: [0, 1, 2, 3, 8, 9, 10, 11, 16, 17, 18, 19, 24, 25, 26, 27],
+        });
+        out.vreg(lhs as usize).vreg(rhs as usize);
+        out.instr(walrus::ir::I8x16Shuffle {
+            indices: [4, 5, 6, 7, 12, 13, 14, 15, 20, 21, 22, 23, 28, 29, 30, 31],
+        });
+        out.binop(BinaryOp::I32x4MinS);
+        out.vreg_set(dst as usize);
+    }
+
     pub fn emit_sabdl_8b<
         'a: 'b,
         'b,
