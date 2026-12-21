@@ -124,6 +124,40 @@ impl OpcodeContext {
         out.vreg_set(dst as usize);
     }
 
+    pub fn emit_zip1_16b<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        let [
+            Operand::SIMDRegisterElements(SIMDSizeCode::Q, dst, SIMDSizeCode::B),
+            Operand::SIMDRegisterElements(SIMDSizeCode::Q, lhs, SIMDSizeCode::B),
+            Operand::SIMDRegisterElements(SIMDSizeCode::Q, rhs, SIMDSizeCode::B),
+            Operand::Nothing,
+        ] = inst.operands
+        else {
+            unimplemented!("Unsupported SIMD ZIP1 .16B arrangement: {:?}", inst.operands);
+        };
+
+        // Use the low eight bytes of each input in alternating order.
+        // Both reads precede the write, including when a source aliases Vd.
+        let mut out = ctx.pass(token);
+        out.vreg(lhs as usize).vreg(rhs as usize);
+        out.instr(walrus::ir::I8x16Shuffle {
+            indices: [0, 16, 1, 17, 2, 18, 3, 19, 4, 20, 5, 21, 6, 22, 7, 23],
+        });
+        out.vreg_set(dst as usize);
+    }
+
     pub fn emit_uzp1<
         'a: 'b,
         'b,

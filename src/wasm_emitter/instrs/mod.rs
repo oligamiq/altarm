@@ -220,6 +220,7 @@ impl OpcodeContext {
             Opcode::UZP1 => self.emit_uzp1(ctx, token, inst),
             Opcode::TRN1 => self.emit_trn1_16b(ctx, token, inst),
             Opcode::TRN2 => self.emit_trn2_16b(ctx, token, inst),
+            Opcode::ZIP1 => self.emit_zip1_16b(ctx, token, inst),
             Opcode::INS => self.emit_ins(ctx, token, inst),
             Opcode::ADDV => self.emit_addv(ctx, token, inst),
             Opcode::SABDL => self.emit_sabdl_8b(ctx, token, inst),
