@@ -205,6 +205,9 @@ impl OpcodeContext {
             Opcode::SMOV => self.emit_smov_w_b(ctx, token, inst),
             Opcode::CMHS => self.emit_cmhs(ctx, token, inst),
             Opcode::CMHI => self.emit_cmhi_4s(ctx, token, inst),
+            Opcode::CMGT if matches!(inst.operands[2], Operand::SIMDRegisterElements(..)) => {
+                self.emit_cmgt_4s(ctx, token, inst)
+            }
             Opcode::XTN => self.emit_xtn(ctx, token, inst),
             Opcode::UZP1 => self.emit_uzp1(ctx, token, inst),
             Opcode::TRN1 => self.emit_trn1_16b(ctx, token, inst),
