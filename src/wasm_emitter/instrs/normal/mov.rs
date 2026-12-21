@@ -134,6 +134,28 @@ impl OpcodeContext {
         inst: &Instruction,
     ) {
         let dest = &inst.operands[0];
+        if let [
+            Operand::SIMDRegisterElements(
+                width @ (SIMDSizeCode::D | SIMDSizeCode::Q),
+                dst,
+                SIMDSizeCode::B,
+            ),
+            Operand::ImmShift(imm @ 0..=255, 0),
+            Operand::Nothing,
+            Operand::Nothing,
+        ] = inst.operands
+        {
+            // For byte MOVI the decoded immediate is one byte, not the
+            // complete vector constant. The .8B form zeroes the upper half.
+            let count = if width == SIMDSizeCode::Q { 16 } else { 8 };
+            let mut lanes = [0_u8; 16];
+            lanes[..count].fill(imm as u8);
+            let mut out = ctx.pass(token);
+            out.const_(walrus::ir::Value::V128(u128::from_le_bytes(lanes)));
+            out.vreg_set(dst as usize);
+            return;
+        }
+
         let imm_op = &inst.operands[1];
 
         let val: u128 = match imm_op {
@@ -287,6 +309,43 @@ impl OpcodeContext {
         }
 
         ctx.pass(token).reg_operand_set(dest);
+    }
+
+    pub fn emit_smov_w_b<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        let [
+            Operand::Register(SizeCode::W, dst),
+            Operand::SIMDRegisterElementsLane(SIMDSizeCode::Q, src, SIMDSizeCode::B, lane @ 0..=15),
+            Operand::Nothing,
+            Operand::Nothing,
+        ] = inst.operands
+        else {
+            unimplemented!("Unsupported SMOV W, V.B[lane] arrangement: {:?}", inst.operands);
+        };
+
+        if dst == 31 {
+            return;
+        }
+
+        // Extract the signed byte to a word, then clear the upper bits of Xd
+        // as required by any write to its Wd view.
+        let mut out = ctx.pass(token);
+        out.vreg(src as usize)
+            .unop(UnaryOp::I8x16ExtractLaneS { idx: lane });
+        out.unop(UnaryOp::I64ExtendUI32);
+        out.reg_with_zero_set(dst as usize);
     }
 
     pub fn emit_umov<

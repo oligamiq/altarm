@@ -10,6 +10,38 @@ use crate::wasm_emitter::{
 };
 
 impl OpcodeContext {
+    pub fn emit_bsl_16b<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        let [
+            Operand::SIMDRegisterElements(SIMDSizeCode::Q, dst, SIMDSizeCode::B),
+            Operand::SIMDRegisterElements(SIMDSizeCode::Q, lhs, SIMDSizeCode::B),
+            Operand::SIMDRegisterElements(SIMDSizeCode::Q, rhs, SIMDSizeCode::B),
+            Operand::Nothing,
+        ] = inst.operands
+        else {
+            unimplemented!("Unsupported SIMD BSL .16B arrangement: {:?}", inst.operands);
+        };
+
+        // The old destination is the mask, not either data input. Read all
+        // three registers before replacing the destination, including aliases.
+        let mut out = ctx.pass(token);
+        out.vreg(lhs as usize).vreg(rhs as usize).vreg(dst as usize);
+        out.instr(walrus::ir::V128Bitselect {});
+        out.vreg_set(dst as usize);
+    }
+
     pub fn emit_not<
         'a: 'b,
         'b,
@@ -84,6 +116,22 @@ impl OpcodeContext {
             SIMDSizeCode::D => ctx.pass(token).binop(BinaryOp::I64x2Eq),
             _ => unimplemented!("CMEQ size {:?}", size),
         };
+
+        // The .8B form writes a 64-bit result and clears the upper half.
+        // Wasm's byte comparison always computes all sixteen mask lanes.
+        if matches!(
+            inst.operands,
+            [
+                Operand::SIMDRegisterElements(SIMDSizeCode::D, _, SIMDSizeCode::B),
+                Operand::SIMDRegisterElements(SIMDSizeCode::D, _, SIMDSizeCode::B),
+                Operand::SIMDRegisterElements(SIMDSizeCode::D, _, SIMDSizeCode::B),
+                Operand::Nothing,
+            ]
+        ) {
+            let mut out = ctx.pass(token);
+            out.const_(walrus::ir::Value::V128(u128::from(u64::MAX)));
+            out.binop(BinaryOp::V128And);
+        }
 
         ctx.pass(token).vreg_set(dest as usize);
     }

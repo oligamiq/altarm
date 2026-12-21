@@ -10,6 +10,141 @@ use crate::wasm_emitter::{
 };
 
 impl OpcodeContext {
+    pub fn emit_udiv_w<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        let [
+            Operand::Register(SizeCode::W, dst),
+            Operand::Register(SizeCode::W, lhs),
+            Operand::Register(SizeCode::W, rhs),
+            Operand::Nothing,
+        ] = inst.operands
+        else {
+            unimplemented!("Unsupported UDIV W register arrangement: {:?}", inst.operands);
+        };
+
+        if dst == 31 {
+            return;
+        }
+
+        // AArch64 returns zero on division by zero; Wasm traps. Map the input
+        // pair (x, 0) to (0, 1) and keep every (x, y != 0) unchanged.
+        let mut out = ctx.pass(token);
+        out.reg_with_zero(lhs as usize).unop(UnaryOp::I32WrapI64);
+        out.reg_with_zero(rhs as usize).unop(UnaryOp::I32WrapI64);
+        out.i32_const(0);
+        out.binop(BinaryOp::I32Ne);
+        out.binop(BinaryOp::I32Mul);
+
+        out.reg_with_zero(rhs as usize).unop(UnaryOp::I32WrapI64);
+        out.reg_with_zero(rhs as usize).unop(UnaryOp::I32WrapI64);
+        out.unop(UnaryOp::I32Eqz);
+        out.binop(BinaryOp::I32Or);
+        out.binop(BinaryOp::I32DivU);
+        out.unop(UnaryOp::I64ExtendUI32);
+        out.reg_with_zero_set(dst as usize);
+    }
+
+    pub fn emit_sdiv_w<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        let [
+            Operand::Register(SizeCode::W, dst),
+            Operand::Register(SizeCode::W, lhs),
+            Operand::Register(SizeCode::W, rhs),
+            Operand::Nothing,
+        ] = inst.operands
+        else {
+            unimplemented!("Unsupported SDIV W register arrangement: {:?}", inst.operands);
+        };
+
+        if dst == 31 {
+            return;
+        }
+
+        // Map (x, 0) to (0, 1), then widen to compute the signed quotient
+        // without trapping at i32::MIN / -1. AArch64 keeps its low 32 bits.
+        let mut out = ctx.pass(token);
+        out.reg_with_zero(lhs as usize).unop(UnaryOp::I32WrapI64);
+        out.reg_with_zero(rhs as usize).unop(UnaryOp::I32WrapI64);
+        out.i32_const(0);
+        out.binop(BinaryOp::I32Ne);
+        out.binop(BinaryOp::I32Mul);
+        out.unop(UnaryOp::I64ExtendSI32);
+
+        out.reg_with_zero(rhs as usize).unop(UnaryOp::I32WrapI64);
+        out.reg_with_zero(rhs as usize).unop(UnaryOp::I32WrapI64);
+        out.unop(UnaryOp::I32Eqz);
+        out.binop(BinaryOp::I32Or);
+        out.unop(UnaryOp::I64ExtendSI32);
+        out.binop(BinaryOp::I64DivS);
+        out.unop(UnaryOp::I32WrapI64);
+        out.unop(UnaryOp::I64ExtendUI32);
+        out.reg_with_zero_set(dst as usize);
+    }
+
+    pub fn emit_msub_w<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        let [
+            Operand::Register(SizeCode::W, dst),
+            Operand::Register(SizeCode::W, lhs),
+            Operand::Register(SizeCode::W, rhs),
+            Operand::Register(SizeCode::W, accum),
+        ] = inst.operands
+        else {
+            unimplemented!("Unsupported MSUB W register arrangement: {:?}", inst.operands);
+        };
+
+        if dst == 31 {
+            return;
+        }
+
+        // The accumulator is the left operand of subtraction. Both arithmetic
+        // operations use the low 32 bits, and all reads precede the write.
+        let mut out = ctx.pass(token);
+        out.reg_with_zero(accum as usize).unop(UnaryOp::I32WrapI64);
+        out.reg_with_zero(lhs as usize).unop(UnaryOp::I32WrapI64);
+        out.reg_with_zero(rhs as usize).unop(UnaryOp::I32WrapI64);
+        out.binop(BinaryOp::I32Mul);
+        out.binop(BinaryOp::I32Sub);
+        out.unop(UnaryOp::I64ExtendUI32);
+        out.reg_with_zero_set(dst as usize);
+    }
+
     /// Emits Wasm code for the AArch64 `ADD` instruction.
     ///
     /// Performs register/immediate addition without setting status flags (no NZCV logic).

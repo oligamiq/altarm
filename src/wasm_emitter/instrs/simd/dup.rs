@@ -7,8 +7,8 @@
 use std::borrow::Borrow;
 
 use ghost_cell::GhostToken;
-use walrus::ir::UnaryOp;
-use yaxpeax_arm::armv8::a64::{Instruction, Operand, SIMDSizeCode};
+use walrus::ir::{BinaryOp, UnaryOp};
+use yaxpeax_arm::armv8::a64::{Instruction, Operand, SIMDSizeCode, SizeCode};
 
 use crate::wasm_emitter::{
     cpu_utils::{Root, SimulationAround, SimulationCtx},
@@ -81,6 +81,22 @@ impl OpcodeContext {
                         ctx.pass(token).unop(UnaryOp::I64x2Splat);
                     }
                     _ => unimplemented!("DUP scalar with size {:?}", element_size),
+                }
+
+                // A .2S destination contains only the lower two 32-bit lanes.
+                // The Wasm splat creates four, so clear the upper half.
+                if matches!(
+                    inst.operands,
+                    [
+                        Operand::SIMDRegisterElements(SIMDSizeCode::D, _, SIMDSizeCode::S),
+                        Operand::Register(SizeCode::W, _),
+                        Operand::Nothing,
+                        Operand::Nothing,
+                    ]
+                ) {
+                    let mut out = ctx.pass(token);
+                    out.const_(walrus::ir::Value::V128(u128::from(u64::MAX)));
+                    out.binop(BinaryOp::V128And);
                 }
 
                 ctx.pass(token).vreg_set(dest);

@@ -10,6 +10,98 @@ use crate::wasm_emitter::{
 };
 
 impl OpcodeContext {
+    pub fn emit_cls_w<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        let [
+            Operand::Register(SizeCode::W, dst),
+            Operand::Register(SizeCode::W, src),
+            Operand::Nothing,
+            Operand::Nothing,
+        ] = inst.operands
+        else {
+            unimplemented!("Unsupported CLS W register arrangement: {:?}", inst.operands);
+        };
+
+        // WZR discards the result; CLS has no status or memory side effects.
+        if dst == 31 {
+            return;
+        }
+
+        // Normalize negative inputs with an all-ones sign mask. Leading zeros
+        // now mark the sign run for both signs; exclude the sign bit itself.
+        let mut out = ctx.pass(token);
+        out.reg_with_zero(src as usize).unop(UnaryOp::I32WrapI64);
+        out.reg_with_zero(src as usize).unop(UnaryOp::I32WrapI64);
+        out.i32_const(31);
+        out.binop(BinaryOp::I32ShrS);
+        out.binop(BinaryOp::I32Xor);
+        out.unop(UnaryOp::I32Clz);
+        out.i32_const(1);
+        out.binop(BinaryOp::I32Sub);
+        out.unop(UnaryOp::I64ExtendUI32);
+        out.reg_with_zero_set(dst as usize);
+    }
+
+    pub fn emit_rev16_w<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        let [
+            Operand::Register(SizeCode::W, dst),
+            Operand::Register(SizeCode::W, src),
+            Operand::Nothing,
+            Operand::Nothing,
+        ] = inst.operands
+        else {
+            unimplemented!("Unsupported REV16 W register arrangement: {:?}", inst.operands);
+        };
+
+        if dst == 31 {
+            return;
+        }
+
+        // Move the low byte of each halfword left and the high byte right.
+        // Masking the shifted halves keeps bytes from crossing a lane boundary.
+        const LOW_BYTES: i32 = 0x00ff_00ff;
+        let mut out = ctx.pass(token);
+        out.reg_with_zero(src as usize).unop(UnaryOp::I32WrapI64);
+        out.i32_const(LOW_BYTES);
+        out.binop(BinaryOp::I32And);
+        out.i32_const(8);
+        out.binop(BinaryOp::I32Shl);
+
+        out.reg_with_zero(src as usize).unop(UnaryOp::I32WrapI64);
+        out.i32_const(8);
+        out.binop(BinaryOp::I32ShrU);
+        out.i32_const(LOW_BYTES);
+        out.binop(BinaryOp::I32And);
+        out.binop(BinaryOp::I32Or);
+        out.unop(UnaryOp::I64ExtendUI32);
+        out.reg_with_zero_set(dst as usize);
+    }
+
     /// Emits Wasm code for the AArch64 `ANDS` (logical AND with flags) instruction.
     ///
     /// Updates destination register and sets NZ flags (Zero/Negative) using result.

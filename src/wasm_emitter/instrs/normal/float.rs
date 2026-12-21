@@ -164,6 +164,43 @@ impl OpcodeContext {
         panic!("Unimplemented FMOV variant: {:?}", inst);
     }
 
+    pub fn emit_fsub_d<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        let [
+            Operand::SIMDRegister(SIMDSizeCode::D, dst),
+            Operand::SIMDRegister(SIMDSizeCode::D, lhs),
+            Operand::SIMDRegister(SIMDSizeCode::D, rhs),
+            Operand::Nothing,
+        ] = inst.operands
+        else {
+            unimplemented!("Unsupported scalar FSUB D arrangement: {:?}", inst.operands);
+        };
+
+        // As with scalar FADD, use the default Wasm floating-point model.
+        // The scalar write clears the upper half of the destination.
+        let mut out = ctx.pass(token);
+        out.const_(walrus::ir::Value::V128(0));
+        out.vreg(lhs as usize)
+            .unop(UnaryOp::F64x2ExtractLane { idx: 0 });
+        out.vreg(rhs as usize)
+            .unop(UnaryOp::F64x2ExtractLane { idx: 0 });
+        out.binop(BinaryOp::F64Sub);
+        out.binop(BinaryOp::F64x2ReplaceLane { idx: 0 });
+        out.vreg_set(dst as usize);
+    }
+
     pub fn emit_fadd<
         'a: 'b,
         'b,
@@ -218,6 +255,18 @@ impl OpcodeContext {
                 ctx.pass(token)
                     .binop(walrus::ir::BinaryOp::F32x4ReplaceLane { idx: 0 });
                 ctx.pass(token).vreg_set(*dest_idx as usize);
+            }
+            (
+                Operand::SIMDRegisterElements(SIMDSizeCode::Q, dest_idx, SIMDSizeCode::D),
+                Operand::SIMDRegisterElements(SIMDSizeCode::Q, op1_idx, SIMDSizeCode::D),
+                Operand::SIMDRegisterElements(SIMDSizeCode::Q, op2_idx, SIMDSizeCode::D),
+            ) if matches!(inst.operands[3], Operand::Nothing) => {
+                // Both inputs are sampled before the destination is written.
+                // Like scalar FADD, this uses Wasm's default FP behavior.
+                let mut out = ctx.pass(token);
+                out.vreg(*op1_idx as usize).vreg(*op2_idx as usize);
+                out.binop(BinaryOp::F64x2Add);
+                out.vreg_set(*dest_idx as usize);
             }
             // Vector (Q register) f32x4 add
             (

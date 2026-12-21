@@ -10,6 +10,72 @@ use crate::wasm_emitter::{
 };
 
 impl OpcodeContext {
+    pub fn emit_sabdl_8b<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        let [
+            Operand::SIMDRegisterElements(SIMDSizeCode::Q, dst, SIMDSizeCode::H),
+            Operand::SIMDRegisterElements(SIMDSizeCode::D, lhs, SIMDSizeCode::B),
+            Operand::SIMDRegisterElements(SIMDSizeCode::D, rhs, SIMDSizeCode::B),
+            Operand::Nothing,
+        ] = inst.operands
+        else {
+            unimplemented!("Unsupported SIMD SABDL .8H/.8B arrangement: {:?}", inst.operands);
+        };
+
+        // The lower eight signed byte lanes widen before subtraction. Their
+        // difference is in [-255, 255], where the i16 absolute value is exact.
+        let mut out = ctx.pass(token);
+        out.vreg(lhs as usize)
+            .unop(UnaryOp::I16x8WidenLowI8x16S);
+        out.vreg(rhs as usize)
+            .unop(UnaryOp::I16x8WidenLowI8x16S);
+        out.binop(BinaryOp::I16x8Sub);
+        out.unop(UnaryOp::I16x8Abs);
+        out.vreg_set(dst as usize);
+    }
+
+    pub fn emit_neg_4s<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        let [
+            Operand::SIMDRegisterElements(SIMDSizeCode::Q, dst, SIMDSizeCode::S),
+            Operand::SIMDRegisterElements(SIMDSizeCode::Q, src, SIMDSizeCode::S),
+            Operand::Nothing,
+            Operand::Nothing,
+        ] = inst.operands
+        else {
+            unimplemented!("Unsupported SIMD NEG .4S arrangement: {:?}", inst.operands);
+        };
+
+        // Negate each word modulo 2^32, including the signed minimum.
+        let mut out = ctx.pass(token);
+        out.vreg(src as usize).unop(UnaryOp::I32x4Neg);
+        out.vreg_set(dst as usize);
+    }
+
     pub fn emit_umaxv<
         'a: 'b,
         'b,

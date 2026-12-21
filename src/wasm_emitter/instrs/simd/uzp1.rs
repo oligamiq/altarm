@@ -10,6 +10,40 @@ use crate::wasm_emitter::{
 };
 
 impl OpcodeContext {
+    pub fn emit_trn1_16b<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        let [
+            Operand::SIMDRegisterElements(SIMDSizeCode::Q, dst, SIMDSizeCode::B),
+            Operand::SIMDRegisterElements(SIMDSizeCode::Q, lhs, SIMDSizeCode::B),
+            Operand::SIMDRegisterElements(SIMDSizeCode::Q, rhs, SIMDSizeCode::B),
+            Operand::Nothing,
+        ] = inst.operands
+        else {
+            unimplemented!("Unsupported SIMD TRN1 .16B arrangement: {:?}", inst.operands);
+        };
+
+        // Treat the two input registers as 32 consecutive byte lanes and
+        // interleave their even-numbered lanes, including both halves.
+        let mut out = ctx.pass(token);
+        out.vreg(lhs as usize).vreg(rhs as usize);
+        out.instr(walrus::ir::I8x16Shuffle {
+            indices: [0, 16, 2, 18, 4, 20, 6, 22, 8, 24, 10, 26, 12, 28, 14, 30],
+        });
+        out.vreg_set(dst as usize);
+    }
+
     pub fn emit_uzp1<
         'a: 'b,
         'b,
@@ -46,6 +80,27 @@ impl OpcodeContext {
         // 入力n, mを読み出し
         ctx.pass(token).vreg(n as usize);
         ctx.pass(token).vreg(m as usize);
+
+        if matches!(
+            inst.operands,
+            [
+                Operand::SIMDRegisterElements(SIMDSizeCode::D, _, SIMDSizeCode::B),
+                Operand::SIMDRegisterElements(SIMDSizeCode::D, _, SIMDSizeCode::B),
+                Operand::SIMDRegisterElements(SIMDSizeCode::D, _, SIMDSizeCode::B),
+                Operand::Nothing,
+            ]
+        ) {
+            // Each 64-bit source contributes four even-numbered bytes; indices
+            // 16 onward refer to the second v128 consumed by the Wasm shuffle.
+            let mut out = ctx.pass(token);
+            out.instr(walrus::ir::I8x16Shuffle {
+                indices: [0, 2, 4, 6, 16, 18, 20, 22, 0, 0, 0, 0, 0, 0, 0, 0],
+            });
+            out.const_(walrus::ir::Value::V128(u128::from(u64::MAX)));
+            out.binop(walrus::ir::BinaryOp::V128And);
+            out.vreg_set(dest as usize);
+            return;
+        }
 
         // UZP1パターン: Vd[i] = Vn[2*i], Vm[2*i] ...
         let indices: Vec<u8> = match element_size {
