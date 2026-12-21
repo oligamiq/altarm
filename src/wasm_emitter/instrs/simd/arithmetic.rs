@@ -393,6 +393,41 @@ impl OpcodeContext {
         out.vreg_set(dst as usize);
     }
 
+    pub fn emit_sabd_4s<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        let [
+            Operand::SIMDRegisterElements(SIMDSizeCode::Q, dst, SIMDSizeCode::S),
+            Operand::SIMDRegisterElements(SIMDSizeCode::Q, lhs, SIMDSizeCode::S),
+            Operand::SIMDRegisterElements(SIMDSizeCode::Q, rhs, SIMDSizeCode::S),
+            Operand::Nothing,
+        ] = inst.operands
+        else {
+            unimplemented!("Unsupported SIMD SABD .4S arrangement: {:?}", inst.operands);
+        };
+
+        // Compare as signed before subtracting. Taking the absolute value
+        // after a wrapping subtraction can lose magnitudes above i32::MAX.
+        let mut out = ctx.pass(token);
+        out.vreg(lhs as usize).vreg(rhs as usize);
+        out.binop(BinaryOp::I32x4MaxS);
+        out.vreg(lhs as usize).vreg(rhs as usize);
+        out.binop(BinaryOp::I32x4MinS);
+        out.binop(BinaryOp::I32x4Sub);
+        out.vreg_set(dst as usize);
+    }
+
     pub fn emit_sabdl_8b<
         'a: 'b,
         'b,

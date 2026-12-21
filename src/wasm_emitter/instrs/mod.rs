@@ -226,6 +226,7 @@ impl OpcodeContext {
             Opcode::ZIP1 => self.emit_zip1_16b(ctx, token, inst),
             Opcode::INS => self.emit_ins(ctx, token, inst),
             Opcode::ADDV => self.emit_addv(ctx, token, inst),
+            Opcode::SABD => self.emit_sabd_4s(ctx, token, inst),
             Opcode::SABDL => self.emit_sabdl_8b(ctx, token, inst),
             Opcode::SSUBL => self.emit_ssubl_4s(ctx, token, inst),
             Opcode::USUBL => self.emit_usubl_4s(ctx, token, inst),
