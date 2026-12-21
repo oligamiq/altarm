@@ -231,6 +231,7 @@ impl OpcodeContext {
             Opcode::SSUBL => self.emit_ssubl_4s(ctx, token, inst),
             Opcode::USUBL => self.emit_usubl_4s(ctx, token, inst),
             Opcode::SADDLP => self.emit_saddlp_4s(ctx, token, inst),
+            Opcode::SADDW => self.emit_saddw_4s(ctx, token, inst),
             Opcode::ADDP if matches!(inst.operands[0], Operand::SIMDRegisterElements(..)) => {
                 self.emit_addp_4s(ctx, token, inst)
             }

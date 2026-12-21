@@ -292,6 +292,40 @@ impl OpcodeContext {
         out.vreg_set(dst as usize);
     }
 
+    pub fn emit_saddw_4s<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        let [
+            Operand::SIMDRegisterElements(SIMDSizeCode::Q, dst, SIMDSizeCode::S),
+            Operand::SIMDRegisterElements(SIMDSizeCode::Q, lhs, SIMDSizeCode::S),
+            Operand::SIMDRegisterElements(SIMDSizeCode::D, rhs, SIMDSizeCode::H),
+            Operand::Nothing,
+        ] = inst.operands
+        else {
+            unimplemented!("Unsupported SIMD SADDW .4S,.4H arrangement: {:?}", inst.operands);
+        };
+
+        // Only the right source has narrow lanes. Keep the full left words
+        // and add the sign-extended low halfwords modulo 2^32.
+        let mut out = ctx.pass(token);
+        out.vreg(lhs as usize);
+        out.vreg(rhs as usize)
+            .unop(UnaryOp::I32x4WidenLowI16x8S);
+        out.binop(BinaryOp::I32x4Add);
+        out.vreg_set(dst as usize);
+    }
+
     pub fn emit_saddlp_4s<
         'a: 'b,
         'b,
