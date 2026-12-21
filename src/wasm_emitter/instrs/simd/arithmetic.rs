@@ -61,6 +61,23 @@ impl OpcodeContext {
         self.emit_word_pairwise_4s(ctx, token, inst, BinaryOp::I32x4MaxU, "UMAXP");
     }
 
+    pub fn emit_uminp_4s<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        self.emit_word_pairwise_4s(ctx, token, inst, BinaryOp::I32x4MinU, "UMINP");
+    }
+
     fn emit_word_pairwise_4s<
         'a: 'b,
         'b,
