@@ -205,6 +205,11 @@ impl OpcodeContext {
             Opcode::UMAXP => self.emit_umaxp_4s(ctx, token, inst),
             Opcode::NEG => self.emit_neg_4s(ctx, token, inst),
             Opcode::ABS => self.emit_abs_4s(ctx, token, inst),
+            Opcode::MUL
+                if matches!(inst.operands[0], Operand::SIMDRegisterElements(..)) =>
+            {
+                self.emit_mul_4s(ctx, token, inst)
+            }
             Opcode::BL => self.emit_bl(ctx, token, inst, pc),
             Opcode::BLR => self.emit_blr(ctx, token, inst, pc),
             _ => {
