@@ -10,6 +10,40 @@ use crate::wasm_emitter::{
 };
 
 impl OpcodeContext {
+    pub fn emit_rev64_16b<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        let [
+            Operand::SIMDRegisterElements(SIMDSizeCode::Q, dst, SIMDSizeCode::B),
+            Operand::SIMDRegisterElements(SIMDSizeCode::Q, src, SIMDSizeCode::B),
+            Operand::Nothing,
+            Operand::Nothing,
+        ] = inst.operands
+        else {
+            unimplemented!("Unsupported SIMD REV64 .16B arrangement: {:?}", inst.operands);
+        };
+
+        // Shuffle takes two vectors. Only the first contributes lanes; the
+        // two 64-bit halves reverse independently and keep their positions.
+        let mut out = ctx.pass(token);
+        out.vreg(src as usize).vreg(src as usize);
+        out.instr(walrus::ir::I8x16Shuffle {
+            indices: [7, 6, 5, 4, 3, 2, 1, 0, 15, 14, 13, 12, 11, 10, 9, 8],
+        });
+        out.vreg_set(dst as usize);
+    }
+
     pub fn emit_trn1_16b<
         'a: 'b,
         'b,
