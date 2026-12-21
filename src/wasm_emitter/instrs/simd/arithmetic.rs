@@ -24,6 +24,42 @@ impl OpcodeContext {
         token: &mut GhostToken<'brand>,
         inst: &Instruction,
     ) {
+        self.emit_word_pairwise_4s(ctx, token, inst, BinaryOp::I32x4MinS, "SMINP");
+    }
+
+    pub fn emit_umaxp_4s<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        self.emit_word_pairwise_4s(ctx, token, inst, BinaryOp::I32x4MaxU, "UMAXP");
+    }
+
+    fn emit_word_pairwise_4s<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+        operation: BinaryOp,
+        mnemonic: &str,
+    ) {
         let [
             Operand::SIMDRegisterElements(SIMDSizeCode::Q, dst, SIMDSizeCode::S),
             Operand::SIMDRegisterElements(SIMDSizeCode::Q, lhs, SIMDSizeCode::S),
@@ -31,7 +67,7 @@ impl OpcodeContext {
             Operand::Nothing,
         ] = inst.operands
         else {
-            unimplemented!("Unsupported SIMD SMINP .4S arrangement: {:?}", inst.operands);
+            unimplemented!("Unsupported SIMD {mnemonic} .4S arrangement: {:?}", inst.operands);
         };
 
         // The even/odd selectors form two vectors in [lhs0, lhs1, rhs0,
@@ -45,7 +81,7 @@ impl OpcodeContext {
         out.instr(walrus::ir::I8x16Shuffle {
             indices: [4, 5, 6, 7, 12, 13, 14, 15, 20, 21, 22, 23, 28, 29, 30, 31],
         });
-        out.binop(BinaryOp::I32x4MinS);
+        out.binop(operation);
         out.vreg_set(dst as usize);
     }
 
