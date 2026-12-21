@@ -243,6 +243,41 @@ impl OpcodeContext {
         out.vreg_set(dst as usize);
     }
 
+    pub fn emit_ssubl_4s<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        let [
+            Operand::SIMDRegisterElements(SIMDSizeCode::Q, dst, SIMDSizeCode::S),
+            Operand::SIMDRegisterElements(SIMDSizeCode::D, lhs, SIMDSizeCode::H),
+            Operand::SIMDRegisterElements(SIMDSizeCode::D, rhs, SIMDSizeCode::H),
+            Operand::Nothing,
+        ] = inst.operands
+        else {
+            unimplemented!("Unsupported SIMD SSUBL .4S,.4H arrangement: {:?}", inst.operands);
+        };
+
+        // Sign-extend the four low halfwords of each source before
+        // subtracting so that even the full 16-bit extremes fit in each word.
+        let mut out = ctx.pass(token);
+        out.vreg(lhs as usize)
+            .unop(UnaryOp::I32x4WidenLowI16x8S);
+        out.vreg(rhs as usize)
+            .unop(UnaryOp::I32x4WidenLowI16x8S);
+        out.binop(BinaryOp::I32x4Sub);
+        out.vreg_set(dst as usize);
+    }
+
     pub fn emit_sabdl_8b<
         'a: 'b,
         'b,
