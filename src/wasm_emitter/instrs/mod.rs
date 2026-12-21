@@ -192,6 +192,9 @@ impl OpcodeContext {
             Opcode::BIT => self.emit_bit_vector(ctx, token, inst),
             Opcode::BIC => self.emit_bic(ctx, token, inst),
             Opcode::CLS => self.emit_cls_w(ctx, token, inst),
+            Opcode::CLZ if matches!(inst.operands[0], Operand::SIMDRegisterElements(..)) => {
+                self.emit_clz_4s(ctx, token, inst)
+            }
             Opcode::UDIV => self.emit_udiv_w(ctx, token, inst),
             Opcode::SDIV => self.emit_sdiv_w(ctx, token, inst),
             Opcode::REV16 => self.emit_rev16_w(ctx, token, inst),

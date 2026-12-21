@@ -312,6 +312,43 @@ impl OpcodeContext {
         out.vreg_set(dst as usize);
     }
 
+    pub fn emit_clz_4s<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        let [
+            Operand::SIMDRegisterElements(SIMDSizeCode::Q, dst, SIMDSizeCode::S),
+            Operand::SIMDRegisterElements(SIMDSizeCode::Q, src, SIMDSizeCode::S),
+            Operand::Nothing,
+            Operand::Nothing,
+        ] = inst.operands
+        else {
+            unimplemented!("Unsupported SIMD CLZ .4S arrangement: {:?}", inst.operands);
+        };
+
+        // Core Wasm has scalar i32.clz, which returns 32 for a zero lane.
+        // Assemble the result before writing the destination, even for Vd == Vn.
+        let mut out = ctx.pass(token);
+        out.const_(walrus::ir::Value::V128(0));
+        for idx in 0..4 {
+            out.vreg(src as usize)
+                .unop(UnaryOp::I32x4ExtractLane { idx })
+                .unop(UnaryOp::I32Clz)
+                .binop(BinaryOp::I32x4ReplaceLane { idx });
+        }
+        out.vreg_set(dst as usize);
+    }
+
     pub fn emit_abs_4s<
         'a: 'b,
         'b,
