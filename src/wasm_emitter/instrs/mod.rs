@@ -3,7 +3,7 @@ use std::{borrow::Borrow, collections::HashMap};
 use fnv::FnvHashMap;
 use ghost_cell::GhostToken;
 use walrus::FunctionBuilder;
-use yaxpeax_arm::armv8::a64::{Opcode, Operand};
+use yaxpeax_arm::armv8::a64::{Opcode, Operand, SIMDSizeCode};
 
 use crate::{
     wasm_emitter::{
@@ -180,6 +180,14 @@ impl OpcodeContext {
             }
             Opcode::FMOV => self.emit_fmov(ctx, token, inst),
             Opcode::FADD => self.emit_fadd(ctx, token, inst),
+            Opcode::FSUB
+                if matches!(
+                    inst.operands[0],
+                    Operand::SIMDRegisterElements(SIMDSizeCode::Q, _, SIMDSizeCode::S)
+                ) =>
+            {
+                self.emit_fsub_4s(ctx, token, inst)
+            }
             Opcode::FSUB => self.emit_fsub_d(ctx, token, inst),
             Opcode::FCMP => self.emit_fcmp(ctx, token, inst),
             Opcode::FCCMP => self.emit_fccmp(ctx, token, inst),
