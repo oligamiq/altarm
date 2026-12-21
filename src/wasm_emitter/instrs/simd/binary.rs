@@ -42,6 +42,47 @@ impl OpcodeContext {
         out.vreg_set(dst as usize);
     }
 
+    pub fn emit_bif_vector<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        use SIMDSizeCode as S;
+
+        let [
+            Operand::SIMDRegisterElements(width @ (S::D | S::Q), dst, S::B),
+            Operand::SIMDRegisterElements(src_width, src, S::B),
+            Operand::SIMDRegisterElements(mask_width, mask, S::B),
+            Operand::Nothing,
+        ] = inst.operands
+        else {
+            unimplemented!("Unsupported SIMD BIF vector arrangement: {:?}", inst.operands);
+        };
+        if width != src_width || width != mask_width {
+            unimplemented!("Unsupported SIMD BIF vector arrangement: {:?}", inst.operands);
+        }
+
+        // bitselect chooses its first input where the mask is set. BIF keeps
+        // the old destination there and inserts the source where it is clear.
+        let mut out = ctx.pass(token);
+        out.vreg(dst as usize).vreg(src as usize).vreg(mask as usize);
+        out.instr(walrus::ir::V128Bitselect {});
+        if width == S::D {
+            out.const_(walrus::ir::Value::V128(u128::from(u64::MAX)));
+            out.binop(BinaryOp::V128And);
+        }
+        out.vreg_set(dst as usize);
+    }
+
     pub fn emit_not<
         'a: 'b,
         'b,

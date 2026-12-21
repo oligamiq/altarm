@@ -178,6 +178,7 @@ impl OpcodeContext {
             Opcode::CMTST => self.emit_cmtst_vector(ctx, token, inst),
             Opcode::NOT => self.emit_not(ctx, token, inst),
             Opcode::BSL => self.emit_bsl_16b(ctx, token, inst),
+            Opcode::BIF => self.emit_bif_vector(ctx, token, inst),
             Opcode::BIC => self.emit_bic(ctx, token, inst),
             Opcode::CLS => self.emit_cls_w(ctx, token, inst),
             Opcode::UDIV => self.emit_udiv_w(ctx, token, inst),
