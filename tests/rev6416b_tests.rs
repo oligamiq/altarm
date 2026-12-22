@@ -13,10 +13,12 @@ use walrus::{
     ir::{UnaryOp, Value},
 };
 use yaxpeax_arch::{Arch, Decoder, U8Reader};
-use yaxpeax_arm::armv8::a64::{ARMv8, Instruction, Opcode};
+use yaxpeax_arm::armv8::a64::{ARMv8, Instruction, Opcode, Operand, SIMDSizeCode};
 
 // REV64 V0.16B, V1.16B. The destination index is in bits 4:0.
 const REV64_16B: u32 = 0x4e20_0820;
+// REV64 V0.8B, V1.8B uses Q=0.
+const REV64_8B: u32 = 0x0e20_0820;
 
 fn decode(word: u32) -> Instruction {
     let decoder = <ARMv8 as Arch>::Decoder::default();
@@ -131,9 +133,8 @@ fn rev64_16b_preserves_unwritten_registers_and_handles_in_place_operation() {
 
 #[test]
 fn rev64_rejects_other_arrangements_without_using_the_16b_operation() {
-    let eight_bytes = REV64_16B & !(1 << 30);
     let eight_halfwords = REV64_16B | (0b01 << 22);
-    for word in [eight_bytes, eight_halfwords] {
+    for word in [eight_halfwords & !(1 << 30), eight_halfwords] {
         let inst = decode(word);
         let error = std::panic::catch_unwind(|| emit(&inst, [0; 3], 0)).unwrap_err();
         let message = error
@@ -142,5 +143,43 @@ fn rev64_rejects_other_arrangements_without_using_the_16b_operation() {
             .or_else(|| error.downcast_ref::<&str>().copied())
             .unwrap();
         assert!(message.contains("Unsupported SIMD REV64 .16B arrangement"), "{word:08x}: {message}");
+    }
+}
+
+#[test]
+fn rev64_8b_reverses_only_the_low_doubleword_and_zeroes_the_high_half() {
+    use SIMDSizeCode::{B, D};
+    assert_eq!(
+        decode(REV64_8B).operands,
+        [
+            Operand::SIMDRegisterElements(D, 0, B),
+            Operand::SIMDRegisterElements(D, 1, B),
+            Operand::Nothing,
+            Operand::Nothing,
+        ],
+    );
+
+    let low = 0x81_23_a5_07_91_32_84_fe_u64;
+    for high in [u64::MAX, 0x1234_5678_9abc_def0] {
+        let input = u128::from(low) | (u128::from(high) << 64);
+        let reversed = evaluate(REV64_8B, [u128::MAX, input, 5], 0);
+        assert_eq!(reversed, u128::from(low.swap_bytes()));
+        assert_eq!(evaluate(REV64_8B, [u128::MAX, reversed, 5], 0), u128::from(low));
+    }
+}
+
+#[test]
+fn rev64_8b_preserves_unwritten_registers_and_handles_in_place_operation() {
+    let inputs = [u128::MAX, u128::from_le_bytes(SOURCE), 0x1234_4352];
+    let expected = u128::from_le_bytes([7, 6, 5, 4, 3, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    for destination in 0..3 {
+        for (observed, original) in inputs.into_iter().enumerate() {
+            let wanted = if observed == destination { expected } else { original };
+            assert_eq!(
+                evaluate(REV64_8B | destination as u32, inputs, observed),
+                wanted,
+                "V{destination}/V{observed}",
+            );
+        }
     }
 }

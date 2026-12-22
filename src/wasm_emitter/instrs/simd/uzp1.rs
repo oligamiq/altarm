@@ -79,6 +79,39 @@ impl OpcodeContext {
         );
     }
 
+    pub fn emit_rev64_8b<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        let [
+            Operand::SIMDRegisterElements(SIMDSizeCode::D, dst, SIMDSizeCode::B),
+            Operand::SIMDRegisterElements(SIMDSizeCode::D, src, SIMDSizeCode::B),
+            Operand::Nothing,
+            Operand::Nothing,
+        ] = inst.operands
+        else {
+            unimplemented!("Unsupported SIMD REV64 .8B arrangement: {:?}", inst.operands);
+        };
+
+        // Reverse the low doubleword; lanes 8..16 are supplied by a zero vector.
+        let mut out = ctx.pass(token);
+        out.vreg(src as usize).const_(walrus::ir::Value::V128(0));
+        out.instr(walrus::ir::I8x16Shuffle {
+            indices: [7, 6, 5, 4, 3, 2, 1, 0, 16, 17, 18, 19, 20, 21, 22, 23],
+        });
+        out.vreg_set(dst as usize);
+    }
+
     fn emit_rev_bytes_16b<
         'a: 'b,
         'b,
