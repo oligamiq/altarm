@@ -13,10 +13,12 @@ use walrus::{
     ir::{UnaryOp, Value},
 };
 use yaxpeax_arch::{Arch, Decoder, U8Reader};
-use yaxpeax_arm::armv8::a64::{ARMv8, Instruction, Opcode};
+use yaxpeax_arm::armv8::a64::{ARMv8, Instruction, Opcode, Operand, SIMDSizeCode};
 
 // NEG V0.4S, V1.4S. The destination index is in bits 4:0.
 const NEG_4S: u32 = 0x6ea0_b820;
+// NEG V0.2S, V1.2S uses the same opcode with Q cleared.
+const NEG_2S: u32 = 0x2ea0_b820;
 
 fn decode(word: u32) -> Instruction {
     let decoder = <ARMv8 as Arch>::Decoder::default();
@@ -132,8 +134,8 @@ fn neg_4s_reads_the_aliased_source_before_writing_the_destination() {
 }
 
 #[test]
-fn neg_rejects_unimplemented_two_word_and_eight_halfword_arrangements() {
-    for word in [0x2ea0_b820, 0x6e60_b820] {
+fn neg_rejects_unimplemented_halfword_arrangements() {
+    for word in [0x2e60_b820, 0x6e60_b820] {
         let inst = decode(word);
         let error = std::panic::catch_unwind(|| emit(&inst, [0; 3], 0)).unwrap_err();
         let message = error
@@ -142,5 +144,45 @@ fn neg_rejects_unimplemented_two_word_and_eight_halfword_arrangements() {
             .or_else(|| error.downcast_ref::<&str>().copied())
             .unwrap();
         assert!(message.contains("Unsupported SIMD NEG .4S arrangement"), "{word:08x}: {message}");
+    }
+}
+
+#[test]
+fn neg_2s_wraps_the_low_words_and_clears_the_high_half() {
+    use SIMDSizeCode::{D, S};
+    assert_eq!(
+        decode(NEG_2S).operands,
+        [
+            Operand::SIMDRegisterElements(D, 0, S),
+            Operand::SIMDRegisterElements(D, 1, S),
+            Operand::Nothing,
+            Operand::Nothing,
+        ],
+    );
+    for (input, expected) in [
+        ([i32::MIN, i32::MAX, -33, 15], [i32::MIN, -i32::MAX, 0, 0]),
+        ([0, -17, i32::MIN, i32::MAX], [0, 17, 0, 0]),
+        ([0, -17, 55, -27], [0, 17, 0, 0]),
+    ] {
+        assert_eq!(
+            evaluate(NEG_2S, [u128::MAX, words(input), u128::MAX], 0),
+            words(expected),
+        );
+    }
+}
+
+#[test]
+fn neg_2s_updates_only_the_destination_even_when_it_aliases_the_source() {
+    let registers = [
+        0x0123_4567_89ab_cdef_1234_5678_9abc_def0,
+        words([-1, 37, 25, -92]),
+        u128::MAX,
+    ];
+    let expected = words([1, -37, 0, 0]);
+    for dst in 0..3 {
+        for (reg, original) in registers.into_iter().enumerate() {
+            let wanted = if reg == dst { expected } else { original };
+            assert_eq!(evaluate(NEG_2S | dst as u32, registers, reg), wanted, "V{dst}/V{reg}");
+        }
     }
 }
