@@ -881,6 +881,39 @@ impl OpcodeContext {
         out.vreg_set(dst as usize);
     }
 
+    pub fn emit_abs_2s<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        let [
+            Operand::SIMDRegisterElements(SIMDSizeCode::D, dst, SIMDSizeCode::S),
+            Operand::SIMDRegisterElements(SIMDSizeCode::D, src, SIMDSizeCode::S),
+            Operand::Nothing,
+            Operand::Nothing,
+        ] = inst.operands
+        else {
+            unimplemented!("Unsupported SIMD ABS .2S arrangement: {:?}", inst.operands);
+        };
+
+        // Keep the wrapping i32::MIN result in each active word, and zero
+        // the inactive half for a 64-bit vector write.
+        let mut out = ctx.pass(token);
+        out.vreg(src as usize).unop(UnaryOp::I32x4Abs);
+        out.const_(walrus::ir::Value::V128(u128::from(u64::MAX)));
+        out.binop(BinaryOp::V128And);
+        out.vreg_set(dst as usize);
+    }
+
     pub fn emit_neg_4s<
         'a: 'b,
         'b,

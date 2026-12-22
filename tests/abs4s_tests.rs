@@ -132,8 +132,11 @@ fn abs_4s_preserves_source_and_other_registers_except_when_destination_aliases()
 }
 
 #[test]
-fn abs_rejects_unsupported_two_word_and_eight_halfword_forms() {
-    for word in [ABS_4S & !(1 << 30), (ABS_4S & !(3 << 22)) | (1 << 22)] {
+fn abs_keeps_other_vector_lane_widths_unsupported() {
+    let eight_bytes = ABS_4S & !((1 << 30) | (3 << 22));
+    let eight_halfwords = (ABS_4S & !(3 << 22)) | (1 << 22);
+    let two_doublewords = ABS_4S | (1 << 22);
+    for word in [eight_bytes, eight_halfwords, two_doublewords] {
         let inst = decode(word);
         let error = std::panic::catch_unwind(|| emit(&inst, [0; 3], 0)).unwrap_err();
         let message = error
@@ -142,5 +145,47 @@ fn abs_rejects_unsupported_two_word_and_eight_halfword_forms() {
             .or_else(|| error.downcast_ref::<&str>().copied())
             .unwrap();
         assert!(message.contains("Unsupported SIMD ABS .4S arrangement"), "{word:08x}");
+    }
+}
+
+// ABS V0.2S, V1.2S.
+const ABS_2S: u32 = ABS_4S & !(1 << 30);
+
+#[test]
+fn abs_2s_handles_both_signs_and_int_min_without_saturating() {
+    use yaxpeax_arm::armv8::a64::{Operand, SIMDSizeCode::{D, S}};
+    assert_eq!(
+        decode(ABS_2S).operands,
+        [
+            Operand::SIMDRegisterElements(D, 0, S),
+            Operand::SIMDRegisterElements(D, 1, S),
+            Operand::Nothing,
+            Operand::Nothing,
+        ],
+    );
+    for (source, expected) in [
+        ([i32::MIN, -23, -4, 7], [i32::MIN, 23, 0, 0]),
+        ([i32::MAX, i32::MIN, -17, -31], [i32::MAX, i32::MIN, 0, 0]),
+        ([0, -1, i32::MIN, 1], [0, 1, 0, 0]),
+    ] {
+        let inputs = [u128::MAX, words(source), 97];
+        assert_eq!(evaluate(ABS_2S, inputs, 0), words(expected));
+        assert_eq!(evaluate(ABS_4S, inputs, 0), words(source.map(i32::wrapping_abs)));
+    }
+}
+
+#[test]
+fn abs_2s_clears_the_upper_half_even_when_the_source_aliases_destination() {
+    let inputs = [u128::MAX, words([-42, 15, 919, -777]), 17];
+    let expected = words([42, 15, 0, 0]);
+    for destination in 0..3 {
+        for (observed, old) in inputs.into_iter().enumerate() {
+            let wanted = if observed == destination { expected } else { old };
+            assert_eq!(
+                evaluate(ABS_2S | destination as u32, inputs, observed),
+                wanted,
+                "V{destination}/V{observed}",
+            );
+        }
     }
 }
