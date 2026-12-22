@@ -2,7 +2,7 @@ use std::borrow::Borrow;
 
 use ghost_cell::GhostToken;
 use walrus::ir::{BinaryOp, UnaryOp};
-use yaxpeax_arm::armv8::a64::{Instruction, Operand, SIMDSizeCode};
+use yaxpeax_arm::armv8::a64::{Instruction, Opcode, Operand, SIMDSizeCode};
 
 use crate::wasm_emitter::{
     cpu_utils::{Root, SimulationAround, SimulationCtx},
@@ -658,23 +658,34 @@ impl OpcodeContext {
         token: &mut GhostToken<'brand>,
         inst: &Instruction,
     ) {
-        let [
-            Operand::SIMDRegisterElements(SIMDSizeCode::Q, dst, SIMDSizeCode::S),
-            Operand::SIMDRegisterElements(SIMDSizeCode::D, lhs, SIMDSizeCode::H),
-            Operand::SIMDRegisterElements(SIMDSizeCode::D, rhs, SIMDSizeCode::H),
-            Operand::Nothing,
-        ] = inst.operands
-        else {
-            unimplemented!("Unsupported SIMD USUBL .4S,.4H arrangement: {:?}", inst.operands);
+        let (source_width, widen, form) = match inst.opcode {
+            Opcode::USUBL => (
+                SIMDSizeCode::D,
+                UnaryOp::I32x4WidenLowI16x8U,
+                "USUBL .4S,.4H",
+            ),
+            Opcode::USUBL2 => (
+                SIMDSizeCode::Q,
+                UnaryOp::I32x4WidenHighI16x8U,
+                "USUBL2 .4S,.8H",
+            ),
+            _ => unreachable!(),
+        };
+        let (dst, lhs, rhs) = match inst.operands {
+            [
+                Operand::SIMDRegisterElements(SIMDSizeCode::Q, dst, SIMDSizeCode::S),
+                Operand::SIMDRegisterElements(lhs_width, lhs, SIMDSizeCode::H),
+                Operand::SIMDRegisterElements(rhs_width, rhs, SIMDSizeCode::H),
+                Operand::Nothing,
+            ] if lhs_width == source_width && rhs_width == source_width => (dst, lhs, rhs),
+            _ => unimplemented!("Unsupported SIMD {form} arrangement: {:?}", inst.operands),
         };
 
-        // Zero-extend each low halfword before subtracting modulo 2^32.
+        // Zero-extend each selected halfword before subtracting modulo 2^32.
         // Read both inputs before writing the destination, including aliases.
         let mut out = ctx.pass(token);
-        out.vreg(lhs as usize)
-            .unop(UnaryOp::I32x4WidenLowI16x8U);
-        out.vreg(rhs as usize)
-            .unop(UnaryOp::I32x4WidenLowI16x8U);
+        out.vreg(lhs as usize).unop(widen);
+        out.vreg(rhs as usize).unop(widen);
         out.binop(BinaryOp::I32x4Sub);
         out.vreg_set(dst as usize);
     }

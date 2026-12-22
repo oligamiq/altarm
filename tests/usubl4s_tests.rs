@@ -17,6 +17,8 @@ use yaxpeax_arm::armv8::a64::{ARMv8, Instruction, Opcode, Operand, SIMDSizeCode}
 
 // USUBL V0.4S, V0.4H, V1.4H. The destination index is in bits 4:0.
 const USUBL_4S: u32 = 0x2e61_2000;
+// USUBL2 V0.4S, V0.8H, V1.8H selects the upper halves.
+const USUBL2_4S: u32 = 0x6e61_2000;
 
 fn decode(word: u32) -> Instruction {
     let decoder = <ARMv8 as Arch>::Decoder::default();
@@ -159,14 +161,14 @@ fn usubl_keeps_sources_intact_except_when_they_are_the_destination() {
 }
 
 #[test]
-fn usubl_keeps_upper_half_and_other_widths_unsupported() {
+fn usubl_keeps_other_widths_unsupported() {
     let byte_source = USUBL_4S & !(0b11 << 22);
     let word_source = USUBL_4S + (1 << 22);
-    let upper_half = USUBL_4S | (1 << 30);
     for (word, want) in [
         (byte_source, "Unsupported SIMD USUBL .4S,.4H arrangement"),
         (word_source, "Unsupported SIMD USUBL .4S,.4H arrangement"),
-        (upper_half, "Unimplemented instruction"),
+        (byte_source | (1 << 30), "Unsupported SIMD USUBL2 .4S,.8H arrangement"),
+        (word_source | (1 << 30), "Unsupported SIMD USUBL2 .4S,.8H arrangement"),
     ] {
         let inst = decode(word);
         let error = std::panic::catch_unwind(|| emit(&inst, [0; 3], 0)).unwrap_err();
@@ -177,4 +179,48 @@ fn usubl_keeps_upper_half_and_other_widths_unsupported() {
             .unwrap();
         assert!(message.contains(want), "{word:08x}: {message}");
     }
+}
+
+#[test]
+fn usubl2_zero_extends_only_the_four_upper_halfwords() {
+    use SIMDSizeCode::{H, Q, S};
+    assert_eq!(
+        decode(USUBL2_4S).operands,
+        [
+            Operand::SIMDRegisterElements(Q, 0, S),
+            Operand::SIMDRegisterElements(Q, 0, H),
+            Operand::SIMDRegisterElements(Q, 1, H),
+            Operand::Nothing,
+        ],
+    );
+
+    let left = [0, u16::MAX, 0x8000, 0x8000];
+    let right = [u16::MAX, 0, 0x7fff, 0x8000];
+    for (lower_left, lower_right) in [([1, 2, 3, 4], [5, 6, 7, 8]), ([u16::MAX; 4], [0; 4])] {
+        let inputs = [halves(lower_left, left), halves(lower_right, right), u128::MAX];
+        assert_eq!(evaluate(USUBL2_4S, inputs, 0), words([-65_535, 65_535, 1, 0]));
+        let swapped = (USUBL2_4S & !(31 << 16)) | (1 << 5);
+        assert_eq!(evaluate(swapped, inputs, 0), words([65_535, -65_535, -1, 0]));
+    }
+}
+
+#[test]
+fn usubl2_reads_both_inputs_before_writing_an_aliased_destination() {
+    let inputs = [
+        halves([11; 4], [u16::MAX, 9, 0, 0x8000]),
+        halves([99; 4], [1, 20, u16::MAX, u16::MAX]),
+        u128::MAX,
+    ];
+    let expected = words([65_534, -11, -65_535, -32_767]);
+    for destination in 0..3 {
+        for (observed, old) in inputs.into_iter().enumerate() {
+            let wanted = if observed == destination { expected } else { old };
+            assert_eq!(
+                evaluate(USUBL2_4S | destination as u32, inputs, observed),
+                wanted,
+                "V{destination}/V{observed}",
+            );
+        }
+    }
+    assert_eq!(evaluate(USUBL2_4S & !(31 << 16), inputs, 0), 0);
 }

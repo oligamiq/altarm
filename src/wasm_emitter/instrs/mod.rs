@@ -295,7 +295,7 @@ impl OpcodeContext {
             Opcode::SABDL => self.emit_sabdl_8b(ctx, token, inst),
             Opcode::SSUBL => self.emit_ssubl_4s(ctx, token, inst),
             Opcode::SSUBL2 => self.emit_ssubl2_4s(ctx, token, inst),
-            Opcode::USUBL => self.emit_usubl_4s(ctx, token, inst),
+            Opcode::USUBL | Opcode::USUBL2 => self.emit_usubl_4s(ctx, token, inst),
             Opcode::SADDLP => self.emit_saddlp_4s(ctx, token, inst),
             Opcode::SADDW => self.emit_saddw_4s(ctx, token, inst),
             Opcode::SADDW2 => self.emit_saddw2_4s(ctx, token, inst),
