@@ -17,6 +17,8 @@ use yaxpeax_arm::armv8::a64::{ARMv8, Instruction, Opcode};
 
 // REV32 V0.16B, V1.16B. The destination index is in bits 4:0.
 const REV32_16B: u32 = 0x6e20_0820;
+// REV32 V0.8B, V1.8B uses Q=0.
+const REV32_8B: u32 = 0x2e20_0820;
 
 fn decode(word: u32) -> Instruction {
     let decoder = <ARMv8 as Arch>::Decoder::default();
@@ -152,12 +154,10 @@ fn rev32_16b_preserves_unwritten_registers_and_handles_in_place_operation() {
 
 #[test]
 fn rev32_rejects_other_arrangements_without_using_the_16b_operation() {
-    let eight_bytes = REV32_16B & !(1 << 30);
     let eight_halfwords = REV32_16B | (0b01 << 22);
     let four_halfwords = eight_halfwords & !(1 << 30);
     let scalar_x = 0xdac0_0820;
     for (word, expected) in [
-        (eight_bytes, "Unsupported SIMD REV32 .16B arrangement"),
         (four_halfwords, "Unsupported SIMD REV32 .16B arrangement"),
         (eight_halfwords, "Unsupported SIMD REV32 .16B arrangement"),
         (scalar_x, "Unimplemented instruction"),
@@ -170,5 +170,48 @@ fn rev32_rejects_other_arrangements_without_using_the_16b_operation() {
             .or_else(|| error.downcast_ref::<&str>().copied())
             .unwrap();
         assert!(message.contains(expected), "{word:08x}: {message}");
+    }
+}
+
+#[test]
+fn rev32_8b_reverses_each_low_word_in_place_instead_of_reversing_all_eight_bytes() {
+    use yaxpeax_arm::armv8::a64::{
+        Operand,
+        SIMDSizeCode::{B, D},
+    };
+    assert_eq!(
+        decode(REV32_8B).operands,
+        [
+            Operand::SIMDRegisterElements(D, 0, B),
+            Operand::SIMDRegisterElements(D, 1, B),
+            Operand::Nothing,
+            Operand::Nothing,
+        ],
+    );
+
+    let (first, second) = (0x8123_a507_u32, 0x9132_84fe_u32);
+    let expected = u128::from(first.swap_bytes()) | (u128::from(second.swap_bytes()) << 32);
+    let low = u128::from(first) | (u128::from(second) << 32);
+    for upper in [u64::MAX, 0x1234_5678_9abc_def0] {
+        let source = low | (u128::from(upper) << 64);
+        let reversed = evaluate(REV32_8B, [u128::MAX, source, 5], 0);
+        assert_eq!(reversed, expected);
+        assert_eq!(evaluate(REV32_8B, [u128::MAX, reversed, 5], 0), low);
+    }
+}
+
+#[test]
+fn rev32_8b_zeroes_the_destination_high_half_without_modifying_other_registers() {
+    let inputs = [u128::MAX, u128::from_le_bytes(SOURCE), 0x1234_4352];
+    let expected = u128::from_le_bytes([3, 2, 1, 0, 7, 6, 5, 4, 0, 0, 0, 0, 0, 0, 0, 0]);
+    for destination in 0..3 {
+        for (observed, original) in inputs.into_iter().enumerate() {
+            let wanted = if observed == destination { expected } else { original };
+            assert_eq!(
+                evaluate(REV32_8B | destination as u32, inputs, observed),
+                wanted,
+                "V{destination}/V{observed}",
+            );
+        }
     }
 }
