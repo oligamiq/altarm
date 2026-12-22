@@ -157,14 +157,14 @@ fn saddw_reads_both_original_registers_when_the_destination_aliases() {
 }
 
 #[test]
-fn saddw_does_not_treat_other_widths_or_saddw2_as_its_lower_half_form() {
+fn saddw_and_saddw2_keep_the_other_lane_widths_unsupported() {
     let narrow_bytes = SADDW_4S & !(0b11 << 22);
     let narrow_words = SADDW_4S + (1 << 22);
-    let upper = SADDW_4S | (1 << 30);
     for (word, want) in [
         (narrow_bytes, "Unsupported SIMD SADDW .4S,.4H arrangement"),
         (narrow_words, "Unsupported SIMD SADDW .4S,.4H arrangement"),
-        (upper, "Unimplemented instruction"),
+        (narrow_bytes | (1 << 30), "Unsupported SIMD SADDW2 .4S,.8H arrangement"),
+        (narrow_words | (1 << 30), "Unsupported SIMD SADDW2 .4S,.8H arrangement"),
     ] {
         let inst = decode(word);
         let error = std::panic::catch_unwind(|| emit(&inst, [0; 3], 0)).unwrap_err();
@@ -175,4 +175,61 @@ fn saddw_does_not_treat_other_widths_or_saddw2_as_its_lower_half_form() {
             .unwrap();
         assert!(message.contains(want), "{word:08x}: {message}");
     }
+}
+
+// SADDW2 V0.4S,V0.4S,V1.8H.
+const SADDW2_4S: u32 = SADDW_4S | (1 << 30);
+
+#[test]
+fn saddw2_selects_signed_upper_halfwords_and_wraps_each_full_word() {
+    use SIMDSizeCode::{H, Q, S};
+    assert_eq!(
+        decode(SADDW2_4S).operands,
+        [
+            Operand::SIMDRegisterElements(Q, 0, S),
+            Operand::SIMDRegisterElements(Q, 0, S),
+            Operand::SIMDRegisterElements(Q, 1, H),
+            Operand::Nothing,
+        ],
+    );
+    let lhs = [i32::MAX, i32::MIN, 0x1234_5678, -1000];
+    let low = [-11, 12, 33, -44];
+    let high = [1, -1, i16::MIN, i16::MAX];
+    let expected_high = words([i32::MIN, i32::MAX, 0x1233_d678, 31767]);
+    let expected_low = words(std::array::from_fn(|i| lhs[i].wrapping_add(i32::from(low[i]))));
+    let inputs = [words(lhs), halves(low, high), u128::MAX];
+    assert_eq!(evaluate(SADDW2_4S | 2, inputs, 2), expected_high);
+    assert_eq!(evaluate(SADDW_4S | 2, inputs, 2), expected_low);
+    let different_low = [i16::MAX, i16::MIN, -1, 42];
+    assert_eq!(
+        evaluate(SADDW2_4S | 2, [words(lhs), halves(different_low, high), 0], 2),
+        expected_high,
+    );
+}
+
+#[test]
+fn saddw2_adds_from_original_sources_even_when_destination_aliases() {
+    let inputs = [
+        words([7, -7, i32::MAX, i32::MIN]),
+        halves([12, 25, -1000, 69], [-8, 10, 1, -1]),
+        u128::MAX,
+    ];
+    let expected = words([-1, 3, i32::MIN, i32::MAX]);
+    for destination in 0..3 {
+        for (observed, old) in inputs.into_iter().enumerate() {
+            let wanted = if observed == destination { expected } else { old };
+            assert_eq!(
+                evaluate(SADDW2_4S | destination as u32, inputs, observed),
+                wanted,
+                "V{destination}/V{observed}",
+            );
+        }
+    }
+
+    // Identical source registers: the same bits are read as full words
+    // and as upper halfwords before the overlapping destination is written.
+    let lhs = [44, -73, 0x0002_ffff, -0x0002_0000];
+    let same_sources = SADDW2_4S & !(31 << 16);
+    let expected = words([43, -71, 0x0002_ffff, -0x0002_0002]);
+    assert_eq!(evaluate(same_sources, [words(lhs), 0, 0], 0), expected);
 }
