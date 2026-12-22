@@ -18,12 +18,16 @@ use yaxpeax_arm::armv8::a64::{ARMv8, Instruction, Opcode};
 // CMGT V0.4S, V0.4S, V1.4S. The destination index is in bits 4:0.
 const CMGT_4S: u32 = 0x4ea1_3400;
 
-fn decode(word: u32) -> Instruction {
+fn decode_as(word: u32, opcode: Opcode) -> Instruction {
     let decoder = <ARMv8 as Arch>::Decoder::default();
     let raw = word.to_le_bytes();
     let inst = decoder.decode(&mut U8Reader::new(&raw)).unwrap();
-    assert_eq!(inst.opcode, Opcode::CMGT, "{word:08x}");
+    assert_eq!(inst.opcode, opcode, "{word:08x}");
     inst
+}
+
+fn decode(word: u32) -> Instruction {
+    decode_as(word, Opcode::CMGT)
 }
 
 fn emit(inst: &Instruction, inputs: [u128; 3], observed: usize) -> Vec<u8> {
@@ -86,7 +90,11 @@ fn emit(inst: &Instruction, inputs: [u128; 3], observed: usize) -> Vec<u8> {
 }
 
 fn evaluate(word: u32, inputs: [u128; 3], observed: usize) -> u128 {
-    let emitted = emit(&decode(word), inputs, observed);
+    evaluate_inst(&decode(word), inputs, observed)
+}
+
+fn evaluate_inst(inst: &Instruction, inputs: [u128; 3], observed: usize) -> u128 {
+    let emitted = emit(inst, inputs, observed);
     let engine = wasmi::Engine::default();
     let module = wasmi::Module::new(&engine, &emitted[..]).unwrap();
     let mut store = wasmi::Store::new(&engine, ());
@@ -152,6 +160,82 @@ fn cmgt_keeps_the_zero_immediate_and_other_register_widths_unsupported() {
         (zero_immediate, "Unimplemented instruction"),
     ] {
         let inst = decode(word);
+        let error = std::panic::catch_unwind(|| emit(&inst, [0; 3], 0)).unwrap_err();
+        let message = error
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| error.downcast_ref::<&str>().copied())
+            .unwrap();
+        assert!(message.contains(want), "{word:08x}: {message}");
+    }
+}
+
+// CMGE V0.4S, V0.4S, V1.4S.
+const CMGE_4S: u32 = 0x4ea1_3c00;
+
+fn evaluate_cmge(word: u32, inputs: [u128; 3], observed: usize) -> u128 {
+    evaluate_inst(&decode_as(word, Opcode::CMGE), inputs, observed)
+}
+
+#[test]
+fn cmge_4s_uses_signed_words_and_emits_all_ones_on_equal_lanes() {
+    use yaxpeax_arm::armv8::a64::{Operand, SIMDSizeCode::{Q, S}};
+    assert_eq!(
+        decode_as(CMGE_4S, Opcode::CMGE).operands,
+        [
+            Operand::SIMDRegisterElements(Q, 0, S),
+            Operand::SIMDRegisterElements(Q, 0, S),
+            Operand::SIMDRegisterElements(Q, 1, S),
+            Operand::Nothing,
+        ],
+    );
+    let yes = u32::MAX;
+    let inputs = [
+        words([i32::MIN as u32, u32::MAX, i32::MAX as u32, 0]),
+        words([i32::MIN as u32, 0, u32::MAX, 0]),
+        u128::MAX,
+    ];
+    assert_eq!(evaluate_cmge(CMGE_4S, inputs, 0), words([yes, 0, yes, yes]));
+    let swapped = (CMGE_4S & !(31 << 16)) | (1 << 5);
+    assert_eq!(evaluate_cmge(swapped, inputs, 0), words([yes, yes, 0, yes]));
+    assert_eq!(evaluate_cmge(CMGE_4S & !(31 << 16), inputs, 0), u128::MAX);
+}
+
+#[test]
+fn cmge_4s_reads_original_sources_before_any_destination_write() {
+    let inputs = [
+        words([8, u32::MAX, 5, 0x8000_0000]),
+        words([u32::MAX, 0x8000_0000, 6, 0]),
+        u128::MAX,
+    ];
+    let expected = words([u32::MAX, u32::MAX, 0, 0]);
+    for destination in 0..3 {
+        for (observed, old) in inputs.into_iter().enumerate() {
+            let wanted = if observed == destination { expected } else { old };
+            assert_eq!(
+                evaluate_cmge(CMGE_4S | destination as u32, inputs, observed),
+                wanted,
+                "V{destination}/V{observed}",
+            );
+        }
+    }
+}
+
+#[test]
+fn cmge_keeps_scalar_zero_and_other_vector_arrangements_unsupported() {
+    let two_words = CMGE_4S & !(1 << 30);
+    let eight_halfwords = (CMGE_4S & !(0b11 << 22)) | (0b01 << 22);
+    let two_doublewords = CMGE_4S | (1 << 22);
+    let zero_immediate = 0x6ea0_8820; // CMGE V0.4S, V1.4S, #0.
+    let scalar = 0x5ee1_3c00; // CMGE D0, D0, D1.
+    for (word, want) in [
+        (two_words, "Unsupported SIMD CMGE .4S register arrangement"),
+        (eight_halfwords, "Unsupported SIMD CMGE .4S register arrangement"),
+        (two_doublewords, "Unsupported SIMD CMGE .4S register arrangement"),
+        (zero_immediate, "Unimplemented instruction"),
+        (scalar, "Unimplemented instruction"),
+    ] {
+        let inst = decode_as(word, Opcode::CMGE);
         let error = std::panic::catch_unwind(|| emit(&inst, [0; 3], 0)).unwrap_err();
         let message = error
             .downcast_ref::<String>()
