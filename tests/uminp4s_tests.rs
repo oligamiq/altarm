@@ -13,10 +13,12 @@ use walrus::{
     ir::{UnaryOp, Value},
 };
 use yaxpeax_arch::{Arch, Decoder, U8Reader};
-use yaxpeax_arm::armv8::a64::{ARMv8, Instruction, Opcode};
+use yaxpeax_arm::armv8::a64::{ARMv8, Instruction, Opcode, Operand, SIMDSizeCode};
 
 // UMINP V0.4S, V0.4S, V1.4S. The destination is in bits 4:0.
 const UMINP_4S: u32 = 0x6ea1_ac00;
+// UMINP V0.2S, V0.2S, V1.2S is the Q=0 form.
+const UMINP_2S: u32 = 0x2ea1_ac00;
 
 fn decode(word: u32) -> Instruction {
     let decoder = <ARMv8 as Arch>::Decoder::default();
@@ -146,10 +148,9 @@ fn uminp_4s_preserves_original_inputs_when_destination_is_also_a_source() {
 }
 
 #[test]
-fn uminp_rejects_unsupported_two_word_and_eight_halfword_forms() {
-    let two_words = UMINP_4S & !(1 << 30);
+fn uminp_rejects_unsupported_halfword_forms() {
     let eight_halves = (UMINP_4S & !(0b11 << 22)) | (0b01 << 22);
-    for word in [two_words, eight_halves] {
+    for word in [eight_halves & !(1 << 30), eight_halves] {
         let inst = decode(word);
         let error = std::panic::catch_unwind(|| emit(&inst, [0; 3], 0)).unwrap_err();
         let message = error
@@ -159,4 +160,66 @@ fn uminp_rejects_unsupported_two_word_and_eight_halfword_forms() {
             .unwrap();
         assert!(message.contains("Unsupported SIMD UMINP .4S arrangement"), "{word:08x}: {message}");
     }
+}
+
+#[test]
+fn uminp_2s_reduces_unsigned_pairs_in_source_order_and_clears_the_upper_half() {
+    use SIMDSizeCode::{D, S};
+    assert_eq!(
+        decode(UMINP_2S).operands,
+        [
+            Operand::SIMDRegisterElements(D, 0, S),
+            Operand::SIMDRegisterElements(D, 0, S),
+            Operand::SIMDRegisterElements(D, 1, S),
+            Operand::Nothing,
+        ],
+    );
+    for (left, right, expected) in [
+        (
+            [0x8000_0000, 0x7fff_ffff, 0, 9],
+            [u32::MAX, 17, 0, 8],
+            [0x7fff_ffff, 17, 0, 0],
+        ),
+        (
+            [0x8000_0000, 0x7fff_ffff, 77, 88],
+            [u32::MAX, 17, 91, 94],
+            [0x7fff_ffff, 17, 0, 0],
+        ),
+        (
+            [u32::MAX, 0x8000_0000, 0, 0],
+            [u32::MAX, u32::MAX, 1, 2],
+            [0x8000_0000, u32::MAX, 0, 0],
+        ),
+    ] {
+        let inputs = [words(left), words(right), u128::MAX];
+        assert_eq!(evaluate(UMINP_2S, inputs, 0), words(expected));
+        let reversed = (UMINP_2S & !(31 << 16)) | (1 << 5);
+        assert_eq!(evaluate(reversed, inputs, 0), words([expected[1], expected[0], 0, 0]));
+    }
+}
+
+#[test]
+fn uminp_2s_preserves_original_sources_when_the_destination_aliases() {
+    let inputs = [
+        words([u32::MAX, 0, 35, 0]),
+        words([0x8000_0000, 0x7fff_ffff, 888, 22]),
+        u128::MAX,
+    ];
+    let expected = words([0, 0x7fff_ffff, 0, 0]);
+    for destination in 0..3 {
+        for (observed, old) in inputs.into_iter().enumerate() {
+            let want = if observed == destination { expected } else { old };
+            assert_eq!(
+                evaluate(UMINP_2S | destination as u32, inputs, observed),
+                want,
+                "V{destination}/V{observed}",
+            );
+        }
+    }
+    assert_eq!(
+        evaluate(UMINP_2S & !(31 << 16), inputs, 1),
+        inputs[1],
+        "separate source remains untouched",
+    );
+    assert_eq!(evaluate(UMINP_2S & !(31 << 16), inputs, 0), 0);
 }
