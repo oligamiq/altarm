@@ -306,6 +306,14 @@ impl OpcodeContext {
                 self.emit_smin_4s(ctx, token, inst)
             }
             Opcode::SMINP => self.emit_sminp_4s(ctx, token, inst),
+            Opcode::SMAXP
+                if matches!(
+                    inst.operands[0],
+                    Operand::SIMDRegisterElements(SIMDSizeCode::D, _, SIMDSizeCode::S)
+                ) =>
+            {
+                self.emit_smaxp_2s(ctx, token, inst)
+            }
             Opcode::SMAXP => self.emit_smaxp_4s(ctx, token, inst),
             Opcode::UMAX => self.emit_umax_4s(ctx, token, inst),
             Opcode::UMIN => self.emit_umin_4s(ctx, token, inst),
