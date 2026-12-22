@@ -148,8 +148,11 @@ fn add_scalar_w_and_x_keep_their_width_and_leave_simd_untouched() {
 }
 
 #[test]
-fn add_rejects_unimplemented_two_word_and_eight_halfword_forms() {
-    for word in [ADD_4S & !(1 << 30), (ADD_4S & !(3 << 22)) | (1 << 22)] {
+fn add_keeps_other_vector_lane_widths_unsupported() {
+    let eight_bytes = ADD_4S & !((1 << 30) | (3 << 22));
+    let eight_halfwords = (ADD_4S & !(3 << 22)) | (1 << 22);
+    let two_doublewords = ADD_4S | (1 << 22);
+    for word in [eight_bytes, eight_halfwords, two_doublewords] {
         let inst = decode(word);
         let error = std::panic::catch_unwind(|| emit(&inst, [0; 3], 0)).unwrap_err();
         let message = error
@@ -159,4 +162,56 @@ fn add_rejects_unimplemented_two_word_and_eight_halfword_forms() {
             .unwrap();
         assert!(message.contains("Unsupported SIMD ADD .4S arrangement"), "{word:08x}");
     }
+}
+
+// ADD V0.2S, V1.2S, V2.2S.
+const ADD_2S: u32 = ADD_4S & !(1 << 30);
+
+#[test]
+fn add_2s_wraps_words_independently_and_clears_the_inactive_half() {
+    use yaxpeax_arm::armv8::a64::{Operand, SIMDSizeCode::{D, S}};
+    assert_eq!(
+        decode(ADD_2S).operands,
+        [
+            Operand::SIMDRegisterElements(D, 0, S),
+            Operand::SIMDRegisterElements(D, 1, S),
+            Operand::SIMDRegisterElements(D, 2, S),
+            Operand::Nothing,
+        ],
+    );
+    let inputs = [
+        u128::MAX,
+        words([u32::MAX, 0, 5, 9]),
+        words([1, 9, 12, 17]),
+    ];
+    assert_eq!(evaluate(ADD_2S, inputs, 0), (words([0, 9, 0, 0]), GPR_VALUES[0]));
+    assert_eq!(evaluate(ADD_4S, inputs, 0), (words([0, 9, 17, 26]), GPR_VALUES[0]));
+
+    let inputs = [u128::MAX, words([13, u32::MAX, 2, 4]), words([17, 2, 6, 8])];
+    assert_eq!(evaluate(ADD_2S, inputs, 0), (words([30, 1, 0, 0]), GPR_VALUES[0]));
+}
+
+#[test]
+fn add_2s_preserves_original_sources_until_an_aliased_write() {
+    let data = [
+        u128::MAX,
+        words([0x8000_0001, u32::MAX, 44, 123]),
+        words([0x8000_0000, 3, 72, 456]),
+    ];
+    let expected = words([1, 2, 0, 0]);
+    for destination in 0..3 {
+        for (observed, old) in data.into_iter().enumerate() {
+            let wanted = if observed == destination { expected } else { old };
+            assert_eq!(
+                evaluate(ADD_2S | destination as u32, data, observed),
+                (wanted, GPR_VALUES[observed]),
+                "V{destination}/V{observed}",
+            );
+        }
+    }
+    let all_aliases = (ADD_2S & !(31 << 16)) | (1 << 16) | 1;
+    assert_eq!(
+        evaluate(all_aliases, data, 1),
+        (words([2, u32::MAX - 1, 0, 0]), GPR_VALUES[1]),
+    );
 }
