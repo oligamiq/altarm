@@ -244,6 +244,14 @@ impl OpcodeContext {
             Opcode::UMOV => self.emit_umov(ctx, token, inst),
             Opcode::SMOV => self.emit_smov_w_b(ctx, token, inst),
             Opcode::CMHS => self.emit_cmhs(ctx, token, inst),
+            Opcode::CMHI
+                if matches!(
+                    inst.operands[0],
+                    Operand::SIMDRegisterElements(SIMDSizeCode::D, _, SIMDSizeCode::S)
+                ) =>
+            {
+                self.emit_cmhi_2s(ctx, token, inst)
+            }
             Opcode::CMHI => self.emit_cmhi_4s(ctx, token, inst),
             Opcode::CMGT if matches!(inst.operands[2], Operand::SIMDRegisterElements(..)) => {
                 self.emit_cmgt_4s(ctx, token, inst)

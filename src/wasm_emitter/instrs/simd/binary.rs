@@ -362,6 +362,40 @@ impl OpcodeContext {
         out.vreg_set(dst as usize);
     }
 
+    pub fn emit_cmhi_2s<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        let [
+            Operand::SIMDRegisterElements(SIMDSizeCode::D, dst, SIMDSizeCode::S),
+            Operand::SIMDRegisterElements(SIMDSizeCode::D, lhs, SIMDSizeCode::S),
+            Operand::SIMDRegisterElements(SIMDSizeCode::D, rhs, SIMDSizeCode::S),
+            Operand::Nothing,
+        ] = inst.operands
+        else {
+            unimplemented!("Unsupported SIMD CMHI .2S arrangement: {:?}", inst.operands);
+        };
+
+        // Comparisons are independent across lanes. A 64-bit vector write
+        // zeros the inactive upper half, so mask the result before storing.
+        let mut out = ctx.pass(token);
+        out.vreg(lhs as usize).vreg(rhs as usize);
+        out.binop(BinaryOp::I32x4GtU);
+        out.const_(walrus::ir::Value::V128(u128::from(u64::MAX)));
+        out.binop(BinaryOp::V128And);
+        out.vreg_set(dst as usize);
+    }
+
     pub fn emit_cmhs<
         'a: 'b,
         'b,

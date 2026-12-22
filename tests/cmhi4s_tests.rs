@@ -23,7 +23,7 @@ fn decode(word: u32) -> Instruction {
     let raw = word.to_le_bytes();
     let inst = decoder.decode(&mut U8Reader::new(&raw)).unwrap();
     assert_eq!(inst.opcode, Opcode::CMHI, "{word:08x}");
-    let lanes = [S::B, S::H, S::S][((word >> 22) & 3) as usize];
+    let lanes = [S::B, S::H, S::S, S::D][((word >> 22) & 3) as usize];
     let width = if word & (1 << 30) == 0 { S::D } else { S::Q };
     assert_eq!(
         inst.operands,
@@ -154,10 +154,11 @@ fn cmhi_4s_reads_both_sources_before_an_alias_is_written() {
 }
 
 #[test]
-fn cmhi_rejects_other_arrangements_without_using_the_4s_operation() {
-    let two_words = CMHI_4S & !(1 << 30);
+fn cmhi_keeps_other_vector_arrangements_unsupported() {
+    let eight_bytes = CMHI_4S & !((1 << 30) | (0b11 << 22));
     let eight_halfwords = (CMHI_4S & !(0b11 << 22)) | (0b01 << 22);
-    for word in [two_words, eight_halfwords] {
+    let two_doublewords = CMHI_4S | (1 << 22);
+    for word in [eight_bytes, eight_halfwords, two_doublewords] {
         let inst = decode(word);
         let error = std::panic::catch_unwind(|| emit(&inst, [0; 3], 0)).unwrap_err();
         let message = error
@@ -167,4 +168,56 @@ fn cmhi_rejects_other_arrangements_without_using_the_4s_operation() {
             .unwrap();
         assert!(message.contains("Unsupported SIMD CMHI .4S arrangement"), "{word:08x}: {message}");
     }
+}
+
+// CMHI V0.2S, V0.2S, V1.2S.
+const CMHI_2S: u32 = CMHI_4S & !(1 << 30);
+
+#[test]
+fn cmhi_2s_compares_unsigned_strictly_and_zeroes_the_upper_half() {
+    use yaxpeax_arm::armv8::a64::{Operand, SIMDSizeCode::{D, S}};
+    assert_eq!(
+        decode(CMHI_2S).operands,
+        [
+            Operand::SIMDRegisterElements(D, 0, S),
+            Operand::SIMDRegisterElements(D, 0, S),
+            Operand::SIMDRegisterElements(D, 1, S),
+            Operand::Nothing,
+        ],
+    );
+
+    // Both inactive lanes would produce ones in a full-vector comparison.
+    let inputs = [
+        words([0x8000_0000, 7, 4, u32::MAX]),
+        words([0x7fff_ffff, 7, 3, 0]),
+        u128::MAX,
+    ];
+    let yes = u32::MAX;
+    assert_eq!(evaluate(CMHI_2S | 2, inputs, 2), words([yes, 0, 0, 0]));
+    let swapped = (CMHI_2S & !(31 << 16)) | (1 << 5);
+    assert_eq!(evaluate(swapped | 2, inputs, 2), 0);
+
+    let inputs = [words([0, u32::MAX, 4, 5]), words([1, 0, 3, 0]), u128::MAX];
+    assert_eq!(evaluate(CMHI_2S | 2, inputs, 2), words([0, yes, 0, 0]));
+}
+
+#[test]
+fn cmhi_2s_keeps_source_order_when_either_input_is_also_the_destination() {
+    let inputs = [
+        words([8, 0, 5, 20]),
+        words([7, u32::MAX, 4, 0]),
+        u128::MAX,
+    ];
+    let expected = words([u32::MAX, 0, 0, 0]);
+    for destination in 0..3 {
+        for (observed, old) in inputs.into_iter().enumerate() {
+            let wanted = if observed == destination { expected } else { old };
+            assert_eq!(
+                evaluate(CMHI_2S | destination as u32, inputs, observed),
+                wanted,
+                "V{destination}/V{observed}",
+            );
+        }
+    }
+    assert_eq!(evaluate(CMHI_2S & !(31 << 16), inputs, 0), 0);
 }
