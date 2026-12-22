@@ -13,10 +13,12 @@ use walrus::{
     ir::{UnaryOp, Value},
 };
 use yaxpeax_arch::{Arch, Decoder, U8Reader};
-use yaxpeax_arm::armv8::a64::{ARMv8, Instruction, Opcode};
+use yaxpeax_arm::armv8::a64::{ARMv8, Instruction, Opcode, Operand, SIMDSizeCode};
 
 // SMINP V0.4S, V0.4S, V1.4S. The destination is in bits 4:0.
 const SMINP_4S: u32 = 0x4ea1_ac00;
+// SMINP V0.2S, V0.2S, V1.2S uses the same opcode with Q cleared.
+const SMINP_2S: u32 = 0x0ea1_ac00;
 
 fn decode(word: u32) -> Instruction {
     let decoder = <ARMv8 as Arch>::Decoder::default();
@@ -128,14 +130,56 @@ fn sminp_4s_reads_both_old_sources_even_if_destination_aliases() {
 }
 
 #[test]
-fn sminp_rejects_unimplemented_two_word_and_eight_halfword_arrangements() {
-    let two_words = SMINP_4S & !(1 << 30);
+fn sminp_rejects_unimplemented_halfword_arrangements() {
     let eight_halfwords = (SMINP_4S & !(0b11 << 22)) | (0b01 << 22);
-    for word in [two_words, eight_halfwords] {
+    for word in [eight_halfwords & !(1 << 30), eight_halfwords] {
         let inst = decode(word);
         let failure = std::panic::catch_unwind(|| emit(&inst, [0; 3], 0)).unwrap_err();
         let msg = failure.downcast_ref::<String>().map(String::as_str)
             .or_else(|| failure.downcast_ref::<&str>().copied()).unwrap();
         assert!(msg.contains("Unsupported SIMD SMINP .4S arrangement"), "{word:08x}: {msg}");
     }
+}
+
+#[test]
+fn sminp_2s_reduces_each_signed_pair_in_source_order_and_clears_the_upper_half() {
+    use SIMDSizeCode::{D, S};
+    assert_eq!(
+        decode(SMINP_2S).operands,
+        [
+            Operand::SIMDRegisterElements(D, 0, S),
+            Operand::SIMDRegisterElements(D, 0, S),
+            Operand::SIMDRegisterElements(D, 1, S),
+            Operand::Nothing,
+        ],
+    );
+
+    let cases = [
+        ([i32::MAX, -17, i32::MIN, -99], [4, -6, i32::MIN, 42], [-17, -6, 0, 0]),
+        ([i32::MAX, -17, 20, 74], [4, -6, 199, 99], [-17, -6, 0, 0]),
+        ([i32::MIN, 0, 97, 95], [i32::MAX, i32::MAX, -99, -94], [i32::MIN, i32::MAX, 0, 0]),
+    ];
+    for (left, right, expected) in cases {
+        let inputs = [words(left), words(right), u128::MAX];
+        assert_eq!(evaluate(SMINP_2S, inputs, 0), words(expected));
+        let swapped = (SMINP_2S & !(31 << 16)) | (1 << 5);
+        assert_eq!(evaluate(swapped, inputs, 0), words([expected[1], expected[0], 0, 0]));
+    }
+}
+
+#[test]
+fn sminp_2s_reads_both_sources_before_updating_an_aliased_destination() {
+    let inputs = [
+        words([15, -7, i32::MIN, 23]),
+        words([i32::MIN, 82, 91, -55]),
+        u128::MAX,
+    ];
+    let expected = words([-7, i32::MIN, 0, 0]);
+    for dst in 0..3 {
+        for (reg, original) in inputs.into_iter().enumerate() {
+            let wanted = if reg == dst { expected } else { original };
+            assert_eq!(evaluate(SMINP_2S | dst as u32, inputs, reg), wanted, "V{dst}/V{reg}");
+        }
+    }
+    assert_eq!(evaluate(SMINP_2S & !(31 << 16), inputs, 0), words([-7, -7, 0, 0]));
 }
