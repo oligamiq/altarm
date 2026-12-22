@@ -149,12 +149,14 @@ fn ssubl_4s_uses_original_operands_when_the_destination_aliases() {
 }
 
 #[test]
-fn ssubl_rejects_other_widths_and_keeps_upper_half_opcode_unsupported() {
+fn ssubl_and_ssubl2_keep_other_source_lane_widths_unsupported() {
     let byte_source = SSUBL_4S & !(0b11 << 22);
-    let upper_half = SSUBL_4S | (1 << 30);
+    let word_source = SSUBL_4S + (1 << 22);
     for (word, want) in [
         (byte_source, "Unsupported SIMD SSUBL .4S,.4H arrangement"),
-        (upper_half, "Unimplemented instruction"),
+        (word_source, "Unsupported SIMD SSUBL .4S,.4H arrangement"),
+        (byte_source | (1 << 30), "Unsupported SIMD SSUBL2 .4S,.8H arrangement"),
+        (word_source | (1 << 30), "Unsupported SIMD SSUBL2 .4S,.8H arrangement"),
     ] {
         let inst = decode(word);
         let error = std::panic::catch_unwind(|| emit(&inst, [0; 3], 0)).unwrap_err();
@@ -165,4 +167,53 @@ fn ssubl_rejects_other_widths_and_keeps_upper_half_opcode_unsupported() {
             .unwrap();
         assert!(message.contains(want), "{word:08x}: {message}");
     }
+}
+
+// SSUBL2 V0.4S, V0.8H, V1.8H.
+const SSUBL2_4S: u32 = SSUBL_4S | (1 << 30);
+
+#[test]
+fn ssubl2_4s_widens_both_upper_halves_before_subtracting_in_order() {
+    use yaxpeax_arm::armv8::a64::{Operand, SIMDSizeCode::{H, Q, S}};
+    assert_eq!(
+        decode(SSUBL2_4S).operands,
+        [
+            Operand::SIMDRegisterElements(Q, 0, S),
+            Operand::SIMDRegisterElements(Q, 0, H),
+            Operand::SIMDRegisterElements(Q, 1, H),
+            Operand::Nothing,
+        ],
+    );
+    let high_left = [i16::MIN, -1, i16::MAX, 124];
+    let high_right = [i16::MAX, 1, i16::MIN, 123];
+    let expected = words([-65_535, -2, 65_535, 1]);
+    let swapped = (SSUBL2_4S & !(31 << 16)) | (1 << 5);
+    for (low_left, low_right) in [([4; 4], [2; 4]), ([i16::MAX; 4], [i16::MIN; 4])] {
+        let inputs = [halves(low_left, high_left), halves(low_right, high_right), u128::MAX];
+        assert_eq!(evaluate(SSUBL2_4S | 2, inputs, 2), expected);
+        assert_eq!(evaluate(swapped | 2, inputs, 2), words([65_535, 2, -65_535, -1]));
+        let low_result = words([i32::from(low_left[0]) - i32::from(low_right[0]); 4]);
+        assert_eq!(evaluate(SSUBL_4S | 2, inputs, 2), low_result);
+    }
+}
+
+#[test]
+fn ssubl2_4s_writes_only_destination_after_reading_both_inputs() {
+    let inputs = [
+        halves([-8, 25, -11, 42], [7, -7, i16::MAX, i16::MIN]),
+        halves([3, 104, 43, 50], [2, -2, i16::MIN, i16::MAX]),
+        u128::MAX,
+    ];
+    let expected = words([5, -5, 65_535, -65_535]);
+    for destination in 0..3 {
+        for (observed, old) in inputs.into_iter().enumerate() {
+            let wanted = if observed == destination { expected } else { old };
+            assert_eq!(
+                evaluate(SSUBL2_4S | destination as u32, inputs, observed),
+                wanted,
+                "V{destination}/V{observed}",
+            );
+        }
+    }
+    assert_eq!(evaluate(SSUBL2_4S & !(31 << 16), inputs, 0), 0);
 }
