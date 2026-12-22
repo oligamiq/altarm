@@ -127,7 +127,7 @@ impl OpcodeContext {
         token: &mut GhostToken<'brand>,
         inst: &Instruction,
     ) {
-        self.emit_trn_16b(
+        self.emit_binary_byte_shuffle_16b(
             ctx,
             token,
             inst,
@@ -150,7 +150,7 @@ impl OpcodeContext {
         token: &mut GhostToken<'brand>,
         inst: &Instruction,
     ) {
-        self.emit_trn_16b(
+        self.emit_binary_byte_shuffle_16b(
             ctx,
             token,
             inst,
@@ -159,7 +159,7 @@ impl OpcodeContext {
         );
     }
 
-    fn emit_trn_16b<
+    fn emit_binary_byte_shuffle_16b<
         'a: 'b,
         'b,
         'brand,
@@ -186,7 +186,7 @@ impl OpcodeContext {
         };
 
         // The shuffle indexes the second register from 16. Load both original
-        // vectors before selecting and interleaving the even/odd byte pairs.
+        // vectors before applying the shuffle.
         let mut out = ctx.pass(token);
         out.vreg(lhs as usize).vreg(rhs as usize);
         out.instr(walrus::ir::I8x16Shuffle { indices });
@@ -225,6 +225,29 @@ impl OpcodeContext {
             indices: [0, 16, 1, 17, 2, 18, 3, 19, 4, 20, 5, 21, 6, 22, 7, 23],
         });
         out.vreg_set(dst as usize);
+    }
+
+    pub fn emit_uzp2_16b<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        self.emit_binary_byte_shuffle_16b(
+            ctx,
+            token,
+            inst,
+            "UZP2",
+            [1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29, 31],
+        );
     }
 
     pub fn emit_uzp1<
