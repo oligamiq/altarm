@@ -13,10 +13,12 @@ use walrus::{
     ir::{UnaryOp, Value},
 };
 use yaxpeax_arch::{Arch, Decoder, U8Reader};
-use yaxpeax_arm::armv8::a64::{ARMv8, Instruction, Opcode};
+use yaxpeax_arm::armv8::a64::{ARMv8, Instruction, Opcode, Operand, SIMDSizeCode};
 
 // UMAXP V0.4S, V0.4S, V1.4S. The destination is in bits 4:0.
 const UMAXP_4S: u32 = 0x6ea1_a400;
+// UMAXP V0.2S, V0.2S, V1.2S uses Q=0.
+const UMAXP_2S: u32 = 0x2ea1_a400;
 
 fn decode(word: u32) -> Instruction {
     let decoder = <ARMv8 as Arch>::Decoder::default();
@@ -131,10 +133,9 @@ fn umaxp_4s_preserves_old_operands_when_either_input_aliases_destination() {
 }
 
 #[test]
-fn umaxp_rejects_unsupported_two_word_and_eight_halfword_forms() {
-    let two_words = UMAXP_4S & !(1 << 30);
+fn umaxp_rejects_unsupported_halfword_forms() {
     let eight_halves = (UMAXP_4S & !(0b11 << 22)) | (0b01 << 22);
-    for word in [two_words, eight_halves] {
+    for word in [eight_halves & !(1 << 30), eight_halves] {
         let inst = decode(word);
         let error = std::panic::catch_unwind(|| emit(&inst, [0; 3], 0)).unwrap_err();
         let message = error
@@ -144,4 +145,43 @@ fn umaxp_rejects_unsupported_two_word_and_eight_halfword_forms() {
             .unwrap();
         assert!(message.contains("Unsupported SIMD UMAXP .4S arrangement"), "{word:08x}");
     }
+}
+
+#[test]
+fn umaxp_2s_selects_unsigned_maxima_of_the_active_pairs_in_source_order() {
+    use SIMDSizeCode::{D, S};
+    assert_eq!(
+        decode(UMAXP_2S).operands,
+        [
+            Operand::SIMDRegisterElements(D, 0, S),
+            Operand::SIMDRegisterElements(D, 0, S),
+            Operand::SIMDRegisterElements(D, 1, S),
+            Operand::Nothing,
+        ],
+    );
+    for upper in [[0, 0], [u32::MAX; 2]] {
+        let [a, b] = upper;
+        let inputs = [
+            words([0x7fff_ffff, 0x8000_0000, a, b]),
+            words([u32::MAX, 17, b, a]),
+            u128::MAX,
+        ];
+        assert_eq!(evaluate(UMAXP_2S, inputs, 0), words([0x8000_0000, u32::MAX, 0, 0]));
+        let reversed = (UMAXP_2S & !(31 << 16)) | (1 << 5);
+        assert_eq!(evaluate(reversed, inputs, 0), words([u32::MAX, 0x8000_0000, 0, 0]));
+    }
+}
+
+#[test]
+fn umaxp_2s_reads_both_sources_before_writing_an_aliased_destination() {
+    let inputs = [words([0, 23, 71, 58]), words([4, u32::MAX, 0, 99]), u128::MAX];
+    let expected = words([23, u32::MAX, 0, 0]);
+    for dst in 0..3 {
+        for (reg, old) in inputs.into_iter().enumerate() {
+            let want = if dst == reg { expected } else { old };
+            assert_eq!(evaluate(UMAXP_2S | dst as u32, inputs, reg), want, "V{dst}/V{reg}");
+        }
+    }
+    let all_same = UMAXP_2S & !(31 << 16);
+    assert_eq!(evaluate(all_same, inputs, 0), words([23, 23, 0, 0]));
 }
