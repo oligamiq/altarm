@@ -79,6 +79,23 @@ impl OpcodeContext {
         );
     }
 
+    pub fn emit_rev16_8b<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        self.emit_rev_bytes_8b(ctx, token, inst, "REV16", [1, 0, 3, 2, 5, 4, 7, 6]);
+    }
+
     pub fn emit_rev32_8b<
         'a: 'b,
         'b,

@@ -139,15 +139,14 @@ fn rev16_w_treats_register_31_as_zero_not_stack_pointer() {
 }
 
 #[test]
-fn rev16_rejects_unimplemented_x_and_vector_arrangements() {
-    for word in [REV16_W | (1 << 31), 0x0e20_1820] {
-        let inst = decode(word);
-        let error = std::panic::catch_unwind(|| emit(&inst, [0; 3], 0)).unwrap_err();
-        let message = error
-            .downcast_ref::<String>()
-            .map(String::as_str)
-            .or_else(|| error.downcast_ref::<&str>().copied())
-            .unwrap();
-        assert!(message.contains("Unsupported REV16 W register arrangement"), "{word:08x}: {message}");
-    }
+fn rev16_rejects_unimplemented_scalar_x_arrangement() {
+    let word = REV16_W | (1 << 31);
+    let inst = decode(word);
+    let error = std::panic::catch_unwind(|| emit(&inst, [0; 3], 0)).unwrap_err();
+    let message = error
+        .downcast_ref::<String>()
+        .map(String::as_str)
+        .or_else(|| error.downcast_ref::<&str>().copied())
+        .unwrap();
+    assert!(message.contains("Unsupported REV16 W register arrangement"), "{word:08x}: {message}");
 }

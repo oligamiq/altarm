@@ -17,6 +17,8 @@ use yaxpeax_arm::armv8::a64::{ARMv8, Instruction, Opcode};
 
 // REV16 V0.16B, V1.16B. The destination index is in bits 4:0.
 const REV16_16B: u32 = 0x4e20_1820;
+// REV16 V0.8B, V1.8B uses Q=0.
+const REV16_8B: u32 = 0x0e20_1820;
 
 fn decode(word: u32) -> Instruction {
     let decoder = <ARMv8 as Arch>::Decoder::default();
@@ -150,6 +152,52 @@ fn rev16_16b_preserves_unwritten_registers_and_handles_in_place_operation() {
             assert_eq!(
                 evaluate(REV16_16B | destination as u32, inputs, observed),
                 want,
+                "V{destination}/V{observed}",
+            );
+        }
+    }
+}
+
+#[test]
+fn rev16_8b_swaps_the_bytes_of_each_low_halfword_without_reordering_halfwords() {
+    use yaxpeax_arm::armv8::a64::{Operand, SIMDSizeCode};
+    use SIMDSizeCode::{B, D};
+    assert_eq!(
+        decode(REV16_8B).operands,
+        [
+            Operand::SIMDRegisterElements(D, 0, B),
+            Operand::SIMDRegisterElements(D, 1, B),
+            Operand::Nothing,
+            Operand::Nothing,
+        ],
+    );
+
+    let low = [0x01fa_u16, 0xfedc, 0x8000, 0x0100];
+    let pack = |lanes: [u16; 4]| {
+        lanes.into_iter().enumerate().fold(0_u128, |bits, (i, lane)| {
+            bits | (u128::from(lane) << (16 * i))
+        })
+    };
+    let expected = pack(low.map(u16::swap_bytes));
+    for hi in [u64::MAX, 0x1234_5678_9abc_def0] {
+        let input = pack(low) | (u128::from(hi) << 64);
+        assert_eq!(evaluate(REV16_8B, [u128::MAX, input, 5], 0), expected);
+        let from_v2 = (REV16_8B & !(31 << 5)) | (2 << 5);
+        assert_eq!(evaluate(from_v2, [u128::MAX, 3, input], 0), expected);
+        assert_eq!(evaluate(REV16_8B, [u128::MAX, expected, 5], 0), pack(low));
+    }
+}
+
+#[test]
+fn rev16_8b_clears_only_the_written_registers_high_half_even_in_place() {
+    let inputs = [u128::MAX, u128::from_le_bytes(SOURCE), 0x5678_1234];
+    let expected = u128::from_le_bytes([0xff, 0, 3, 2, 0xa5, 4, 7, 6, 0, 0, 0, 0, 0, 0, 0, 0]);
+    for destination in 0..3 {
+        for (observed, original) in inputs.into_iter().enumerate() {
+            let wanted = if observed == destination { expected } else { original };
+            assert_eq!(
+                evaluate(REV16_8B | destination as u32, inputs, observed),
+                wanted,
                 "V{destination}/V{observed}",
             );
         }
