@@ -139,9 +139,9 @@ fn fsub_d_clears_upper_half_and_preserves_other_registers() {
 }
 
 #[test]
-fn fsub_keeps_unimplemented_scalar_s_rejection() {
-    // FSUB S0,S0,S1 does not enter the scalar-D emitter.
-    let word = 0x1e21_3800;
+fn fsub_keeps_unimplemented_scalar_h_rejection() {
+    // FSUB H0,H0,H1 is still unsupported, unlike scalar S and D.
+    let word = 0x1ee1_3800;
     let inst = decode(word);
     let error = std::panic::catch_unwind(|| emit(&inst, [0; 3], 0)).unwrap_err();
     let message = error
@@ -150,4 +150,64 @@ fn fsub_keeps_unimplemented_scalar_s_rejection() {
         .or_else(|| error.downcast_ref::<&str>().copied())
         .unwrap();
     assert!(message.contains("Unsupported scalar FSUB D arrangement"), "{word:08x}: {message}");
+}
+
+const FSUB_S: u32 = 0x1e21_3800; // FSUB S0,S0,S1.
+
+fn with_dirty_upper_lanes(bits: u32) -> u128 {
+    (0x125a_9012_ee62_7ff3_d2c5_4a61_u128 << 32) | u128::from(bits)
+}
+
+#[test]
+fn fsub_s_uses_binary32_and_keeps_signed_zero_and_gradual_underflow() {
+    use yaxpeax_arm::armv8::a64::{Operand, SIMDSizeCode::S};
+    assert_eq!(
+        decode(FSUB_S).operands,
+        [
+            Operand::SIMDRegister(S, 0),
+            Operand::SIMDRegister(S, 0),
+            Operand::SIMDRegister(S, 1),
+            Operand::Nothing,
+        ],
+    );
+    let cases: [(u32, u32, u32); 5] = [
+        // Subtract half an ULP at 1.5, rounding to an even significand.
+        (0x3fc0_0002, 0x3380_0000, 0x3fc0_0002),
+        (0x3fc0_0003, 0x3380_0000, 0x3fc0_0002),
+        // Least normal minus largest subnormal is one minimum subnormal.
+        (0x0080_0000, 0x007f_ffff, 1),
+        (0x8000_0000, 0, 0x8000_0000),
+        (0, 0x8000_0000, 0),
+    ];
+    for (left, right, expected) in cases {
+        let inputs = [
+            with_dirty_upper_lanes(left),
+            with_dirty_upper_lanes(right),
+            u128::MAX,
+        ];
+        assert_eq!(evaluate(FSUB_S | 2, inputs, 2), u128::from(expected));
+    }
+}
+
+#[test]
+fn fsub_s_clears_all_upper_96_bits_with_either_destination_alias() {
+    let inputs = [
+        with_dirty_upper_lanes(11.5_f32.to_bits()),
+        with_dirty_upper_lanes(18.5_f32.to_bits()),
+        u128::MAX,
+    ];
+    let expected = u128::from((-7.0_f32).to_bits());
+    for destination in 0..3 {
+        for (observed, old) in inputs.into_iter().enumerate() {
+            let wanted = if observed == destination { expected } else { old };
+            assert_eq!(
+                evaluate(FSUB_S | destination as u32, inputs, observed),
+                wanted,
+                "V{destination}/V{observed}",
+            );
+        }
+    }
+    let swapped = (FSUB_S & !(31 << 16)) | (1 << 5);
+    assert_eq!(evaluate(swapped, inputs, 0), u128::from(7.0_f32.to_bits()));
+    assert_eq!(evaluate(FSUB_S & !(31 << 16), inputs, 0), 0);
 }

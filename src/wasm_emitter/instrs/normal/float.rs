@@ -266,6 +266,42 @@ impl OpcodeContext {
         out.vreg_set(dst as usize);
     }
 
+    pub fn emit_fsub_s<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        let [
+            Operand::SIMDRegister(SIMDSizeCode::S, dst),
+            Operand::SIMDRegister(SIMDSizeCode::S, lhs),
+            Operand::SIMDRegister(SIMDSizeCode::S, rhs),
+            Operand::Nothing,
+        ] = inst.operands
+        else {
+            unimplemented!("Unsupported scalar FSUB S arrangement: {:?}", inst.operands);
+        };
+
+        // Use the same default, non-merging Wasm FP model as scalar FSUB D.
+        let mut out = ctx.pass(token);
+        out.const_(walrus::ir::Value::V128(0));
+        out.vreg(lhs as usize)
+            .unop(UnaryOp::F32x4ExtractLane { idx: 0 });
+        out.vreg(rhs as usize)
+            .unop(UnaryOp::F32x4ExtractLane { idx: 0 });
+        out.binop(BinaryOp::F32Sub);
+        out.binop(BinaryOp::F32x4ReplaceLane { idx: 0 });
+        out.vreg_set(dst as usize);
+    }
+
     pub fn emit_fsub_d<
         'a: 'b,
         'b,
