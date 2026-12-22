@@ -291,6 +291,14 @@ impl OpcodeContext {
             Opcode::SADDLP => self.emit_saddlp_4s(ctx, token, inst),
             Opcode::SADDW => self.emit_saddw_4s(ctx, token, inst),
             Opcode::SADDW2 => self.emit_saddw2_4s(ctx, token, inst),
+            Opcode::ADDP
+                if matches!(
+                    inst.operands[0],
+                    Operand::SIMDRegisterElements(SIMDSizeCode::D, _, SIMDSizeCode::S)
+                ) =>
+            {
+                self.emit_addp_2s(ctx, token, inst)
+            }
             Opcode::ADDP if matches!(inst.operands[0], Operand::SIMDRegisterElements(..)) => {
                 self.emit_addp_4s(ctx, token, inst)
             }

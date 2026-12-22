@@ -141,12 +141,14 @@ fn addp_4s_uses_original_inputs_when_destination_aliases() {
 
 #[test]
 fn addp_rejects_other_vector_widths_and_preserves_the_scalar_boundary() {
-    let two_words = ADDP_4S & !(1 << 30);
+    let eight_bytes = ADDP_4S & !((1 << 30) | (0b11 << 22));
     let eight_halfwords = (ADDP_4S & !(0b11 << 22)) | (0b01 << 22);
+    let two_doublewords = ADDP_4S | (1 << 22);
     let scalar = 0x5ef1_b820; // ADDP D0, V1.2D.
     for (word, want) in [
-        (two_words, "Unsupported SIMD ADDP .4S arrangement"),
+        (eight_bytes, "Unsupported SIMD ADDP .4S arrangement"),
         (eight_halfwords, "Unsupported SIMD ADDP .4S arrangement"),
+        (two_doublewords, "Unsupported SIMD ADDP .4S arrangement"),
         (scalar, "Unimplemented instruction"),
     ] {
         let inst = decode(word);
@@ -158,4 +160,51 @@ fn addp_rejects_other_vector_widths_and_preserves_the_scalar_boundary() {
             .unwrap();
         assert!(message.contains(want), "{word:08x}: {message}");
     }
+}
+
+// ADDP V0.2S, V0.2S, V1.2S.
+const ADDP_2S: u32 = ADDP_4S & !(1 << 30);
+
+#[test]
+fn addp_2s_places_one_wrapping_pair_per_source_and_zeros_the_high_half() {
+    use yaxpeax_arm::armv8::a64::{Operand, SIMDSizeCode::{D, S}};
+    assert_eq!(
+        decode(ADDP_2S).operands,
+        [
+            Operand::SIMDRegisterElements(D, 0, S),
+            Operand::SIMDRegisterElements(D, 0, S),
+            Operand::SIMDRegisterElements(D, 1, S),
+            Operand::Nothing,
+        ],
+    );
+    let inputs = [
+        words([u32::MAX, 2, 11, 201]),
+        words([12, 30, 17, 311]),
+        u128::MAX,
+    ];
+    assert_eq!(evaluate(ADDP_2S | 2, inputs, 2), words([1, 42, 0, 0]));
+    assert_eq!(evaluate(ADDP_4S | 2, inputs, 2), words([1, 212, 42, 328]));
+    let swapped = (ADDP_2S & !(31 << 16)) | (1 << 5);
+    assert_eq!(evaluate(swapped | 2, inputs, 2), words([42, 1, 0, 0]));
+}
+
+#[test]
+fn addp_2s_reads_both_sources_before_an_aliased_destination_is_written() {
+    let inputs = [
+        words([20, u32::MAX, 5, 9]),
+        words([4, 4, 10, 8]),
+        u128::MAX,
+    ];
+    let expected = words([19, 8, 0, 0]);
+    for destination in 0..3 {
+        for (observed, old) in inputs.into_iter().enumerate() {
+            let wanted = if observed == destination { expected } else { old };
+            assert_eq!(
+                evaluate(ADDP_2S | destination as u32, inputs, observed),
+                wanted,
+                "V{destination}/V{observed}",
+            );
+        }
+    }
+    assert_eq!(evaluate(ADDP_2S & !(31 << 16), inputs, 0), words([19, 19, 0, 0]));
 }

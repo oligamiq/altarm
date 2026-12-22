@@ -96,6 +96,47 @@ impl OpcodeContext {
         self.emit_word_pairwise_4s(ctx, token, inst, BinaryOp::I32x4Add, "ADDP");
     }
 
+    pub fn emit_addp_2s<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        let [
+            Operand::SIMDRegisterElements(SIMDSizeCode::D, dst, SIMDSizeCode::S),
+            Operand::SIMDRegisterElements(SIMDSizeCode::D, lhs, SIMDSizeCode::S),
+            Operand::SIMDRegisterElements(SIMDSizeCode::D, rhs, SIMDSizeCode::S),
+            Operand::Nothing,
+        ] = inst.operands
+        else {
+            unimplemented!("Unsupported SIMD ADDP .2S arrangement: {:?}", inst.operands);
+        };
+
+        // The active words of the two shuffles are [lhs0, rhs0] and
+        // [lhs1, rhs1]. Word addition wraps before the upper half is cleared.
+        let mut out = ctx.pass(token);
+        out.vreg(lhs as usize).vreg(rhs as usize);
+        out.instr(walrus::ir::I8x16Shuffle {
+            indices: [0, 1, 2, 3, 16, 17, 18, 19, 8, 9, 10, 11, 24, 25, 26, 27],
+        });
+        out.vreg(lhs as usize).vreg(rhs as usize);
+        out.instr(walrus::ir::I8x16Shuffle {
+            indices: [4, 5, 6, 7, 20, 21, 22, 23, 12, 13, 14, 15, 28, 29, 30, 31],
+        });
+        out.binop(BinaryOp::I32x4Add);
+        out.const_(walrus::ir::Value::V128(u128::from(u64::MAX)));
+        out.binop(BinaryOp::V128And);
+        out.vreg_set(dst as usize);
+    }
+
     fn emit_word_pairwise_4s<
         'a: 'b,
         'b,
