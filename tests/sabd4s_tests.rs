@@ -153,13 +153,12 @@ fn sabd_4s_reads_both_sources_before_overwriting_either_aliased_register() {
 }
 
 #[test]
-fn sabd_rejects_other_legal_arrangements_without_treating_them_as_4s() {
-    let two_words = SABD_4S & !(1 << 30);
+fn sabd_keeps_byte_and_halfword_arrangements_unsupported() {
     let sixteen_bytes = SABD_4S & !(0b11 << 22);
     let eight_bytes = sixteen_bytes & !(1 << 30);
     let eight_halfwords = sixteen_bytes | (0b01 << 22);
     let four_halfwords = eight_halfwords & !(1 << 30);
-    for word in [two_words, sixteen_bytes, eight_bytes, eight_halfwords, four_halfwords] {
+    for word in [sixteen_bytes, eight_bytes, eight_halfwords, four_halfwords] {
         let inst = decode(word);
         let error = std::panic::catch_unwind(|| emit(&inst, [0; 3], 0)).unwrap_err();
         let message = error
@@ -169,4 +168,50 @@ fn sabd_rejects_other_legal_arrangements_without_treating_them_as_4s() {
             .unwrap();
         assert!(message.contains("Unsupported SIMD SABD .4S arrangement"), "{word:08x}: {message}");
     }
+}
+
+// SABD V0.2S, V0.2S, V1.2S.
+const SABD_2S: u32 = SABD_4S & !(1 << 30);
+
+#[test]
+fn sabd_2s_keeps_unsigned_magnitude_bits_and_clears_the_inactive_half() {
+    use yaxpeax_arm::armv8::a64::{Operand, SIMDSizeCode::{D, S}};
+    assert_eq!(
+        decode(SABD_2S).operands,
+        [
+            Operand::SIMDRegisterElements(D, 0, S),
+            Operand::SIMDRegisterElements(D, 0, S),
+            Operand::SIMDRegisterElements(D, 1, S),
+            Operand::Nothing,
+        ],
+    );
+    let lhs = [i32::MIN, i32::MAX, -11, 17];
+    let rhs = [i32::MAX, -2, 1, -5];
+    let inputs = [words(lhs.map(|x| x as u32)), words(rhs.map(|x| x as u32)), u128::MAX];
+    let expected = words([u32::MAX, 0x8000_0001, 0, 0]);
+    assert_eq!(evaluate(SABD_2S | 2, inputs, 2), expected);
+    assert_eq!(evaluate(SABD_4S | 2, inputs, 2), words([u32::MAX, 0x8000_0001, 12, 22]));
+    let swapped = (SABD_2S & !(31 << 16)) | (1 << 5);
+    assert_eq!(evaluate(swapped | 2, inputs, 2), expected);
+}
+
+#[test]
+fn sabd_2s_reads_both_sources_before_writing_an_aliased_register() {
+    let inputs = [
+        words([(-1_i32) as u32, 8, 91, 177]),
+        words([i32::MAX as u32, 8, 17, 79]),
+        u128::MAX,
+    ];
+    let expected = words([0x8000_0000, 0, 0, 0]);
+    for destination in 0..3 {
+        for (observed, old) in inputs.into_iter().enumerate() {
+            let wanted = if observed == destination { expected } else { old };
+            assert_eq!(
+                evaluate(SABD_2S | destination as u32, inputs, observed),
+                wanted,
+                "V{destination}/V{observed}",
+            );
+        }
+    }
+    assert_eq!(evaluate(SABD_2S & !(31 << 16), inputs, 0), 0);
 }
