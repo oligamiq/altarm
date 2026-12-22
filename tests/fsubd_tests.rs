@@ -139,16 +139,15 @@ fn fsub_d_clears_upper_half_and_preserves_other_registers() {
 }
 
 #[test]
-fn fsub_rejects_unimplemented_scalar_and_vector_shapes() {
-    // FSUB S0,S0,S1 and FSUB V0.2D,V0.2D,V1.2D do not enter the scalar-D emitter.
-    for word in [0x1e21_3800, 0x4ee1_d400] {
-        let inst = decode(word);
-        let error = std::panic::catch_unwind(|| emit(&inst, [0; 3], 0)).unwrap_err();
-        let message = error
-            .downcast_ref::<String>()
-            .map(String::as_str)
-            .or_else(|| error.downcast_ref::<&str>().copied())
-            .unwrap();
-        assert!(message.contains("Unsupported scalar FSUB D arrangement"), "{word:08x}: {message}");
-    }
+fn fsub_keeps_unimplemented_scalar_s_rejection() {
+    // FSUB S0,S0,S1 does not enter the scalar-D emitter.
+    let word = 0x1e21_3800;
+    let inst = decode(word);
+    let error = std::panic::catch_unwind(|| emit(&inst, [0; 3], 0)).unwrap_err();
+    let message = error
+        .downcast_ref::<String>()
+        .map(String::as_str)
+        .or_else(|| error.downcast_ref::<&str>().copied())
+        .unwrap();
+    assert!(message.contains("Unsupported scalar FSUB D arrangement"), "{word:08x}: {message}");
 }

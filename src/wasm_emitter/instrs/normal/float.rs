@@ -235,6 +235,37 @@ impl OpcodeContext {
         out.vreg_set(dst as usize);
     }
 
+    pub fn emit_fsub_2d<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        let [
+            Operand::SIMDRegisterElements(SIMDSizeCode::Q, dst, SIMDSizeCode::D),
+            Operand::SIMDRegisterElements(SIMDSizeCode::Q, lhs, SIMDSizeCode::D),
+            Operand::SIMDRegisterElements(SIMDSizeCode::Q, rhs, SIMDSizeCode::D),
+            Operand::Nothing,
+        ] = inst.operands
+        else {
+            unimplemented!("Unsupported vector FSUB .2D arrangement: {:?}", inst.operands);
+        };
+
+        // Like the other FSUB forms, use Wasm's default FP model.
+        let mut out = ctx.pass(token);
+        out.vreg(lhs as usize).vreg(rhs as usize);
+        out.binop(BinaryOp::F64x2Sub);
+        out.vreg_set(dst as usize);
+    }
+
     pub fn emit_fsub_d<
         'a: 'b,
         'b,

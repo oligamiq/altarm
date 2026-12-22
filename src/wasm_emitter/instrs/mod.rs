@@ -196,6 +196,14 @@ impl OpcodeContext {
             {
                 self.emit_fsub_2s(ctx, token, inst)
             }
+            Opcode::FSUB
+                if matches!(
+                    inst.operands[0],
+                    Operand::SIMDRegisterElements(SIMDSizeCode::Q, _, SIMDSizeCode::D)
+                ) =>
+            {
+                self.emit_fsub_2d(ctx, token, inst)
+            }
             Opcode::FSUB => self.emit_fsub_d(ctx, token, inst),
             Opcode::FCMP => self.emit_fcmp(ctx, token, inst),
             Opcode::FCCMP => self.emit_fccmp(ctx, token, inst),
