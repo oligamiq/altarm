@@ -196,6 +196,45 @@ impl OpcodeContext {
         out.vreg_set(dst as usize);
     }
 
+    pub fn emit_fsub_2s<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        let [
+            Operand::SIMDRegisterElements(SIMDSizeCode::D, dst, SIMDSizeCode::S),
+            Operand::SIMDRegisterElements(SIMDSizeCode::D, lhs, SIMDSizeCode::S),
+            Operand::SIMDRegisterElements(SIMDSizeCode::D, rhs, SIMDSizeCode::S),
+            Operand::Nothing,
+        ] = inst.operands
+        else {
+            unimplemented!("Unsupported vector FSUB .2S arrangement: {:?}", inst.operands);
+        };
+
+        // Clear inactive lanes before subtracting, so the only contributing
+        // lanes are the lower two and the upper half of the result is zero.
+        // Like .4S, the active lanes use Wasm's default floating-point model.
+        let low_mask = u128::from(u64::MAX);
+        let mut out = ctx.pass(token);
+        out.vreg(lhs as usize)
+            .const_(walrus::ir::Value::V128(low_mask))
+            .binop(BinaryOp::V128And);
+        out.vreg(rhs as usize)
+            .const_(walrus::ir::Value::V128(low_mask))
+            .binop(BinaryOp::V128And);
+        out.binop(BinaryOp::F32x4Sub);
+        out.vreg_set(dst as usize);
+    }
+
     pub fn emit_fsub_d<
         'a: 'b,
         'b,

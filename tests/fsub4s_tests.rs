@@ -146,10 +146,11 @@ fn fsub_4s_uses_original_sources_in_order_when_destination_aliases() {
 }
 
 #[test]
-fn fsub_rejects_two_lane_vectors_without_reinterpreting_them_as_4s() {
-    let two_single = FSUB_4S & !(1 << 30);
+fn fsub_keeps_double_and_half_precision_vector_rejections() {
     let two_double = FSUB_4S | (1 << 22);
-    for word in [two_single, two_double] {
+    let four_half = 0x0ec1_1400;
+    let eight_half = four_half | (1 << 30);
+    for word in [two_double, four_half, eight_half] {
         let inst = decode(word);
         let error = std::panic::catch_unwind(|| emit(&inst, [0; 3], 0)).unwrap_err();
         let message = error
@@ -159,4 +160,57 @@ fn fsub_rejects_two_lane_vectors_without_reinterpreting_them_as_4s() {
             .unwrap();
         assert!(message.contains("Unsupported scalar FSUB D arrangement"), "{word:08x}: {message}");
     }
+}
+
+const FSUB_2S: u32 = 0x0ea1_d400; // FSUB V0.2S, V0.2S, V1.2S.
+
+#[test]
+fn fsub_2s_rounds_both_low_lanes_and_clears_the_destination_high_half() {
+    use yaxpeax_arm::armv8::a64::{Operand, SIMDSizeCode};
+    use SIMDSizeCode::{D, S};
+    assert_eq!(
+        decode(FSUB_2S).operands,
+        [
+            Operand::SIMDRegisterElements(D, 0, S),
+            Operand::SIMDRegisterElements(D, 0, S),
+            Operand::SIMDRegisterElements(D, 1, S),
+            Operand::Nothing,
+        ],
+    );
+    // Subtract exactly half an ULP at 1.5. The first lane ties up and the
+    // second ties down, each to the same even significand.
+    let left = lane_bits([0x3fc0_0002, 0x3fc0_0003, 0x43fa_0000, 0xbf80_0000]);
+    let right = lane_bits([0x3380_0000, 0x3380_0000, 0x3f80_0000, 0xc000_0000]);
+    let expected = lane_bits([0x3fc0_0002, 0x3fc0_0002, 0, 0]);
+    assert_eq!(evaluate(FSUB_2S | 2, [left, right, u128::MAX], 2), expected);
+
+    let left = floats([-0.0, 0.0, -5.0, -1.0]);
+    let right = floats([0.0, -0.0, 5.0, 1.0]);
+    assert_eq!(
+        evaluate(FSUB_2S | 2, [left, right, u128::MAX], 2),
+        floats([-0.0, 0.0, 0.0, 0.0]),
+    );
+}
+
+#[test]
+fn fsub_2s_preserves_operand_order_with_either_destination_alias() {
+    let inputs = [
+        floats([2.5, -0.5, 250.0, 1.0]),
+        floats([-1.25, 1.0, -50.0, 2.0]),
+        u128::MAX,
+    ];
+    let expected = floats([3.75, -1.5, 0.0, 0.0]);
+    for destination in 0..3 {
+        for (observed, old) in inputs.into_iter().enumerate() {
+            let wanted = if observed == destination { expected } else { old };
+            assert_eq!(
+                evaluate(FSUB_2S | destination as u32, inputs, observed),
+                wanted,
+                "V{destination}/V{observed}",
+            );
+        }
+    }
+    let swapped = (FSUB_2S & !(31 << 16)) | (1 << 5);
+    assert_eq!(evaluate(swapped, inputs, 0), floats([-3.75, 1.5, 0.0, 0.0]));
+    assert_eq!(evaluate(FSUB_2S & !(31 << 16), inputs, 0), 0);
 }
