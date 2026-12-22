@@ -143,6 +143,14 @@ impl OpcodeContext {
             }
             Opcode::ADD => self.emit_add(ctx, token, inst),
             Opcode::SUB
+                if matches!(
+                    inst.operands[0],
+                    Operand::SIMDRegisterElements(SIMDSizeCode::D, _, SIMDSizeCode::S)
+                ) =>
+            {
+                self.emit_sub_2s(ctx, token, inst)
+            }
+            Opcode::SUB
                 if matches!(inst.operands[0], Operand::SIMDRegisterElements(..)) =>
             {
                 self.emit_sub_4s(ctx, token, inst)

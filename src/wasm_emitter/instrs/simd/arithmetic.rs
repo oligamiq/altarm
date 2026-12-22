@@ -364,6 +364,40 @@ impl OpcodeContext {
         out.vreg_set(dst as usize);
     }
 
+    pub fn emit_sub_2s<
+        'a: 'b,
+        'b,
+        'brand,
+        'root_brand,
+        'root,
+        R: Root + 'root,
+        B: Borrow<SimulationAround> + Clone,
+    >(
+        &self,
+        ctx: &SimulationCtx<'a, 'b, 'brand, 'root_brand, 'root, R, B>,
+        token: &mut GhostToken<'brand>,
+        inst: &Instruction,
+    ) {
+        let [
+            Operand::SIMDRegisterElements(SIMDSizeCode::D, dst, SIMDSizeCode::S),
+            Operand::SIMDRegisterElements(SIMDSizeCode::D, lhs, SIMDSizeCode::S),
+            Operand::SIMDRegisterElements(SIMDSizeCode::D, rhs, SIMDSizeCode::S),
+            Operand::Nothing,
+        ] = inst.operands
+        else {
+            unimplemented!("Unsupported SIMD SUB .2S arrangement: {:?}", inst.operands);
+        };
+
+        // Subtraction wraps within each word. A 64-bit vector result must
+        // clear the inactive upper lanes independently of their inputs.
+        let mut out = ctx.pass(token);
+        out.vreg(lhs as usize).vreg(rhs as usize);
+        out.binop(BinaryOp::I32x4Sub);
+        out.const_(walrus::ir::Value::V128(u128::from(u64::MAX)));
+        out.binop(BinaryOp::V128And);
+        out.vreg_set(dst as usize);
+    }
+
     pub fn emit_saddw_4s<
         'a: 'b,
         'b,
